@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import CrmHeader from '@/components/crm/CrmHeader';
-import { getFollowUpsAction, completeFollowUpAction } from '@/app/actions/crm';
+import { getFollowUpsDashboardAction, completeFollowUpAction } from '@/app/actions/crm-unified';
 import { useCrm } from '@/components/crm/CrmContext';
 import {
   Calendar,
@@ -25,9 +25,34 @@ export default function FollowUpsPage() {
 
   const loadData = async () => {
     setLoading(true);
-    const data = await getFollowUpsAction({ status: statusFilter });
-    setFollowUps(data);
-    setLoading(false);
+    try {
+      const res = await getFollowUpsDashboardAction({ userId: currentUser.id });
+      if (res.success && res.data) {
+        const combined = [
+          ...res.data.overdue,
+          ...res.data.today,
+          ...res.data.upcoming,
+          ...res.data.completed,
+          ...(res.data.cancelled || []),
+        ].map((f: any) => ({
+          ...f,
+          scheduledAt: f.dueDate,
+          customerName: f.customer?.fullName || f.lead?.customer?.fullName || 'Client',
+          customerPhone: f.customer?.phoneNumber || f.lead?.customer?.phoneNumber || '',
+          leadReference: f.lead?.referenceId || '',
+        }));
+
+        const filtered = statusFilter === 'PENDING'
+          ? combined.filter((f) => f.status === 'PENDING')
+          : combined;
+
+        setFollowUps(filtered);
+      }
+    } catch (err) {
+      console.error('Failed to load employee follow-ups:', err);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {

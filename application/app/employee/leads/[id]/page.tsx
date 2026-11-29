@@ -8,16 +8,15 @@ import { useCrm } from '@/components/crm/CrmContext';
 import {
   getLeadByIdAction,
   updateLeadStageAction,
-  assignLeadAction,
   updateLeadPriorityAction,
   logCallActivityAction,
   logEmailActivityAction,
   recordWhatsAppClickAction,
   addGeneralNoteAction,
-  createFollowUpAction,
   getQuotationsAction,
   getLeadActivitiesAction,
 } from '@/app/actions/crm';
+import { assignLeadAction, createFollowUpAction } from '@/app/actions/crm-unified';
 import { PipelineStageCode, PriorityLevelCode } from '@/lib/auth/types';
 import {
   ArrowLeft,
@@ -92,7 +91,7 @@ export default function LeadDetailPage() {
 
   const handleAssigneeChange = async (newUserId: string) => {
     setActionLoading(true);
-    await assignLeadAction(leadId, newUserId, currentUser.id);
+    await assignLeadAction(leadId, newUserId === 'UNASSIGNED' ? null : newUserId);
     await loadData();
     setActionLoading(false);
   };
@@ -137,10 +136,21 @@ export default function LeadDetailPage() {
     e.preventDefault();
     if (!followUpDate) return;
     setActionLoading(true);
-    await createFollowUpAction(leadId, followUpDate, followUpNote || 'Follow up with customer regarding travel requirements.', currentUser.id);
-    setFollowUpDate('');
-    setFollowUpNote('');
-    await loadData();
+    const res = await createFollowUpAction({
+      leadId,
+      dueDate: followUpDate,
+      title: followUpNote || 'Follow up with customer regarding travel requirements.',
+      notes: followUpNote,
+      priority: 'MEDIUM',
+      assignedUserId: currentUser.id,
+    });
+    if (res.success) {
+      setFollowUpDate('');
+      setFollowUpNote('');
+      await loadData();
+    } else {
+      alert(res.error || 'Failed to schedule follow-up');
+    }
     setActionLoading(false);
   };
 
@@ -294,7 +304,7 @@ export default function LeadDetailPage() {
               <span>WhatsApp Traveler</span>
             </button>
             <Link
-              href={`/employee/quotations?newLeadId=${lead.id}`}
+              href={`/admin/quotations/create?leadId=${lead.id}&customerId=${lead.customerId || ''}&customerName=${encodeURIComponent(lead.customer?.fullName || '')}&customerPhone=${encodeURIComponent(lead.customer?.phoneNumber || '')}&destination=${encodeURIComponent(lead.destination || '')}`}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#E9B95E] text-[#101113] text-xs font-semibold hover:bg-[#F0C878] transition-colors"
             >
               <PlusCircle size={14} />

@@ -130,6 +130,12 @@ export default function CustomerProfilePage() {
               <ArrowLeft size={14} />
               <span>All Customers</span>
             </Link>
+            <Link
+              href={`/admin/quotations/create?customerId=${customer.id}&customerName=${encodeURIComponent(customer.fullName)}&customerPhone=${encodeURIComponent(customer.phoneNumber)}`}
+              className="px-3.5 py-1.5 rounded-md bg-[#55B98A] hover:bg-[#48a377] text-[#101113] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+            >
+              <span>+ Create Quotation</span>
+            </Link>
             <button
               onClick={() => setShowUpdateModal(true)}
               className="px-3.5 py-1.5 rounded-md bg-[#E9B95E] hover:bg-[#F0C878] text-[#101113] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"

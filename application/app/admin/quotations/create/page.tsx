@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import PageHeader from '@/components/admin/PageHeader';
 import { useCrm } from '@/components/crm/CrmContext';
 import {
@@ -32,8 +32,33 @@ import {
 } from 'lucide-react';
 
 export default function CreateQuotationPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex-1 flex flex-col items-center justify-center min-h-[60vh] bg-[#F7F8FA]">
+          <div className="w-6 h-6 border-2 border-[#153650] border-t-transparent rounded-none animate-spin mb-3" />
+          <p className="text-xs font-semibold text-[#718096] uppercase font-mono">
+            Loading Quotation Builder...
+          </p>
+        </div>
+      }
+    >
+      <CreateQuotationContent />
+    </Suspense>
+  );
+}
+
+function CreateQuotationContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { currentUser } = useCrm();
+
+  const paramCustomerId = searchParams.get('customerId');
+  const paramLeadId = searchParams.get('leadId');
+  const paramCustomerName = searchParams.get('customerName');
+  const paramCustomerPhone = searchParams.get('customerPhone');
+  const paramCustomerEmail = searchParams.get('customerEmail');
+  const paramDestination = searchParams.get('destination');
 
   // Step 1: Quotation Type
   const [quotationType, setQuotationType] = useState<'PACKAGE' | 'HOTEL'>('PACKAGE');
@@ -125,6 +150,43 @@ export default function CreateQuotationPage() {
     }
     loadCatalogues();
   }, []);
+
+  // Pre-fill from URL query parameters (Customer Dossier / Lead Actions)
+  useEffect(() => {
+    async function initFromParams() {
+      if (paramCustomerId) {
+        setCustomerMode('EXISTING_CUSTOMER');
+        setSelectedCustomerId(paramCustomerId);
+
+        const res = await searchCrmCustomersAndLeadsAction(paramCustomerId);
+        if (res.success && res.customers && res.customers.length > 0) {
+          const match = res.customers.find((c: any) => c.id === paramCustomerId) || res.customers[0];
+          setCustomerName(match.fullName || '');
+          setCustomerPhone(match.phoneNumber || '');
+          setCustomerEmail(match.email || '');
+          setCustomerCity(match.city || '');
+        } else {
+          if (paramCustomerName) setCustomerName(paramCustomerName);
+          if (paramCustomerPhone) setCustomerPhone(paramCustomerPhone);
+          if (paramCustomerEmail) setCustomerEmail(paramCustomerEmail);
+        }
+      }
+
+      if (paramLeadId) {
+        setSelectedLeadId(paramLeadId);
+        const res = await searchCrmCustomersAndLeadsAction(paramLeadId);
+        if (res.success && res.leads && res.leads.length > 0) {
+          const match = res.leads.find((l: any) => l.id === paramLeadId) || res.leads[0];
+          handleSelectLead(match);
+        }
+      }
+
+      if (paramDestination) {
+        setDestination(paramDestination);
+      }
+    }
+    initFromParams();
+  }, [paramCustomerId, paramLeadId, paramCustomerName, paramCustomerPhone, paramCustomerEmail, paramDestination]);
 
   // Real-time Pricing Preview
   const pricingPreview = calculateQuotationPricing({

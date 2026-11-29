@@ -7,15 +7,14 @@ import { useCrm } from '@/components/crm/CrmContext';
 import {
   getLeadByIdAction,
   updateLeadStageAction,
-  assignLeadAction,
   updateLeadPriorityAction,
   logCallActivityAction,
   recordWhatsAppClickAction,
   addGeneralNoteAction,
-  createFollowUpAction,
   getQuotationsAction,
   getLeadActivitiesAction,
 } from '@/app/actions/crm';
+import { assignLeadAction, createFollowUpAction } from '@/app/actions/crm-unified';
 import { PipelineStageCode, PriorityLevelCode } from '@/lib/auth/types';
 import { Breadcrumbs } from '@/components/admin/Breadcrumbs';
 import {
@@ -33,6 +32,7 @@ import {
   ExternalLink,
   Clock,
   Send,
+  Plus,
   PlusCircle,
   CheckCircle2,
   ShieldCheck,
@@ -111,7 +111,7 @@ export default function AdminLeadDetailPage() {
 
   const handleAssigneeChange = async (newUserId: string) => {
     setActionLoading(true);
-    await assignLeadAction(leadId, newUserId, currentUser.id);
+    await assignLeadAction(leadId, newUserId === 'UNASSIGNED' ? null : newUserId);
     await loadData();
     setActionLoading(false);
   };
@@ -146,10 +146,21 @@ export default function AdminLeadDetailPage() {
     e.preventDefault();
     if (!followUpDate) return;
     setActionLoading(true);
-    await createFollowUpAction(leadId, followUpDate, followUpNote || 'Scheduled client contact checkpoint.', currentUser.id);
-    setFollowUpNote('');
-    setFollowUpDate('');
-    await loadData();
+    const res = await createFollowUpAction({
+      leadId,
+      dueDate: followUpDate,
+      title: followUpNote || 'Scheduled client contact checkpoint.',
+      notes: followUpNote,
+      priority: 'MEDIUM',
+      assignedUserId: currentUser.id,
+    });
+    if (res.success) {
+      setFollowUpNote('');
+      setFollowUpDate('');
+      await loadData();
+    } else {
+      alert(res.error || 'Failed to schedule follow-up');
+    }
     setActionLoading(false);
   };
 
@@ -657,15 +668,21 @@ export default function AdminLeadDetailPage() {
                 <span className="text-xs font-bold uppercase tracking-wider font-mono text-[#153650]">
                   Quotations & Proposals
                 </span>
-                <FileText size={15} className="text-[#24689B]" />
+                <Link
+                  href={`/admin/quotations/create?leadId=${lead.id}&customerId=${lead.customerId || ''}&customerName=${encodeURIComponent(lead.customerName || '')}&customerPhone=${encodeURIComponent(lead.customerPhone || '')}&destination=${encodeURIComponent(lead.destination || '')}`}
+                  className="text-[11px] font-bold text-[#168653] hover:underline inline-flex items-center gap-1"
+                >
+                  <Plus size={12} />
+                  <span>Draft Quote</span>
+                </Link>
               </div>
 
               {quotations.length === 0 ? (
                 <div className="p-4 border border-dashed border-[#E5E8ED] text-center space-y-2 rounded-none">
                   <p className="text-xs text-[#718096]">No formal PDF quotes generated for this enquiry.</p>
                   <Link
-                    href={`/employee/quotations?leadId=${lead.id}`}
-                    className="inline-block px-3 py-1 bg-[#153650] text-[#FFFFFF] text-xs font-bold rounded-none hover:bg-[#24689B] transition-colors"
+                    href={`/admin/quotations/create?leadId=${lead.id}&customerId=${lead.customerId || ''}&customerName=${encodeURIComponent(lead.customerName || '')}&customerPhone=${encodeURIComponent(lead.customerPhone || '')}&destination=${encodeURIComponent(lead.destination || '')}`}
+                    className="inline-block px-3 py-1 bg-[#168653] text-[#FFFFFF] text-xs font-bold rounded-none hover:bg-[#126b42] transition-colors"
                   >
                     Draft Quotation
                   </Link>

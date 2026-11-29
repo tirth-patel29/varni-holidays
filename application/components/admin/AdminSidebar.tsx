@@ -102,7 +102,7 @@ function AdminSidebarInner({
       defaultHref: '/admin',
       children: [
         { label: 'Business Overview', href: '/admin' },
-        { label: 'My Tasks', href: '/admin?tab=tasks' },
+        { label: 'Staff Tasks', href: '/admin/tasks' },
         { label: 'Priority Inbox', href: '/admin?tab=inbox' },
         { label: 'Recent Activity', href: '/admin?tab=activity' },
       ],
@@ -113,10 +113,12 @@ function AdminSidebarInner({
       icon: Users,
       defaultHref: '/admin/customers',
       children: [
+        { label: 'WP Leads', href: '/admin/wp-leads' },
         { label: 'Unified Inbox', href: '/admin/inbox' },
         { label: 'All Customers', href: '/admin/customers' },
         { label: 'All Enquiries', href: '/admin/enquiries' },
         { label: 'Lead Pipeline', href: '/admin/leads' },
+        { label: 'Staff Tasks', href: '/admin/tasks' },
         { label: 'Follow-ups & Reminders', href: '/admin/follow-ups' },
         { label: 'Customer Segments', href: '/admin/customers/segments' },
         { label: 'Customer Activity', href: '/admin/activity' },

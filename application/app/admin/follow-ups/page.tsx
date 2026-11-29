@@ -39,17 +39,19 @@ export default function FollowUpsWorkspacePage() {
     today: any[];
     upcoming: any[];
     completed: any[];
-    counts: { overdue: number; today: number; upcoming: number; completed: number };
+    cancelled: any[];
+    counts: { overdue: number; today: number; upcoming: number; completed: number; cancelled: number };
   }>({
     overdue: [],
     today: [],
     upcoming: [],
     completed: [],
-    counts: { overdue: 0, today: 0, upcoming: 0, completed: 0 },
+    cancelled: [],
+    counts: { overdue: 0, today: 0, upcoming: 0, completed: 0, cancelled: 0 },
   });
   const [leads, setLeads] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'TODAY' | 'OVERDUE' | 'UPCOMING' | 'COMPLETED'>('TODAY');
+  const [activeTab, setActiveTab] = useState<'TODAY' | 'OVERDUE' | 'UPCOMING' | 'COMPLETED' | 'CANCELLED'>('TODAY');
   const [search, setSearch] = useState('');
   const [userFilter, setUserFilter] = useState('ALL');
 
@@ -192,7 +194,9 @@ export default function FollowUpsWorkspacePage() {
       ? data.overdue
       : activeTab === 'UPCOMING'
       ? data.upcoming
-      : data.completed;
+      : activeTab === 'COMPLETED'
+      ? data.completed
+      : (data.cancelled || []);
 
   const filtered = currentList.filter((f) => {
     if (!search.trim()) return true;
@@ -236,7 +240,7 @@ export default function FollowUpsWorkspacePage() {
 
       <main className="p-4 sm:p-6 lg:p-8 flex-1 flex flex-col min-w-0 space-y-4 max-w-7xl mx-auto w-full">
         {/* Metric Tabs */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
           <button
             onClick={() => setActiveTab('TODAY')}
             className={`p-3.5 text-left border rounded-none transition-all cursor-pointer ${
@@ -299,6 +303,22 @@ export default function FollowUpsWorkspacePage() {
             </div>
             <div className="text-2xl font-bold text-emerald-700 mt-1 font-headline">{data.counts.completed}</div>
             <span className="text-[11px] text-slate-400">Archived actions</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('CANCELLED')}
+            className={`p-3.5 text-left border rounded-none transition-all cursor-pointer ${
+              activeTab === 'CANCELLED'
+                ? 'bg-white border-[#24689B] shadow-sm'
+                : 'bg-white border-[#E5E8ED] hover:bg-slate-50'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Cancelled</span>
+              <X size={15} className="text-slate-500" />
+            </div>
+            <div className="text-2xl font-bold text-slate-600 mt-1 font-headline">{data.counts.cancelled || 0}</div>
+            <span className="text-[11px] text-slate-400">Voided check-ins</span>
           </button>
         </div>
 
@@ -378,12 +398,14 @@ export default function FollowUpsWorkspacePage() {
                           className={`text-[9px] font-bold px-2 py-0.5 uppercase tracking-wider ${
                             isDone
                               ? 'bg-emerald-100 text-emerald-800'
+                              : item.status === 'CANCELLED'
+                              ? 'bg-slate-200 text-slate-700'
                               : isOverdue
                               ? 'bg-rose-100 text-rose-800'
                               : 'bg-sky-100 text-sky-800'
                           }`}
                         >
-                          {isDone ? 'Completed' : isOverdue ? 'Overdue' : 'Pending'}
+                          {isDone ? 'Completed' : item.status === 'CANCELLED' ? 'Cancelled' : isOverdue ? 'Overdue' : 'Pending'}
                         </span>
                       </td>
 

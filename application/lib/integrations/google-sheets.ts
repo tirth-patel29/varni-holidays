@@ -739,6 +739,175 @@ export class GoogleSheetsSyncEngine {
     }
   }
 
+  /**
+   * Directly appends/upserts a quotation to the configured Google Sheet
+   */
+  public async appendQuotation(data: {
+    quotationReference: string;
+    leadReference?: string | null;
+    customerName: string;
+    customerPhone: string;
+    proposalTitle: string;
+    totalAmount: number | string;
+    status: string;
+    validUntil?: Date | string | null;
+    createdBy?: string | null;
+    createdAt?: Date | string | null;
+  }): Promise<{ success: boolean; error?: string }> {
+    try {
+      const config = crmRepo.getGoogleSheetsConfig();
+      const spreadsheetId = config.spreadsheetId || NEW_GOOGLE_SHEET_ID;
+      const auth = this.getAuthClient();
+
+      const validUntilFormatted = data.validUntil
+        ? new Date(data.validUntil).toLocaleDateString('en-IN')
+        : 'Open';
+      const createdAtFormatted = data.createdAt
+        ? new Date(data.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
+        : new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+
+      const rowValues = [
+        data.quotationReference,
+        data.leadReference || 'Direct Proposal',
+        data.customerName,
+        data.customerPhone,
+        data.proposalTitle,
+        typeof data.totalAmount === 'number' ? data.totalAmount : parseFloat(String(data.totalAmount)) || 0,
+        data.status,
+        validUntilFormatted,
+        data.createdBy || 'Staff Specialist',
+        createdAtFormatted,
+      ];
+
+      if (auth && spreadsheetId) {
+        const sheets = google.sheets({ version: 'v4', auth });
+        await this.ensureSheetTabsExist(sheets, spreadsheetId);
+        await this.upsertGoogleSheetsRow(
+          sheets,
+          spreadsheetId,
+          'QUOTATIONS',
+          data.quotationReference,
+          rowValues
+        );
+      }
+
+      // Also trigger webhook if configured
+      await this.sendWebhookRequest({
+        action: 'UPSERT_ROW',
+        spreadsheetId,
+        tabName: 'QUOTATIONS',
+        primaryKey: data.quotationReference,
+        rowValues,
+      });
+
+      // Mirror to in-memory simulated sheet
+      const existingIdx = simulatedSheets.tabs.QUOTATIONS.rows.findIndex(
+        (r) => r.quotationReference === data.quotationReference
+      );
+      const simulatedRow = {
+        quotationReference: data.quotationReference,
+        leadReference: data.leadReference || '',
+        customerName: data.customerName,
+        customerPhone: data.customerPhone,
+        title: data.proposalTitle,
+        totalAmount: data.totalAmount,
+        status: data.status,
+        validUntil: validUntilFormatted,
+        createdBy: data.createdBy || '',
+        createdAt: createdAtFormatted,
+      };
+      if (existingIdx >= 0) {
+        simulatedSheets.tabs.QUOTATIONS.rows[existingIdx] = simulatedRow;
+      } else {
+        simulatedSheets.tabs.QUOTATIONS.rows.push(simulatedRow);
+      }
+
+      return { success: true };
+    } catch (err: any) {
+      console.warn('[Google Sheets] appendQuotation notice:', err.message);
+      return { success: false, error: err.message };
+    }
+  }
+
+  /**
+   * Directly appends/upserts a follow-up to the configured Google Sheet
+   */
+  public async appendFollowUp(data: {
+    followUpId: string;
+    leadId?: string | null;
+    customerName: string;
+    assignedEmployee?: string | null;
+    dueDate: Date | string;
+    status: string;
+    completedAt?: Date | string | null;
+  }): Promise<{ success: boolean; error?: string }> {
+    try {
+      const config = crmRepo.getGoogleSheetsConfig();
+      const spreadsheetId = config.spreadsheetId || NEW_GOOGLE_SHEET_ID;
+      const auth = this.getAuthClient();
+
+      const dueDateFormatted = new Date(data.dueDate).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+      const completedAtFormatted = data.completedAt
+        ? new Date(data.completedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
+        : (data.status === 'COMPLETED' ? new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '-');
+
+      const rowValues = [
+        data.followUpId,
+        data.leadId || 'Direct Dossier',
+        data.customerName,
+        data.assignedEmployee || 'Unassigned',
+        dueDateFormatted,
+        data.status,
+        completedAtFormatted,
+      ];
+
+      if (auth && spreadsheetId) {
+        const sheets = google.sheets({ version: 'v4', auth });
+        await this.ensureSheetTabsExist(sheets, spreadsheetId);
+        await this.upsertGoogleSheetsRow(
+          sheets,
+          spreadsheetId,
+          'FOLLOW_UPS',
+          data.followUpId,
+          rowValues
+        );
+      }
+
+      // Also trigger webhook if configured
+      await this.sendWebhookRequest({
+        action: 'UPSERT_ROW',
+        spreadsheetId,
+        tabName: 'FOLLOW_UPS',
+        primaryKey: data.followUpId,
+        rowValues,
+      });
+
+      // Mirror to simulated
+      const existingIdx = simulatedSheets.tabs.FOLLOW_UPS.rows.findIndex(
+        (r: any) => r.id === data.followUpId
+      );
+      const simulatedRow = {
+        id: data.followUpId,
+        leadId: data.leadId || '',
+        customer: data.customerName,
+        assignedEmployee: data.assignedEmployee || '',
+        dueDate: dueDateFormatted,
+        status: data.status,
+        completedAt: completedAtFormatted,
+      };
+      if (existingIdx >= 0) {
+        simulatedSheets.tabs.FOLLOW_UPS.rows[existingIdx] = simulatedRow;
+      } else {
+        simulatedSheets.tabs.FOLLOW_UPS.rows.push(simulatedRow);
+      }
+
+      return { success: true };
+    } catch (err: any) {
+      console.warn('[Google Sheets] appendFollowUp notice:', err.message);
+      return { success: false, error: err.message };
+    }
+  }
+
   private async ensureSheetTabsExist(sheets: any, spreadsheetId: string) {
     const requiredTabs = ['ALL_LEADS', 'QUOTATIONS', 'FOLLOW_UPS', 'BOOKINGS', 'BUSINESS_SUMMARY'];
     try {

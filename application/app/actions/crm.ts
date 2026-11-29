@@ -812,45 +812,58 @@ export async function getQuotationsAction(leadId?: string) {
       },
       orderBy: { createdAt: 'desc' },
     });
-    if (dbQuotations && dbQuotations.length > 0) {
-      return dbQuotations.map((q) => {
-        const snap = q.pricingSnapshotJson as any;
-        return {
-          id: q.id,
-          quotationNumber: q.quotationReference,
-          leadId: q.leadId,
-          customerId: q.customerId,
-          createdByUserId: q.createdByUserId,
-          createdByName: q.createdByUser?.fullName || 'Neel Patel',
-          status: q.status,
-          title: snap?.title || q.customerNotes || 'Travel Proposal',
-          subtotalInr: Number(q.subtotalAmountInr),
-          taxesInr: Number(q.taxAmountInr),
-          discountInr: Number(q.discountAmountInr),
-          totalAmountInr: Number(q.totalAmountInr),
-          validUntil: q.validUntil.toISOString(),
-          terms: q.termsAndConditions || '',
-          inclusions: snap?.inclusions || [],
-          exclusions: snap?.exclusions || [],
-          customerNotes: q.customerNotes || '',
-          internalNotes: q.internalNotes || '',
-          createdAt: q.createdAt.toISOString(),
-          lineItems: q.lineItems.map((li) => ({
-            id: li.id,
-            itemOrder: li.itemOrder,
-            serviceCategory: li.serviceType,
-            description: li.title || li.description || '',
-            quantity: li.quantity,
-            unitPriceInr: Number(li.unitPriceInr),
-            totalPriceInr: Number(li.totalPriceInr),
-          })),
-        };
-      });
+    const mappedDbQuotes = (dbQuotations || []).map((q) => {
+      const snap = q.pricingSnapshotJson as any;
+      return {
+        id: q.id,
+        quotationNumber: q.quotationReference,
+        quotationReference: q.quotationReference,
+        leadId: q.leadId,
+        customerId: q.customerId,
+        createdByUserId: q.createdByUserId,
+        createdByName: q.createdByUser?.fullName || 'Neel Patel',
+        status: q.status,
+        title: q.title || snap?.title || q.customerNotes || 'Travel Proposal',
+        destination: q.destination,
+        subtotalInr: Number(q.subtotalAmountInr),
+        taxesInr: Number(q.taxAmountInr),
+        discountInr: Number(q.discountAmountInr),
+        totalAmountInr: Number(q.totalAmountInr),
+        validUntil: q.validUntil.toISOString(),
+        terms: q.termsAndConditions || '',
+        inclusions: q.inclusions || snap?.inclusions || [],
+        exclusions: q.exclusions || snap?.exclusions || [],
+        customerNotes: q.customerNotes || '',
+        internalNotes: q.internalNotes || '',
+        createdAt: q.createdAt.toISOString(),
+        lineItems: q.lineItems.map((li) => ({
+          id: li.id,
+          itemOrder: li.itemOrder,
+          serviceCategory: li.serviceType,
+          description: li.title || li.description || '',
+          quantity: li.quantity,
+          unitPriceInr: Number(li.unitPriceInr),
+          totalPriceInr: Number(li.totalPriceInr),
+        })),
+      };
+    });
+
+    const repoQuotes = crmRepo.getQuotations(leadId);
+    const quotesMap = new Map<string, any>();
+    for (const q of mappedDbQuotes) {
+      quotesMap.set(q.quotationNumber || q.id, q);
     }
+    for (const rq of repoQuotes) {
+      const key = rq.quotationNumber || rq.id;
+      if (!quotesMap.has(key)) {
+        quotesMap.set(key, rq);
+      }
+    }
+    return Array.from(quotesMap.values());
   } catch (err) {
     console.warn('Prisma getQuotationsAction fallback:', err);
+    return crmRepo.getQuotations(leadId);
   }
-  return crmRepo.getQuotations(leadId);
 }
 
 export async function updateQuotationStatusAction(
@@ -881,7 +894,37 @@ export async function getDashboardMetricsAction() {
 }
 
 export async function getAuditLogsAction() {
-  return crmRepo.getAuditLogs();
+  try {
+    const logs = await prisma.auditLog.findMany({
+      take: 200,
+      orderBy: { createdAt: 'desc' },
+      include: {
+        user: { select: { id: true, fullName: true, email: true } },
+      },
+    });
+
+    if (logs && logs.length > 0) {
+      return logs.map((l) => ({
+        id: l.id,
+        userId: l.userId || 'system',
+        userEmail: l.user?.email || (l.afterDataJson as any)?.userEmail || 'staff@varniholidays.com',
+        userName: l.user?.fullName || (l.afterDataJson as any)?.userName || 'Staff Member',
+        action: l.action,
+        entityType: l.entityType,
+        entityId: l.entityId || '',
+        details: (l.afterDataJson as any)?.details || `${l.action} on ${l.entityType}`,
+        beforeData: l.beforeDataJson,
+        afterData: l.afterDataJson,
+        ipAddress: l.ipAddress || '127.0.0.1',
+        createdAt: l.createdAt.toISOString(),
+      }));
+    }
+
+    return crmRepo.getAuditLogs();
+  } catch (err: any) {
+    console.warn('[getAuditLogsAction notice]:', err.message);
+    return crmRepo.getAuditLogs();
+  }
 }
 
 export async function getPackageCostsAction() {

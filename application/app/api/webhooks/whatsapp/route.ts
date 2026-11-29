@@ -58,12 +58,8 @@ export async function POST(req: NextRequest) {
     const entry = payload.entry?.[0];
     const change = entry?.changes?.[0]?.value;
 
-    if (!change) {
-      return NextResponse.json({ status: 'ignored_empty_payload' });
-    }
-
     // 2. Handle Message Delivery Statuses (Sent, Delivered, Read)
-    if (change.statuses?.length > 0) {
+    if (change?.statuses?.length > 0) {
       const statusObj = change.statuses[0];
       const wamid = statusObj.id;
       const statusStr = statusObj.status?.toUpperCase(); // "SENT", "DELIVERED", "READ", "FAILED"
@@ -80,23 +76,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ status: 'status_processed' });
     }
 
-    // 3. Handle Inbound Customer Messages
-    if (change.messages?.length > 0) {
+    // 3. Handle Inbound Customer Messages (Meta Cloud API or upcoming direct webhook)
+    let senderPhone = '';
+    let contactProfile = 'WhatsApp Customer';
+    let textContent = '';
+    let metaMessageId = '';
+    let mediaUrl: string | null = null;
+    let messageType = 'text';
+
+    if (change?.messages?.length > 0) {
       const message = change.messages[0];
-      const metaMessageId = message.id; // e.g. wamid.HBg...
+      metaMessageId = message.id; // e.g. wamid.HBg...
+      senderPhone = message.from; // e.g. "919898012345"
+      contactProfile = change.contacts?.[0]?.profile?.name || 'WhatsApp Customer';
+      messageType = message.type || 'text';
 
-      // Idempotency: prevent duplicate processing
-      const existing = await prisma.inboxMessage.findUnique({
-        where: { providerMessageId: metaMessageId },
-      });
-      if (existing) {
-        return NextResponse.json({ status: 'already_processed', messageId: metaMessageId });
-      }
-
-      const senderPhone = message.from; // e.g. "919898012345"
-      const contactProfile = change.contacts?.[0]?.profile?.name || 'WhatsApp Customer';
-
-      let textContent = '';
       if (message.type === 'text') {
         textContent = message.text?.body || '';
       } else if (message.type === 'interactive') {
@@ -105,7 +99,26 @@ export async function POST(req: NextRequest) {
         textContent = message.button?.text || 'Button click';
       } else {
         textContent = `[${message.type || 'Media'} received]`;
+        mediaUrl = message[message.type]?.link || null;
       }
+    } else if (payload.phone || payload.sender || payload.from) {
+      senderPhone = String(payload.phone || payload.sender || payload.from);
+      contactProfile = String(payload.name || payload.profileName || payload.senderName || 'WhatsApp Customer');
+      textContent = String(payload.message || payload.text || payload.body || '');
+      metaMessageId = String(payload.messageId || payload.id || `wp-${Date.now()}-${Math.floor(Math.random() * 10000)}`);
+      mediaUrl = payload.mediaUrl || null;
+      messageType = payload.messageType || 'text';
+    } else {
+      return NextResponse.json({ status: 'ignored_empty_payload' });
+    }
+
+    // Idempotency: prevent duplicate processing
+    const existing = await prisma.inboxMessage.findUnique({
+      where: { providerMessageId: metaMessageId },
+    });
+    if (existing) {
+      return NextResponse.json({ status: 'already_processed', messageId: metaMessageId });
+    }
 
       // Format & Normalize Phone
       const phoneValidation = validatePhoneNumber('+91', senderPhone);
@@ -194,7 +207,7 @@ export async function POST(req: NextRequest) {
           senderType: 'CUSTOMER',
           senderId: senderPhone,
           senderName: contactProfile,
-          messageType: message.type || 'text',
+          messageType: messageType || 'text',
           content: textContent,
           providerMessageId: metaMessageId,
           status: 'DELIVERED',
@@ -208,7 +221,7 @@ export async function POST(req: NextRequest) {
             metaEventId: metaMessageId,
             eventType: 'message',
             fromPhone: senderPhone,
-            payload: message,
+            payload: (change?.messages?.[0] || payload) as any,
             processed: true,
             processedAt: new Date(),
           },
@@ -216,9 +229,6 @@ export async function POST(req: NextRequest) {
       } catch {}
 
       return NextResponse.json({ status: 'success', conversationId: conversation.id });
-    }
-
-    return NextResponse.json({ status: 'event_received' });
   } catch (err: any) {
     console.error('[Meta Webhook Processing Error]:', err);
     return NextResponse.json({ error: err.message || 'Internal processing error' }, { status: 500 });

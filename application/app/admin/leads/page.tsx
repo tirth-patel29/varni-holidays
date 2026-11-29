@@ -367,13 +367,17 @@ function AdminLeadsContent() {
             onChange={(e) => setAssigneeFilter(e.target.value)}
             className="text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-700 font-semibold py-1.5 px-2.5 rounded-none focus:outline-none"
           >
-            <option value="ALL">All Team Members</option>
+            <option value="ALL">All Assignments</option>
+            <option value="ASSIGNED_TO_ME">Assigned to Me</option>
             <option value="UNASSIGNED">Unassigned</option>
-            {allUsers.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.fullName}
-              </option>
-            ))}
+            <option value="ASSIGNED_TO_OTHERS">Assigned to Others</option>
+            <optgroup label="Specific Team Members">
+              {allUsers.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.fullName} ({u.role})
+                </option>
+              ))}
+            </optgroup>
           </select>
 
           {/* Reset button */}

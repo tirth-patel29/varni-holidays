@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { UserSession } from '@/lib/auth/types';
 import { getCurrentAuthUserAction } from '@/app/actions/auth';
+import { getActiveStaffUsersAction } from '@/app/actions/crm-unified';
 
 interface CrmContextType {
   currentUser: UserSession;
@@ -37,11 +38,23 @@ const CrmContext = createContext<CrmContextType | undefined>(undefined);
 
 export function CrmProvider({ children }: { children: React.ReactNode }) {
   const [currentUser, setCurrentUser] = useState<UserSession>(DEFAULT_FALLBACK_USER);
+  const [allUsers, setAllUsers] = useState<Array<{
+    id: string;
+    email: string;
+    fullName: string;
+    phone: string;
+    role: string;
+    avatarUrl: string;
+  }>>([]);
 
   useEffect(() => {
     async function loadAuth() {
       try {
-        const authUser = await getCurrentAuthUserAction();
+        const [authUser, staffRes] = await Promise.all([
+          getCurrentAuthUserAction(),
+          getActiveStaffUsersAction(),
+        ]);
+
         if (authUser) {
           setCurrentUser({
             id: authUser.id,
@@ -58,8 +71,12 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
             canViewAuditLogs: authUser.isSuperAdmin || authUser.permissions.includes('audit_logs.view'),
           });
         }
+
+        if (staffRes.success && staffRes.data) {
+          setAllUsers(staffRes.data);
+        }
       } catch (err) {
-        console.warn('Failed to load current authenticated user:', err);
+        console.warn('Failed to load current authenticated user or staff list:', err);
       }
     }
     loadAuth();
@@ -77,7 +94,7 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
     <CrmContext.Provider
       value={{
         currentUser,
-        allUsers: [],
+        allUsers,
         setCurrentUserId: () => {},
         isSuperAdmin,
         isAdmin,

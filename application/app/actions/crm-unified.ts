@@ -27,8 +27,19 @@ import {
   CreateCustomerInput,
   CreateLeadInput,
   CreateFollowUpInput,
+  CreateStaffTaskInput,
+  getActiveStaffUsersList,
+  createStaffTaskRecord,
+  getStaffTasksList,
+  updateStaffTaskStatus,
+  reassignStaffTask,
+  getWhatsAppLeadsList,
+  updateWhatsAppLeadStatus,
+  assignWhatsAppLead,
+  convertWhatsAppLeadToCrmLead,
+  linkWhatsAppLeadToCustomer,
 } from '@/lib/crm/unified-crm-service';
-import { PipelineStage, PriorityLevel, InboxStatus } from '@prisma/client';
+import { PipelineStage, PriorityLevel, InboxStatus, TaskStatus } from '@prisma/client';
 
 /**
  * Resolves current authenticated staff user context
@@ -326,16 +337,49 @@ export async function convertLeadToBookingAction(
 }
 
 // ==========================================
+// ACTIVE STAFF DISCOVERY
+// ==========================================
+
+export async function getActiveStaffUsersAction() {
+  try {
+    const staffList = await getActiveStaffUsersList();
+    return { success: true, data: staffList };
+  } catch (err: any) {
+    console.error('[getActiveStaffUsersAction error]:', err);
+    return { success: false, error: err.message || 'Failed to retrieve active staff', data: [] };
+  }
+}
+
+// ==========================================
 // 3. FOLLOW-UP TASKS MANAGEMENT
 // ==========================================
 
-export async function createFollowUpAction(input: CreateFollowUpInput) {
+export async function createFollowUpAction(
+  inputOrLeadId: CreateFollowUpInput | string,
+  argDueDate?: string,
+  argTitleOrNote?: string,
+  argAssignedUserId?: string
+) {
   try {
     const staff = await getStaffUserContext();
+    let input: CreateFollowUpInput;
+    if (typeof inputOrLeadId === 'string') {
+      input = {
+        leadId: inputOrLeadId,
+        dueDate: argDueDate,
+        title: argTitleOrNote || 'Follow-up checkpoint',
+        notes: argTitleOrNote,
+        assignedUserId: argAssignedUserId,
+      };
+    } else {
+      input = inputOrLeadId;
+    }
+
     const task = await createFollowUpTask(input, staff);
     try {
       revalidatePath('/admin/follow-ups');
       revalidatePath('/admin/leads');
+      if (input.leadId) revalidatePath(`/admin/leads/${input.leadId}`);
     } catch {}
     return { success: true, data: task };
   } catch (err: any) {
@@ -358,7 +402,14 @@ export async function getFollowUpsDashboardAction(filters: {
     return {
       success: false,
       error: err.message || 'Failed to fetch follow-ups',
-      data: { overdue: [], today: [], upcoming: [], completed: [], counts: { overdue: 0, today: 0, upcoming: 0, completed: 0 } },
+      data: {
+        overdue: [],
+        today: [],
+        upcoming: [],
+        completed: [],
+        cancelled: [],
+        counts: { overdue: 0, today: 0, upcoming: 0, completed: 0, cancelled: 0 },
+      },
     };
   }
 }
@@ -561,5 +612,182 @@ export async function getCrmDashboardMetricsAction(dateFilter: 'TODAY' | '7D' | 
   } catch (err: any) {
     console.error('[getCrmDashboardMetricsAction error]:', err);
     return { success: false, error: err.message || 'Failed to calculate CRM metrics' };
+  }
+}
+
+// ==========================================
+// 6. STAFF TASK MANAGEMENT ACTIONS
+// ==========================================
+
+export async function createStaffTaskAction(input: CreateStaffTaskInput) {
+  try {
+    const staff = await getStaffUserContext();
+    const task = await createStaffTaskRecord(input, staff);
+    try {
+      revalidatePath('/admin/tasks');
+    } catch {}
+    return { success: true, data: task };
+  } catch (err: any) {
+    console.error('[createStaffTaskAction error]:', err);
+    return { success: false, error: err.message || 'Failed to create staff task' };
+  }
+}
+
+export async function getStaffTasksAction(filters: {
+  status?: string;
+  priority?: string;
+  assignedToId?: string;
+  viewTab?: 'MY_TASKS' | 'ASSIGNED_BY_ME' | 'TEAM_TASKS' | 'TODAY' | 'UPCOMING' | 'OVERDUE' | 'COMPLETED';
+  search?: string;
+}) {
+  try {
+    const staff = await getStaffUserContext();
+    const data = await getStaffTasksList(filters, staff);
+    return { success: true, data };
+  } catch (err: any) {
+    console.error('[getStaffTasksAction error]:', err);
+    return {
+      success: false,
+      error: err.message || 'Failed to retrieve tasks',
+      data: {
+        tasks: [],
+        counts: { total: 0, myTasks: 0, assignedByMe: 0, today: 0, overdue: 0, completed: 0 },
+      },
+    };
+  }
+}
+
+export async function updateStaffTaskStatusAction(
+  taskId: string,
+  newStatus: TaskStatus,
+  notes?: string
+) {
+  try {
+    const staff = await getStaffUserContext();
+    const updated = await updateStaffTaskStatus(taskId, newStatus, notes, staff);
+    try {
+      revalidatePath('/admin/tasks');
+    } catch {}
+    return { success: true, data: updated };
+  } catch (err: any) {
+    console.error('[updateStaffTaskStatusAction error]:', err);
+    return { success: false, error: err.message || 'Failed to update task status' };
+  }
+}
+
+export async function reassignStaffTaskAction(
+  taskId: string,
+  targetUserId: string,
+  notes?: string
+) {
+  try {
+    const staff = await getStaffUserContext();
+    const updated = await reassignStaffTask(taskId, targetUserId, notes, staff);
+    try {
+      revalidatePath('/admin/tasks');
+    } catch {}
+    return { success: true, data: updated };
+  } catch (err: any) {
+    console.error('[reassignStaffTaskAction error]:', err);
+    return { success: false, error: err.message || 'Failed to reassign task' };
+  }
+}
+
+// ==========================================
+// 7. WHATSAPP LEADS CRM MODULE ACTIONS
+// ==========================================
+
+export async function getWhatsAppLeadsAction(filters: {
+  status?: string;
+  assignedToId?: string;
+  search?: string;
+  unassignedOnly?: boolean;
+}) {
+  try {
+    const staff = await getStaffUserContext();
+    const data = await getWhatsAppLeadsList(filters, staff);
+    return { success: true, data };
+  } catch (err: any) {
+    console.error('[getWhatsAppLeadsAction error]:', err);
+    return {
+      success: false,
+      error: err.message || 'Failed to fetch WhatsApp leads',
+      data: {
+        conversations: [],
+        counts: { all: 0, new: 0, open: 0, pending: 0, converted: 0, resolved: 0, spam: 0, unassigned: 0 },
+      },
+    };
+  }
+}
+
+export async function updateWhatsAppLeadStatusAction(
+  conversationId: string,
+  newStatus: InboxStatus
+) {
+  try {
+    const staff = await getStaffUserContext();
+    const data = await updateWhatsAppLeadStatus(conversationId, newStatus, staff);
+    try {
+      revalidatePath('/admin/wp-leads');
+      revalidatePath('/admin/inbox');
+    } catch {}
+    return { success: true, data };
+  } catch (err: any) {
+    console.error('[updateWhatsAppLeadStatusAction error]:', err);
+    return { success: false, error: err.message || 'Failed to update WhatsApp lead status' };
+  }
+}
+
+export async function assignWhatsAppLeadAction(
+  conversationId: string,
+  targetUserId: string | null
+) {
+  try {
+    const staff = await getStaffUserContext();
+    const data = await assignWhatsAppLead(conversationId, targetUserId, staff);
+    try {
+      revalidatePath('/admin/wp-leads');
+      revalidatePath('/admin/inbox');
+    } catch {}
+    return { success: true, data };
+  } catch (err: any) {
+    console.error('[assignWhatsAppLeadAction error]:', err);
+    return { success: false, error: err.message || 'Failed to assign WhatsApp lead' };
+  }
+}
+
+export async function convertWhatsAppLeadToCrmLeadAction(
+  conversationId: string,
+  options?: { serviceType?: any; title?: string; destination?: string }
+) {
+  try {
+    const staff = await getStaffUserContext();
+    const data = await convertWhatsAppLeadToCrmLead(conversationId, options, staff);
+    try {
+      revalidatePath('/admin/wp-leads');
+      revalidatePath('/admin/leads');
+    } catch {}
+    return { success: true, data };
+  } catch (err: any) {
+    console.error('[convertWhatsAppLeadToCrmLeadAction error]:', err);
+    return { success: false, error: err.message || 'Failed to convert WhatsApp lead to CRM lead' };
+  }
+}
+
+export async function linkWhatsAppLeadToCustomerAction(
+  conversationId: string,
+  customerId: string
+) {
+  try {
+    const staff = await getStaffUserContext();
+    const data = await linkWhatsAppLeadToCustomer(conversationId, customerId, staff);
+    try {
+      revalidatePath('/admin/wp-leads');
+      revalidatePath(`/admin/customers/${customerId}`);
+    } catch {}
+    return { success: true, data };
+  } catch (err: any) {
+    console.error('[linkWhatsAppLeadToCustomerAction error]:', err);
+    return { success: false, error: err.message || 'Failed to link WhatsApp lead to customer' };
   }
 }

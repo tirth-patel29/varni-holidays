@@ -5,7 +5,14 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import PageHeader from '@/components/admin/PageHeader';
 import StatusBadge from '@/components/admin/StatusBadge';
-import { getCustomer360Action, updateCustomerPreferencesAction } from '@/app/actions/crm-unified';
+import {
+  getCustomer360Action,
+  updateCustomerPreferencesAction,
+  createFollowUpAction,
+  completeFollowUpAction,
+  rescheduleFollowUpAction,
+  cancelFollowUpAction,
+} from '@/app/actions/crm-unified';
 import { sendCustomerUpdateAction } from '@/app/actions/phase3';
 import { useCrm } from '@/components/crm/CrmContext';
 import {
@@ -52,8 +59,26 @@ export default function AdminCustomerProfilePage() {
 
   // Active tab
   const [activeTab, setActiveTab] = useState<
-    'OVERVIEW' | 'PREFERENCES' | 'FLIGHT_HOLDS' | 'ENQUIRIES' | 'BOOKINGS' | 'TIMELINE' | 'NOTES'
+    | 'OVERVIEW'
+    | 'PREFERENCES'
+    | 'FLIGHT_HOLDS'
+    | 'ENQUIRIES'
+    | 'QUOTATIONS'
+    | 'TASKS'
+    | 'WHATSAPP'
+    | 'BOOKINGS'
+    | 'TIMELINE'
+    | 'NOTES'
   >('OVERVIEW');
+
+  // Follow-up modal state
+  const [showFollowUpModal, setShowFollowUpModal] = useState(false);
+  const [followUpDueDate, setFollowUpDueDate] = useState(
+    new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 16)
+  );
+  const [followUpTitle, setFollowUpTitle] = useState('Call client to discuss package options');
+  const [followUpNotes, setFollowUpNotes] = useState('');
+  const [followUpSaving, setFollowUpSaving] = useState(false);
 
   // Edit Preferences State
   const [editingPreferences, setEditingPreferences] = useState(false);
@@ -197,6 +222,32 @@ export default function AdminCustomerProfilePage() {
     }
   };
 
+  const handleScheduleFollowUp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profileData?.customer) return;
+    setFollowUpSaving(true);
+    try {
+      const res = await createFollowUpAction({
+        customerId: profileData.customer.id,
+        dueDate: followUpDueDate,
+        title: followUpTitle.trim(),
+        notes: followUpNotes.trim(),
+        assignedUserId: currentUser.id,
+      });
+      if (res.success) {
+        setShowFollowUpModal(false);
+        setFollowUpNotes('');
+        await loadData();
+      } else {
+        alert(res.error || 'Failed to schedule follow-up');
+      }
+    } catch (err: any) {
+      alert(`Error scheduling follow-up: ${err.message}`);
+    } finally {
+      setFollowUpSaving(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center min-h-[60vh] bg-[#F7F8FA]">
@@ -224,7 +275,18 @@ export default function AdminCustomerProfilePage() {
     );
   }
 
-  const { customer, stats, flightHolds, leads, bookings, quotations, timeline } = profileData;
+  const {
+    customer,
+    stats,
+    flightHolds = [],
+    leads = [],
+    bookings = [],
+    quotations = [],
+    followUps = [],
+    staffTasks = [],
+    inboxConversations = [],
+    timeline = [],
+  } = profileData;
 
   return (
     <div className="flex-1 flex flex-col min-w-0 bg-[#F7F8FA] text-[#172B45]">
@@ -238,6 +300,20 @@ export default function AdminCustomerProfilePage() {
         ]}
         actions={
           <div className="flex items-center gap-2">
+            <Link
+              href={`/admin/quotations/create?customerId=${customer.id}&customerName=${encodeURIComponent(customer.fullName)}&customerPhone=${encodeURIComponent(customer.phoneNumber)}`}
+              className="px-3.5 py-1.5 bg-[#168653] hover:bg-[#126b42] text-[#FFFFFF] text-xs font-bold rounded-none flex items-center gap-1.5 transition-colors shadow-xs"
+            >
+              <Plus size={13} className="text-[#FFFFFF]" />
+              <span>Create Quotation</span>
+            </Link>
+            <button
+              onClick={() => setShowFollowUpModal(true)}
+              className="px-3.5 py-1.5 bg-[#24689B] hover:bg-[#153650] text-[#FFFFFF] text-xs font-bold rounded-none flex items-center gap-1.5 transition-colors shadow-xs"
+            >
+              <Clock size={13} className="text-[#E9B95E]" />
+              <span>New Follow-up</span>
+            </button>
             <button
               onClick={() => setShowMsgModal(true)}
               className="px-3.5 py-1.5 bg-[#153650] hover:bg-[#24689B] text-[#FFFFFF] text-xs font-bold rounded-none flex items-center gap-1.5 transition-colors shadow-xs"
@@ -350,6 +426,36 @@ export default function AdminCustomerProfilePage() {
               4. Leads & Enquiries ({leads.length})
             </button>
             <button
+              onClick={() => setActiveTab('QUOTATIONS')}
+              className={`px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider border-b-2 whitespace-nowrap transition-colors ${
+                activeTab === 'QUOTATIONS'
+                  ? 'border-[#24689B] text-[#24689B] bg-[#F7F8FA]'
+                  : 'border-transparent text-[#667085] hover:text-[#153650]'
+              }`}
+            >
+              5. Quotations & Proposals ({quotations.length})
+            </button>
+            <button
+              onClick={() => setActiveTab('TASKS')}
+              className={`px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider border-b-2 whitespace-nowrap transition-colors ${
+                activeTab === 'TASKS'
+                  ? 'border-[#24689B] text-[#24689B] bg-[#F7F8FA]'
+                  : 'border-transparent text-[#667085] hover:text-[#153650]'
+              }`}
+            >
+              6. Follow-ups & Tasks ({followUps.length + staffTasks.length})
+            </button>
+            <button
+              onClick={() => setActiveTab('WHATSAPP')}
+              className={`px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider border-b-2 whitespace-nowrap transition-colors ${
+                activeTab === 'WHATSAPP'
+                  ? 'border-[#24689B] text-[#24689B] bg-[#F7F8FA]'
+                  : 'border-transparent text-[#667085] hover:text-[#153650]'
+              }`}
+            >
+              7. WhatsApp Enquiries ({inboxConversations.length})
+            </button>
+            <button
               onClick={() => setActiveTab('BOOKINGS')}
               className={`px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider border-b-2 whitespace-nowrap transition-colors ${
                 activeTab === 'BOOKINGS'
@@ -357,7 +463,7 @@ export default function AdminCustomerProfilePage() {
                   : 'border-transparent text-[#667085] hover:text-[#153650]'
               }`}
             >
-              5. Confirmed Bookings ({bookings.length})
+              8. Confirmed Bookings ({bookings.length})
             </button>
             <button
               onClick={() => setActiveTab('TIMELINE')}
@@ -367,7 +473,7 @@ export default function AdminCustomerProfilePage() {
                   : 'border-transparent text-[#667085] hover:text-[#153650]'
               }`}
             >
-              6. Unified Timeline ({timeline.length})
+              9. Unified Timeline ({timeline.length})
             </button>
             <button
               onClick={() => setActiveTab('NOTES')}
@@ -377,7 +483,7 @@ export default function AdminCustomerProfilePage() {
                   : 'border-transparent text-[#667085] hover:text-[#153650]'
               }`}
             >
-              7. Internal Notes
+              10. Internal Notes
             </button>
           </div>
 
@@ -839,9 +945,18 @@ export default function AdminCustomerProfilePage() {
                             {l.expectedValueInr ? `₹${Number(l.expectedValueInr).toLocaleString()}` : '—'}
                           </td>
                           <td className="py-3 px-3 text-right">
-                            <Link href={`/admin/leads/${l.id}`} className="text-[#24689B] font-bold hover:underline">
-                              Inspect Deal →
-                            </Link>
+                            <div className="flex items-center justify-end gap-2.5">
+                              <Link
+                                href={`/admin/quotations/create?customerId=${customer.id}&leadId=${l.id}&customerName=${encodeURIComponent(customer.fullName)}&customerPhone=${encodeURIComponent(customer.phoneNumber)}`}
+                                className="text-[#168653] font-bold hover:underline inline-flex items-center gap-1"
+                              >
+                                <Plus size={11} />
+                                <span>Draft Quote</span>
+                              </Link>
+                              <Link href={`/admin/leads/${l.id}`} className="text-[#24689B] font-bold hover:underline">
+                                Inspect Deal →
+                              </Link>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -858,7 +973,431 @@ export default function AdminCustomerProfilePage() {
               </div>
             )}
 
-            {/* TAB 5: BOOKINGS */}
+            {/* TAB 5: QUOTATIONS */}
+            {activeTab === 'QUOTATIONS' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between border-b border-[#E5E8ED] pb-3">
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#153650] font-mono">
+                      Client Quotations & Travel Proposals ({quotations.length})
+                    </h3>
+                    <p className="text-xs text-[#718096] mt-0.5">
+                      Itemized proposals, official PDF quotes, pricing breakdowns, and client validity
+                    </p>
+                  </div>
+                  <Link
+                    href={`/admin/quotations/create?customerId=${customer.id}&customerName=${encodeURIComponent(customer.fullName)}&customerPhone=${encodeURIComponent(customer.phoneNumber)}`}
+                    className="px-3 py-1.5 bg-[#168653] hover:bg-[#126b42] text-[#FFFFFF] text-xs font-bold rounded-none flex items-center gap-1.5 transition-colors shadow-xs"
+                  >
+                    <Plus size={13} />
+                    <span>Create Quotation</span>
+                  </Link>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead>
+                      <tr className="border-b border-[#E5E8ED] text-[10px] uppercase text-[#718096] bg-[#F8FAFC]">
+                        <th className="py-2.5 px-3">Quotation Ref</th>
+                        <th className="py-2.5 px-3">Proposal Title</th>
+                        <th className="py-2.5 px-3">Destination</th>
+                        <th className="py-2.5 px-3">Total Amount</th>
+                        <th className="py-2.5 px-3">Valid Until</th>
+                        <th className="py-2.5 px-3">Status</th>
+                        <th className="py-2.5 px-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E5E8ED]">
+                      {quotations.map((q: any) => {
+                        const qRef = q.quotationReference || q.quotationNumber || q.id;
+                        return (
+                          <tr key={q.id} className="hover:bg-[#F8FAFC]">
+                            <td className="py-3 px-3 font-mono font-bold text-[#153650]">{qRef}</td>
+                            <td className="py-3 px-3">
+                              <span className="font-semibold text-[#153650] block">{q.title || 'Travel Proposal'}</span>
+                              <span className="text-[10px] text-[#718096]">{q.quotationType || 'PACKAGE'}</span>
+                            </td>
+                            <td className="py-3 px-3 text-[#667085]">{q.destination || '—'}</td>
+                            <td className="py-3 px-3 font-mono font-bold text-[#168653]">
+                              ₹{Number(q.totalAmountInr || 0).toLocaleString('en-IN')}
+                            </td>
+                            <td className="py-3 px-3 text-[#667085] font-mono text-[11px]">
+                              {q.validUntil ? new Date(q.validUntil).toLocaleDateString('en-IN') : '—'}
+                            </td>
+                            <td className="py-3 px-3">
+                              <span
+                                className={`px-2 py-0.5 text-[10px] font-bold uppercase rounded-none inline-block ${
+                                  q.status === 'ACCEPTED'
+                                    ? 'bg-[#EAF7EE] text-[#168653] border border-[#B9E6C9]'
+                                    : q.status === 'SENT'
+                                    ? 'bg-[#EBF5FB] text-[#24689B] border border-[#BDE0F5]'
+                                    : q.status === 'REJECTED'
+                                    ? 'bg-[#FEF2F2] text-[#DC2626] border border-[#FCDAD7]'
+                                    : q.status === 'EXPIRED'
+                                    ? 'bg-[#F3F4F6] text-[#6B7280] border border-[#E5E7EB]'
+                                    : 'bg-[#FEF3C7] text-[#92400E] border border-[#FDE68A]'
+                                }`}
+                              >
+                                {q.status}
+                              </span>
+                            </td>
+                            <td className="py-3 px-3 text-right">
+                              <div className="flex items-center justify-end gap-2">
+                                <Link
+                                  href={`/admin/quotations/${q.id}`}
+                                  className="text-[#24689B] font-bold hover:underline"
+                                >
+                                  View Proposal →
+                                </Link>
+                                <Link
+                                  href={`/quotation/${qRef}`}
+                                  target="_blank"
+                                  className="p-1 text-[#718096] hover:text-[#153650]"
+                                  title="Client Proposal Page / Print"
+                                >
+                                  <ExternalLink size={13} />
+                                </Link>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {quotations.length === 0 && (
+                        <tr>
+                          <td colSpan={7} className="py-10 text-center text-[#718096]">
+                            <p className="text-xs mb-2">No quotations or proposals created for this client yet.</p>
+                            <Link
+                              href={`/admin/quotations/create?customerId=${customer.id}&customerName=${encodeURIComponent(customer.fullName)}&customerPhone=${encodeURIComponent(customer.phoneNumber)}`}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#168653] hover:bg-[#126b42] text-[#FFFFFF] text-xs font-bold rounded-none"
+                            >
+                              <Plus size={13} />
+                              <span>Generate First Quotation</span>
+                            </Link>
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 6: FOLLOW-UPS & TASKS */}
+            {activeTab === 'TASKS' && (
+              <div className="space-y-6">
+                {/* FOLLOW-UPS SECTION */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between border-b border-[#E5E8ED] pb-3">
+                    <div>
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-[#153650] font-mono">
+                        Client Follow-ups ({followUps.length})
+                      </h3>
+                      <p className="text-xs text-[#718096] mt-0.5">
+                        Scheduled consultant callbacks, enquiry follow-ups, and itinerary reviews
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => setShowFollowUpModal(true)}
+                      className="px-3 py-1.5 bg-[#24689B] hover:bg-[#153650] text-[#FFFFFF] text-xs font-bold rounded-none flex items-center gap-1.5 transition-colors shadow-xs"
+                    >
+                      <Clock size={13} className="text-[#E9B95E]" />
+                      <span>Schedule Follow-up</span>
+                    </button>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead>
+                        <tr className="border-b border-[#E5E8ED] text-[10px] uppercase text-[#718096] bg-[#F8FAFC]">
+                          <th className="py-2.5 px-3">Follow-up Title</th>
+                          <th className="py-2.5 px-3">Due Date & Time</th>
+                          <th className="py-2.5 px-3">Assigned Staff</th>
+                          <th className="py-2.5 px-3">Status</th>
+                          <th className="py-2.5 px-3">Notes</th>
+                          <th className="py-2.5 px-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E5E8ED]">
+                        {followUps.map((f: any) => (
+                          <tr key={f.id} className="hover:bg-[#F8FAFC]">
+                            <td className="py-3 px-3 font-semibold text-[#153650]">
+                              {f.title || 'Client Follow-up'}
+                            </td>
+                            <td className="py-3 px-3 font-mono text-[11px] text-[#667085]">
+                              {new Date(f.dueDate).toLocaleString('en-IN', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </td>
+                            <td className="py-3 px-3 text-[#153650]">
+                              {f.user?.fullName || f.assignedStaff?.fullName || 'Assigned Staff'}
+                            </td>
+                            <td className="py-3 px-3">
+                              <span
+                                className={`px-2 py-0.5 text-[10px] font-bold uppercase rounded-none inline-block ${
+                                  f.status === 'COMPLETED'
+                                    ? 'bg-[#EAF7EE] text-[#168653] border border-[#B9E6C9]'
+                                    : f.status === 'CANCELLED'
+                                    ? 'bg-[#FEF2F2] text-[#DC2626] border border-[#FCDAD7]'
+                                    : f.status === 'RESCHEDULED'
+                                    ? 'bg-[#EBF5FB] text-[#24689B] border border-[#BDE0F5]'
+                                    : new Date(f.dueDate) < new Date()
+                                    ? 'bg-[#FEF2F2] text-[#DC2626] border border-[#FCDAD7] font-bold'
+                                    : 'bg-[#FEF3C7] text-[#92400E] border border-[#FDE68A]'
+                                }`}
+                              >
+                                {f.status}
+                              </span>
+                            </td>
+                            <td className="py-3 px-3 text-[#718096] max-w-xs truncate">{f.notes || '—'}</td>
+                            <td className="py-3 px-3 text-right">
+                              {f.status === 'SCHEDULED' && (
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <button
+                                    onClick={async () => {
+                                      await completeFollowUpAction(f.id, 'Completed from Customer Dossier');
+                                      await loadData();
+                                    }}
+                                    className="px-2 py-1 bg-[#168653] text-[#FFFFFF] text-[10px] font-bold hover:bg-[#126b42]"
+                                  >
+                                    Complete
+                                  </button>
+                                  <button
+                                    onClick={async () => {
+                                      const newDate = prompt('Enter new due date (YYYY-MM-DDTHH:MM):', new Date().toISOString().slice(0, 16));
+                                      if (newDate) {
+                                        await rescheduleFollowUpAction(f.id, newDate, 'Rescheduled from Dossier');
+                                        await loadData();
+                                      }
+                                    }}
+                                    className="px-2 py-1 bg-[#24689B] text-[#FFFFFF] text-[10px] font-bold hover:bg-[#153650]"
+                                  >
+                                    Reschedule
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                        {followUps.length === 0 && (
+                          <tr>
+                            <td colSpan={6} className="py-6 text-center text-[#718096]">
+                              No active follow-ups for this customer.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* STAFF TASKS SECTION */}
+                <div className="space-y-3 pt-4 border-t border-[#E5E8ED]">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-[#153650] font-mono">
+                        Assigned Staff Tasks ({staffTasks.length})
+                      </h3>
+                      <p className="text-xs text-[#718096] mt-0.5">
+                        Internal operations and sales delegation tasks linked to this client
+                      </p>
+                    </div>
+                    <Link
+                      href="/admin/tasks"
+                      className="text-xs font-bold text-[#24689B] hover:underline"
+                    >
+                      Open Tasks Hub →
+                    </Link>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead>
+                        <tr className="border-b border-[#E5E8ED] text-[10px] uppercase text-[#718096] bg-[#F8FAFC]">
+                          <th className="py-2.5 px-3">Task Title</th>
+                          <th className="py-2.5 px-3">Priority</th>
+                          <th className="py-2.5 px-3">Assigned To</th>
+                          <th className="py-2.5 px-3">Due Date</th>
+                          <th className="py-2.5 px-3">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E5E8ED]">
+                        {staffTasks.map((t: any) => (
+                          <tr key={t.id} className="hover:bg-[#F8FAFC]">
+                            <td className="py-3 px-3">
+                              <span className="font-semibold text-[#153650] block">{t.title}</span>
+                              {t.description && <span className="text-[10px] text-[#718096]">{t.description}</span>}
+                            </td>
+                            <td className="py-3 px-3">
+                              <span
+                                className={`px-2 py-0.5 text-[10px] font-bold uppercase rounded-none inline-block ${
+                                  t.priority === 'URGENT'
+                                    ? 'bg-[#FEF2F2] text-[#DC2626] border border-[#FCDAD7]'
+                                    : t.priority === 'HIGH'
+                                    ? 'bg-[#FFF7ED] text-[#EA580C] border border-[#FFEDD5]'
+                                    : 'bg-[#F3F4F6] text-[#6B7280]'
+                                }`}
+                              >
+                                {t.priority}
+                              </span>
+                            </td>
+                            <td className="py-3 px-3 text-[#153650]">
+                              {t.assignedTo?.fullName || 'Unassigned'}
+                            </td>
+                            <td className="py-3 px-3 font-mono text-[11px] text-[#667085]">
+                              {t.dueDate ? new Date(t.dueDate).toLocaleDateString('en-IN') : '—'}
+                            </td>
+                            <td className="py-3 px-3">
+                              <span
+                                className={`px-2 py-0.5 text-[10px] font-bold uppercase rounded-none inline-block ${
+                                  t.status === 'COMPLETED'
+                                    ? 'bg-[#EAF7EE] text-[#168653] border border-[#B9E6C9]'
+                                    : t.status === 'IN_PROGRESS'
+                                    ? 'bg-[#EBF5FB] text-[#24689B] border border-[#BDE0F5]'
+                                    : 'bg-[#F3F4F6] text-[#6B7280]'
+                                }`}
+                              >
+                                {t.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                        {staffTasks.length === 0 && (
+                          <tr>
+                            <td colSpan={5} className="py-6 text-center text-[#718096]">
+                              No internal staff tasks logged for this client profile.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 7: WHATSAPP ENQUIRIES */}
+            {activeTab === 'WHATSAPP' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between border-b border-[#E5E8ED] pb-3">
+                  <div>
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#153650] font-mono">
+                      WhatsApp Direct Inquiries ({inboxConversations.length})
+                    </h3>
+                    <p className="text-xs text-[#718096] mt-0.5">
+                      Live WhatsApp incoming leads, message histories, and direct click-to-chat communication
+                    </p>
+                  </div>
+                  <Link
+                    href="/admin/wp-leads"
+                    className="px-3 py-1.5 bg-[#168653] hover:bg-[#126b42] text-[#FFFFFF] text-xs font-bold rounded-none flex items-center gap-1.5 transition-colors shadow-xs"
+                  >
+                    <MessageSquare size={13} className="text-[#FFFFFF]" />
+                    <span>Open WhatsApp Leads Hub</span>
+                  </Link>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead>
+                      <tr className="border-b border-[#E5E8ED] text-[10px] uppercase text-[#718096] bg-[#F8FAFC]">
+                        <th className="py-2.5 px-3">Sender Contact</th>
+                        <th className="py-2.5 px-3">Status</th>
+                        <th className="py-2.5 px-3">Last Active</th>
+                        <th className="py-2.5 px-3">Recent Messages</th>
+                        <th className="py-2.5 px-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E5E8ED]">
+                      {inboxConversations.map((conv: any) => {
+                        const cleanPhone = (conv.senderPhone || customer.phoneNumber || '').replace(/[^0-9]/g, '');
+                        const waLink = `https://wa.me/${cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone}`;
+                        const lastMsg = conv.messages && conv.messages.length > 0 ? conv.messages[0] : null;
+
+                        return (
+                          <tr key={conv.id} className="hover:bg-[#F8FAFC]">
+                            <td className="py-3 px-3">
+                              <span className="font-mono font-bold text-[#153650] block">{conv.senderPhone}</span>
+                              <span className="text-[10px] text-[#718096]">{conv.senderName || customer.fullName}</span>
+                            </td>
+                            <td className="py-3 px-3">
+                              <span
+                                className={`px-2 py-0.5 text-[10px] font-bold uppercase rounded-none inline-block ${
+                                  conv.status === 'CONVERTED'
+                                    ? 'bg-[#EAF7EE] text-[#168653] border border-[#B9E6C9]'
+                                    : conv.status === 'OPEN'
+                                    ? 'bg-[#EBF5FB] text-[#24689B] border border-[#BDE0F5]'
+                                    : conv.status === 'SPAM'
+                                    ? 'bg-[#FEF2F2] text-[#DC2626] border border-[#FCDAD7]'
+                                    : 'bg-[#FEF3C7] text-[#92400E] border border-[#FDE68A]'
+                                }`}
+                              >
+                                {conv.status}
+                              </span>
+                            </td>
+                            <td className="py-3 px-3 font-mono text-[11px] text-[#667085]">
+                              {conv.updatedAt ? new Date(conv.updatedAt).toLocaleString('en-IN') : '—'}
+                            </td>
+                            <td className="py-3 px-3 text-[#718096] max-w-sm">
+                              {lastMsg ? (
+                                <p className="truncate">
+                                  <span className="font-semibold text-[#153650]">{lastMsg.direction === 'OUTBOUND' ? 'You: ' : 'Guest: '}</span>
+                                  {lastMsg.content}
+                                </p>
+                              ) : (
+                                <span className="italic">No messages yet</span>
+                              )}
+                            </td>
+                            <td className="py-3 px-3 text-right">
+                              <div className="flex items-center justify-end gap-2">
+                                <a
+                                  href={waLink}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="px-2.5 py-1 bg-[#168653] hover:bg-[#126b42] text-[#FFFFFF] text-[11px] font-bold rounded-none inline-flex items-center gap-1"
+                                >
+                                  <span>Chat on WA</span>
+                                  <ExternalLink size={10} />
+                                </a>
+                                <Link
+                                  href={`/admin/wp-leads?conversationId=${conv.id}`}
+                                  className="text-[#24689B] font-bold hover:underline"
+                                >
+                                  Open in CRM →
+                                </Link>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {inboxConversations.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="py-8 text-center text-[#718096]">
+                            <p className="text-xs mb-2">No WhatsApp chats recorded yet for this client.</p>
+                            {customer.phoneNumber && (
+                              <a
+                                href={`https://wa.me/${customer.phoneNumber.replace(/[^0-9]/g, '')}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#168653] hover:bg-[#126b42] text-[#FFFFFF] text-xs font-bold rounded-none"
+                              >
+                                <MessageSquare size={13} />
+                                <span>Initiate Direct WhatsApp Chat</span>
+                              </a>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 8: BOOKINGS */}
             {activeTab === 'BOOKINGS' && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between border-b border-[#E5E8ED] pb-3">
@@ -1101,6 +1640,80 @@ export default function AdminCustomerProfilePage() {
                   className="px-4 py-1.5 bg-[#153650] text-[#FFFFFF] text-xs font-bold"
                 >
                   {sendingMsg ? 'Dispatching...' : 'Send Message'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* QUICK FOLLOW-UP MODAL */}
+      {showFollowUpModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#153650]/50 backdrop-blur-xs">
+          <div className="bg-[#FFFFFF] border border-[#E5E8ED] w-full max-w-md shadow-2xl rounded-none flex flex-col overflow-hidden">
+            <div className="h-12 px-4 border-b border-[#E5E8ED] flex items-center justify-between bg-[#F8FAFC]">
+              <span className="text-xs font-bold uppercase text-[#153650] font-mono">
+                Schedule Follow-up with {customer.fullName}
+              </span>
+              <button onClick={() => setShowFollowUpModal(false)} className="text-[#718096] hover:text-[#153650]">
+                <X size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={handleScheduleFollowUp} className="p-5 space-y-4 text-xs">
+              <div>
+                <label className="block text-[11px] font-bold text-[#153650] uppercase mb-1">
+                  Follow-up Title / Reason
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={followUpTitle}
+                  onChange={(e) => setFollowUpTitle(e.target.value)}
+                  className="w-full p-2 bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none focus:outline-none focus:border-[#24689B]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-[#153650] uppercase mb-1">
+                  Due Date & Time
+                </label>
+                <input
+                  type="datetime-local"
+                  required
+                  value={followUpDueDate}
+                  onChange={(e) => setFollowUpDueDate(e.target.value)}
+                  className="w-full p-2 bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none focus:outline-none focus:border-[#24689B]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-[#153650] uppercase mb-1">
+                  Consultant Notes
+                </label>
+                <textarea
+                  rows={3}
+                  value={followUpNotes}
+                  onChange={(e) => setFollowUpNotes(e.target.value)}
+                  placeholder="Key discussion points, customer preferences, or itinerary highlights to mention..."
+                  className="w-full p-2 bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none focus:outline-none focus:border-[#24689B]"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E5E8ED]">
+                <button
+                  type="button"
+                  onClick={() => setShowFollowUpModal(false)}
+                  className="px-3 py-1.5 bg-[#FFFFFF] border border-[#E5E8ED] text-[#718096] font-semibold text-xs rounded-none"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={followUpSaving}
+                  className="px-4 py-1.5 bg-[#24689B] hover:bg-[#153650] text-[#FFFFFF] font-bold text-xs rounded-none disabled:opacity-50"
+                >
+                  {followUpSaving ? 'Scheduling...' : 'Save Follow-up'}
                 </button>
               </div>
             </form>

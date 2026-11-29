@@ -68,6 +68,8 @@ model User {
   uploadedFlightTicketDocs FlightTicketDocument[]
   managedCustomers        Customer[]               @relation("CustomerRelationshipManager")
   assignedInboxConversations InboxConversation[]   @relation("InboxAssignee")
+  createdTasks            StaffTask[]              @relation("TaskCreator")
+  assignedTasks           StaffTask[]              @relation("TaskAssignee")
 
   @@map("users")
 }
@@ -323,6 +325,7 @@ model Customer {
   internalRemarks      String?     @db.Text
   inboxConversations   InboxConversation[]
   followUps            FollowUp[]
+  staffTasks           StaffTask[]
 
   @@index([normalizedPhone])
   @@index([normalizedEmail])
@@ -453,6 +456,7 @@ model Lead {
   createdAt            DateTime               @default(now())
   updatedAt            DateTime               @updatedAt
   WhatsAppConversation WhatsAppConversation[]
+  staffTasks           StaffTask[]
 
   @@index([stage])
   @@index([serviceType])
@@ -882,6 +886,7 @@ model Quotation {
   snapshots QuotationSnapshot[]
   emailLogs QuotationEmailLog[]
   booking   Booking?
+  staffTasks StaffTask[]
 
   @@index([leadId])
   @@index([customerId])
@@ -1007,6 +1012,7 @@ model Booking {
   payments PaymentRecord[]
   services BookingServiceComponent[]
   flightHolds FlightHoldPNR[]
+  staffTasks StaffTask[]
 
   @@index([customerId])
   @@index([managedByUserId])
@@ -1162,8 +1168,8 @@ enum FollowUpStatus {
 
 model FollowUp {
   id            String         @id @default(uuid())
-  leadId        String
-  lead          Lead           @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  leadId        String?
+  lead          Lead?          @relation(fields: [leadId], references: [id], onDelete: SetNull)
 
   userId        String
   user          User           @relation(fields: [userId], references: [id], onDelete: Restrict)
@@ -1797,7 +1803,9 @@ enum InboxStatus {
   NEW
   OPEN
   PENDING
+  CONVERTED
   RESOLVED
+  SPAM
 }
 
 model InboxConversation {
@@ -1861,3 +1869,57 @@ model InboxMessage {
   @@index([createdAt])
   @@map("inbox_messages")
 }
+
+// ====================================================
+// STAFF TASK MANAGEMENT & WORKFLOW ASSIGNMENT
+// ====================================================
+
+enum TaskStatus {
+  NEW
+  ASSIGNED
+  IN_PROGRESS
+  ON_HOLD
+  COMPLETED
+  CANCELLED
+}
+
+model StaffTask {
+  id           String        @id @default(uuid())
+  taskNumber   String        @unique // e.g. "TSK-202611-001"
+  title        String
+  description  String?       @db.Text
+  priority     PriorityLevel @default(MEDIUM)
+  status       TaskStatus    @default(NEW)
+  dueDate      DateTime?
+  completedAt  DateTime?
+  cancelReason String?
+
+  customerId   String?
+  customer     Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  leadId       String?
+  lead         Lead?         @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  quotationId  String?
+  quotation    Quotation?    @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+
+  bookingId    String?
+  booking      Booking?      @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+
+  createdById  String
+  createdBy    User          @relation("TaskCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  assignedToId String?
+  assignedTo   User?         @relation("TaskAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  activityLogs Json?
+
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([assignedToId, status])
+  @@index([customerId])
+  @@index([leadId])
+  @@map("staff_tasks")
+}
+

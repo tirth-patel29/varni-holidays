@@ -147,7 +147,21 @@ export default function AuditLogsPage() {
                       </td>
 
                       <td className="px-4 py-3 whitespace-nowrap">
-                        <span className="inline-block px-2 py-0.5 rounded-none text-[10px] font-bold uppercase tracking-wider bg-[#F1F5F9] text-[#153650] border border-[#CBD5E1]">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded-none text-[10px] font-bold uppercase tracking-wider border ${
+                            log.action?.startsWith('TASK_')
+                              ? 'bg-purple-50 text-purple-800 border-purple-200'
+                              : log.action?.startsWith('WHATSAPP_')
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : log.action?.startsWith('FOLLOW_UP_')
+                              ? 'bg-sky-50 text-sky-800 border-sky-200'
+                              : log.action?.startsWith('LEAD_')
+                              ? 'bg-blue-50 text-blue-800 border-blue-200'
+                              : log.action?.startsWith('QUOTATION_')
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-[#F1F5F9] text-[#153650] border-[#CBD5E1]'
+                          }`}
+                        >
                           {log.action}
                         </span>
                       </td>
