@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import CrmHeader from '@/components/crm/CrmHeader';
 import { getCustomerByIdAction, getLeadsAction } from '@/app/actions/crm';
+import { getCustomer360Action } from '@/app/actions/crm-unified';
 import { getCustomerTimelineAction, sendCustomerUpdateAction } from '@/app/actions/phase3';
 import { useCrm } from '@/components/crm/CrmContext';
 import { resolveLeadDisplayDetails } from '@/lib/crm/lead-display';
@@ -52,6 +53,15 @@ export default function CustomerProfilePage() {
 
   const loadData = async () => {
     setLoading(true);
+    const c360 = await getCustomer360Action(customerId);
+    if (c360.success && c360.data?.customer) {
+      setCustomer(c360.data.customer);
+      setCustomerLeads(c360.data.leads || []);
+      setTimeline(c360.data.timeline || []);
+      setLoading(false);
+      return;
+    }
+
     const [cust, leads, tl] = await Promise.all([
       getCustomerByIdAction(customerId),
       getLeadsAction(),

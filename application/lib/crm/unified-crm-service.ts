@@ -293,6 +293,12 @@ export async function getCustomer360Profile(customerId: string) {
         },
         orderBy: { dueDate: 'asc' },
       },
+      visaApplications: {
+        include: {
+          documents: true,
+        },
+        orderBy: { createdAt: 'desc' },
+      },
     },
   });
 
@@ -2105,23 +2111,32 @@ export async function getInboxConversationsList(
   if (filters.status && filters.status !== 'ALL') {
     where.status = filters.status as InboxStatus;
   }
+  const andClauses: any[] = [];
   if (staffUser.role === 'SALES_EXECUTIVE' && staffUser.id) {
-    where.OR = [
-      { assignedUserId: staffUser.id },
-      { assignedUserId: null },
-    ];
+    andClauses.push({
+      OR: [
+        { assignedUserId: staffUser.id },
+        { assignedUserId: null },
+      ],
+    });
   } else if (filters.assignedUserId && filters.assignedUserId !== 'ALL') {
     where.assignedUserId = filters.assignedUserId === 'UNASSIGNED' ? null : filters.assignedUserId;
   }
 
   if (filters.search && filters.search.trim().length > 0) {
     const q = filters.search.trim();
-    where.OR = [
-      { senderName: { contains: q, mode: 'insensitive' } },
-      { senderIdentity: { contains: q, mode: 'insensitive' } },
-      { subject: { contains: q, mode: 'insensitive' } },
-      { lastMessageSnippet: { contains: q, mode: 'insensitive' } },
-    ];
+    andClauses.push({
+      OR: [
+        { senderName: { contains: q, mode: 'insensitive' } },
+        { senderIdentity: { contains: q, mode: 'insensitive' } },
+        { subject: { contains: q, mode: 'insensitive' } },
+        { lastMessageSnippet: { contains: q, mode: 'insensitive' } },
+      ],
+    });
+  }
+
+  if (andClauses.length > 0) {
+    where.AND = andClauses;
   }
 
   const conversations = await prisma.inboxConversation.findMany({

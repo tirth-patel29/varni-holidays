@@ -41,8 +41,8 @@ export default function AdminInvoicesPage() {
 
   // Map bookings to invoice records
   const invoices = bookings.map((b, idx) => {
-    const total = Number(b.totalAmount) || Number(b.totalAmountInr) || 0;
-    const paid = Number(b.paidAmount) || 0;
+    const total = Number(b.totalAmountInr ?? b.totalAmount) || 0;
+    const paid = Number(b.paidAmountInr ?? b.paidAmount) || 0;
     const balance = Math.max(0, total - paid);
     const invoiceNum = `INV-2026-${String(idx + 1040).padStart(4, '0')}`;
     let payStatus = 'PAID';

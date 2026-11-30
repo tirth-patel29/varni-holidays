@@ -7,6 +7,8 @@ import PageHeader from '@/components/admin/PageHeader';
 import { useCrm } from '@/components/crm/CrmContext';
 import {
   createQuotationAction,
+  updateQuotationDraftAction,
+  getQuotationDetailsAction,
   searchCrmCustomersAndLeadsAction,
   getPackageCatalogueAction,
   getHotelCatalogueAction,
@@ -65,11 +67,13 @@ function CreateQuotationContent() {
   const paramCustomerEmail = searchParams.get('customerEmail');
   const paramDestination = searchParams.get('destination');
   const paramType = searchParams.get('type');
+  const paramEditId = searchParams.get('editId');
 
   // Step 1: Quotation Type
   const [quotationType, setQuotationType] = useState<'PACKAGE' | 'HOTEL' | 'FLIGHT'>(
     paramType === 'FLIGHT' ? 'FLIGHT' : paramType === 'HOTEL' ? 'HOTEL' : 'PACKAGE'
   );
+  const [editingQuotationId, setEditingQuotationId] = useState<string | null>(paramEditId);
 
   // Flight Quotation State
   const [flightDetails, setFlightDetails] = useState<FlightQuotationDetails>(() => {
@@ -175,6 +179,59 @@ function CreateQuotationContent() {
     }
     loadCatalogues();
   }, []);
+
+  // Load Existing Draft when ?editId= is passed
+  useEffect(() => {
+    async function loadDraftForEdit() {
+      if (!paramEditId) return;
+      const res = await getQuotationDetailsAction(paramEditId);
+      if (res.success && res.quotation) {
+        const q = res.quotation;
+        setEditingQuotationId(q.id);
+        setQuotationType(q.quotationType === 'FLIGHT' ? 'FLIGHT' : q.quotationType === 'HOTEL' ? 'HOTEL' : 'PACKAGE');
+        setSelectedCustomerId(q.customerId || null);
+        setSelectedLeadId(q.leadId || null);
+        setCustomerName(q.customerName || res.customer?.fullName || '');
+        setCustomerPhone(q.customerPhone || res.customer?.phoneNumber || '');
+        setCustomerEmail(q.customerEmail || res.customer?.email || '');
+        setCustomerCity(res.customer?.city || '');
+        setTitle(q.title || '');
+        setDestination(q.destination || '');
+        if (q.durationNights) setDurationNights(q.durationNights);
+        if (q.durationDays) setDurationDays(q.durationDays);
+        if (q.travelStartDate) setTravelStartDate(String(q.travelStartDate).slice(0, 10));
+        if (q.travelEndDate) setTravelEndDate(String(q.travelEndDate).slice(0, 10));
+        if (q.adultsCount) setAdultsCount(q.adultsCount);
+        if (q.childrenCount !== undefined) setChildrenCount(q.childrenCount);
+        if (q.roomsCount) setRoomsCount(q.roomsCount);
+        if (q.basePriceInr !== undefined) setBasePrice(q.basePriceInr);
+        if (q.transportChargesInr !== undefined) setTransportCharges(q.transportChargesInr);
+        if (q.extraChargesInr !== undefined) setExtraCharges(q.extraChargesInr);
+        if (q.discountType) setDiscountType(q.discountType);
+        if (q.discountValue !== undefined) setDiscountValue(q.discountValue);
+        if (q.taxPercent !== undefined) setTaxPercent(q.taxPercent);
+        if (q.inclusions) setInclusions(q.inclusions);
+        if (q.exclusions) setExclusions(q.exclusions);
+        if (Array.isArray(q.itineraryDays)) {
+          setItineraryDays(
+            q.itineraryDays.map((d: any, idx: number) => ({
+              dayNumber: d.dayNumber ?? idx + 1,
+              title: d.title || '',
+              description: d.description || '',
+              meals: d.meals || '',
+              stayDestination: d.stayDestination || '',
+            }))
+          );
+        }
+        if (q.flightDetails) setFlightDetails(q.flightDetails);
+        if (q.terms) setTerms(q.terms);
+        if (q.internalNotes) setInternalNotes(q.internalNotes);
+        if (q.customerNotes) setCustomerNotes(q.customerNotes);
+        if (q.validUntil) setValidUntil(String(q.validUntil).slice(0, 10));
+      }
+    }
+    loadDraftForEdit();
+  }, [paramEditId]);
 
   // Pre-fill from URL query parameters (Customer Dossier / Lead Actions)
   useEffect(() => {
@@ -517,7 +574,9 @@ function CreateQuotationContent() {
         validUntil,
       };
 
-      const res = await createQuotationAction(payload);
+      const res = editingQuotationId
+        ? await updateQuotationDraftAction(editingQuotationId, payload)
+        : await createQuotationAction(payload);
       if (res.success && res.quotation) {
         if (quotationType === 'FLIGHT' && pendingFlightFiles.length > 0) {
           const fd = new FormData();

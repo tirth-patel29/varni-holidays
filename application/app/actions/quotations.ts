@@ -17,9 +17,10 @@ import { generateQuotationPdf, QuotationPdfData } from '@/lib/quotations/pdf-gen
 import { sendCustomerEmail, buildQuotationProposalEmailHtml } from '@/lib/integrations/email-service';
 import { TOUR_PACKAGES_CATALOGUE, HOTELS_CATALOGUE, findPackageBySlug, findHotelById } from '@/lib/quotations/catalogue';
 import { COMPANY_CONTACT } from '@/lib/config/contact';
-import { DEFAULT_USERS } from '@/lib/auth/session';
 import { googleSheetsSync } from '@/lib/integrations/google-sheets';
 import { recordCrmAuditEvent } from '@/lib/crm/unified-crm-service';
+import { requirePermission } from '@/lib/auth/rbac';
+import { createQuotationAccessToken } from '@/lib/quotations/access-token';
 
 /**
  * Fetch Quotations for Dashboard with Filter & Stats aggregation
@@ -31,6 +32,7 @@ export async function getQuotationsDashboardAction(filters?: {
   employeeId?: string;
 }) {
   try {
+    await requirePermission('quotations.view');
     const repoQuotes = crmRepo.getQuotations();
     let dbQuotes: any[] = [];
     try {
@@ -166,7 +168,22 @@ export async function getQuotationsDashboardAction(filters?: {
  * Retrieve comprehensive details for a single quotation
  */
 export async function getQuotationDetailsAction(id: string) {
-  return loadQuotationFull(id);
+  try {
+    await requirePermission('quotations.view');
+    return await loadQuotationFull(id);
+  } catch (err: any) {
+    return {
+      success: false,
+      quotation: undefined,
+      publicAccessToken: undefined,
+      customer: undefined,
+      lead: undefined,
+      emailLogs: undefined,
+      snapshots: undefined,
+      attachments: undefined,
+      error: err.message || 'Unauthorized',
+    };
+  }
 }
 
 /**
@@ -227,7 +244,7 @@ export async function createQuotationAction(payload: {
   validUntil?: string;
 }) {
   try {
-    const actor = DEFAULT_USERS.find((u) => u.id === payload.actorId) || DEFAULT_USERS[0];
+    const actor = await requirePermission('quotations.create');
 
     // Ensure customer exists or create a customer record in CRM
     let customerId = payload.customerId;
@@ -270,13 +287,18 @@ export async function createQuotationAction(payload: {
       : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
     // Persist to Neon Postgres Prisma FIRST with a DB-unique quotationReference
+    const phoneDigits = payload.customerPhone.trim().replace(/\D/g, '');
+    const phoneOr: any[] = [{ id: customerId }];
+    if (payload.customerPhone.trim()) {
+      phoneOr.push({ phoneNumber: payload.customerPhone.trim() });
+    }
+    if (phoneDigits.length >= 6) {
+      phoneOr.push({ normalizedPhone: { contains: phoneDigits.slice(-10) } });
+    }
     let dbCust = await prisma.customer.findFirst({
       where: {
-        OR: [
-          { id: customerId },
-          { phoneNumber: payload.customerPhone.trim() },
-          { phoneNumber: { contains: payload.customerPhone.trim().slice(-10) } },
-        ],
+        isDeleted: false,
+        OR: phoneOr,
       },
     });
     if (!dbCust) {
@@ -495,6 +517,7 @@ export async function updateQuotationDraftAction(
     mealPlan?: string;
     transportType?: string;
     pricing?: QuotationPricingInput;
+    flightDetails?: FlightQuotationDetails;
     inclusions?: string[];
     exclusions?: string[];
     itineraryDays?: any[];
@@ -503,12 +526,16 @@ export async function updateQuotationDraftAction(
     internalNotes?: string;
     customerNotes?: string;
     validUntil?: string;
-    actorId: string;
+    actorId?: string;
   }
 ) {
   try {
-    const existing = crmRepo.getQuotationById(id);
-    if (!existing) return { success: false, error: 'Quotation not found' };
+    const staff = await requirePermission('quotations.create');
+    const loaded = await loadQuotationFull(id);
+    if (!loaded.success || !loaded.quotation) {
+      return { success: false, error: 'Quotation not found' };
+    }
+    const existing = loaded.quotation;
     if (existing.status !== 'DRAFT') {
       return {
         success: false,
@@ -516,92 +543,142 @@ export async function updateQuotationDraftAction(
       };
     }
 
-    const updateData: Partial<QuotationRecord> = {};
+    const isFlightQuote = existing.quotationType === 'FLIGHT' && Boolean(payload.flightDetails);
+    const normalizedFlight =
+      isFlightQuote && payload.flightDetails
+        ? normalizeFlightQuotationDetails(payload.flightDetails)
+        : null;
 
-    if (payload.title) updateData.title = payload.title;
-    if (payload.destination !== undefined) updateData.destination = payload.destination;
-    if (payload.durationNights !== undefined) updateData.durationNights = payload.durationNights;
-    if (payload.durationDays !== undefined) updateData.durationDays = payload.durationDays;
-    if (payload.travelStartDate !== undefined) updateData.travelStartDate = payload.travelStartDate;
-    if (payload.travelEndDate !== undefined) updateData.travelEndDate = payload.travelEndDate;
-    if (payload.hotelCategory !== undefined) updateData.hotelCategory = payload.hotelCategory;
-    if (payload.mealPlan !== undefined) updateData.mealPlan = payload.mealPlan;
-    if (payload.transportType !== undefined) updateData.transportType = payload.transportType;
-    if (payload.inclusions) updateData.inclusions = payload.inclusions;
-    if (payload.exclusions) updateData.exclusions = payload.exclusions;
-    if (payload.itineraryDays) updateData.itineraryDays = payload.itineraryDays;
-    if (payload.hotelDetails) updateData.hotelDetails = payload.hotelDetails;
-    if (payload.terms) updateData.terms = payload.terms;
-    if (payload.internalNotes !== undefined) updateData.internalNotes = payload.internalNotes;
-    if (payload.customerNotes !== undefined) updateData.customerNotes = payload.customerNotes;
-    if (payload.validUntil) updateData.validUntil = payload.validUntil;
+    const calc = payload.pricing ? calculateQuotationPricing(payload.pricing) : null;
 
-    if (payload.pricing) {
-      const calc = calculateQuotationPricing(payload.pricing);
-      updateData.basePriceInr = calc.basePriceInr;
-      updateData.transportChargesInr = calc.transportChargesInr;
-      updateData.additionalServicesInr = calc.additionalServicesTotalInr;
-      updateData.extraChargesInr = calc.extraChargesInr;
-      updateData.discountType = calc.discountType;
-      updateData.discountValue = calc.discountValue;
-      updateData.discountInr = calc.discountAmountInr;
-      updateData.taxPercent = calc.taxPercent;
-      updateData.taxesInr = calc.taxAmountInr;
-      updateData.subtotalInr = calc.taxableSubtotalInr;
-      updateData.totalAmountInr = calc.totalPayableAmountInr;
-      updateData.adultsCount = calc.adultsCount;
-      updateData.childrenCount = calc.childrenCount;
-      updateData.roomsCount = calc.roomsCount;
-      updateData.lineItems = calc.lineItems;
-    }
+    const nextTitle = payload.title?.trim() || existing.title;
+    const nextDest =
+      payload.destination !== undefined
+        ? payload.destination
+        : normalizedFlight
+        ? normalizedFlight.routeSummary
+        : existing.destination;
 
-    const updated = crmRepo.updateQuotationDraft(id, updateData, payload.actorId);
+    const nextTotal = normalizedFlight
+      ? normalizedFlight.primaryTotalAmountInr
+      : calc
+      ? calc.totalPayableAmountInr
+      : existing.totalAmountInr;
+    const nextSubtotal = normalizedFlight
+      ? normalizedFlight.primarySubtotalInr
+      : calc
+      ? calc.taxableSubtotalInr
+      : existing.subtotalInr;
+    const nextDiscount = normalizedFlight
+      ? normalizedFlight.primaryDiscountInr
+      : calc
+      ? calc.discountAmountInr
+      : existing.discountInr;
+    const nextTaxes = normalizedFlight
+      ? normalizedFlight.primaryTaxesInr
+      : calc
+      ? calc.taxAmountInr
+      : existing.taxesInr;
 
-    // Sync to Google Sheets
-    try {
-      googleSheetsSync.appendQuotation({
-        quotationReference: updated.quotationNumber,
-        leadReference: updated.leadId || updated.leadReferenceId,
-        customerName: updated.customerName || 'Valued Guest',
-        customerPhone: updated.customerPhone || '',
-        proposalTitle: updated.title,
-        totalAmount: updated.totalAmountInr,
-        status: updated.status,
-        validUntil: updated.validUntil,
-        createdBy: updated.createdByName,
-        createdAt: updated.createdAt,
-      }).catch((e: any) => console.warn('[Google Sheets Sync Notice]:', e.message));
-    } catch {}
-
-    // Audit log
-    await recordCrmAuditEvent({
-      userId: payload.actorId,
-      userEmail: updated.createdByName,
-      userName: updated.createdByName,
-      action: 'QUOTATION_UPDATED',
-      entityType: 'Quotation',
-      entityId: updated.id,
-      details: `Updated draft quotation ${updated.quotationNumber} (${updated.title})`,
-      afterDataJson: { totalAmountInr: updated.totalAmountInr, status: updated.status },
+    const dbUpdated = await prisma.quotation.update({
+      where: { id: existing.id },
+      data: {
+        title: nextTitle,
+        destination: nextDest,
+        durationNights: payload.durationNights ?? existing.durationNights,
+        durationDays: payload.durationDays ?? existing.durationDays,
+        travelStartDate:
+          payload.travelStartDate !== undefined
+            ? payload.travelStartDate
+              ? new Date(payload.travelStartDate)
+              : null
+            : undefined,
+        travelEndDate:
+          payload.travelEndDate !== undefined
+            ? payload.travelEndDate
+              ? new Date(payload.travelEndDate)
+              : null
+            : undefined,
+        adultsCount: normalizedFlight
+          ? normalizedFlight.flightDetails.adultsCount
+          : calc
+          ? calc.adultsCount
+          : payload.adultsCount ?? existing.adultsCount,
+        childrenCount: normalizedFlight
+          ? normalizedFlight.flightDetails.childrenCount
+          : calc
+          ? calc.childrenCount
+          : payload.childrenCount ?? existing.childrenCount,
+        roomsCount: calc ? calc.roomsCount : payload.roomsCount ?? existing.roomsCount,
+        currency: normalizedFlight ? normalizedFlight.flightDetails.currency : undefined,
+        hotelCategory: payload.hotelCategory !== undefined ? payload.hotelCategory : undefined,
+        mealPlan: payload.mealPlan !== undefined ? payload.mealPlan : undefined,
+        transportType: payload.transportType !== undefined ? payload.transportType : undefined,
+        basePriceAmountInr: calc ? calc.basePriceInr : undefined,
+        transportAmountInr: calc ? calc.transportChargesInr : undefined,
+        extraChargesAmountInr: calc ? calc.extraChargesInr : undefined,
+        discountType: calc ? calc.discountType : undefined,
+        discountValue: calc ? calc.discountValue : undefined,
+        discountAmountInr: nextDiscount,
+        taxPercent: calc ? calc.taxPercent : undefined,
+        subtotalAmountInr: nextSubtotal,
+        taxAmountInr: nextTaxes,
+        totalAmountInr: nextTotal,
+        inclusions: payload.inclusions ?? undefined,
+        exclusions: payload.exclusions ?? undefined,
+        itineraryJson: payload.itineraryDays ? (payload.itineraryDays as any) : undefined,
+        hotelDetailsJson: payload.hotelDetails ? (payload.hotelDetails as any) : undefined,
+        flightDetailsJson: normalizedFlight ? (normalizedFlight.flightDetails as any) : undefined,
+        termsAndConditions: payload.terms ?? undefined,
+        internalNotes: payload.internalNotes !== undefined ? payload.internalNotes : undefined,
+        customerNotes: payload.customerNotes !== undefined ? payload.customerNotes : undefined,
+        validUntil: payload.validUntil ? new Date(payload.validUntil) : undefined,
+        pricingSnapshotJson: calc ? (calc as any) : undefined,
+      },
     });
 
-    // Update in Prisma
     try {
-      await prisma.quotation.updateMany({
-        where: { OR: [{ id: updated.id }, { quotationReference: updated.quotationNumber }] },
-        data: {
-          title: updated.title,
-          destination: updated.destination,
-          totalAmountInr: updated.totalAmountInr,
-          subtotalAmountInr: updated.subtotalInr,
-          adultsCount: updated.adultsCount,
-          childrenCount: updated.childrenCount,
-          roomsCount: updated.roomsCount,
+      crmRepo.updateQuotationDraft(
+        existing.id,
+        {
+          title: nextTitle,
+          destination: nextDest,
+          totalAmountInr: nextTotal,
+          subtotalInr: nextSubtotal,
+          discountInr: nextDiscount,
+          taxesInr: nextTaxes,
+          flightDetails: normalizedFlight ? normalizedFlight.flightDetails : existing.flightDetails,
+          itineraryDays: payload.itineraryDays ?? existing.itineraryDays,
+          hotelDetails: payload.hotelDetails ?? existing.hotelDetails,
+          terms: payload.terms ?? existing.terms,
+          internalNotes: payload.internalNotes ?? existing.internalNotes,
         },
-      });
+        staff.id
+      );
     } catch {}
 
-    return { success: true, quotation: updated };
+    await recordCrmAuditEvent({
+      userId: staff.id,
+      userEmail: staff.email,
+      userName: staff.fullName,
+      action: 'QUOTATION_UPDATED',
+      entityType: 'Quotation',
+      entityId: existing.id,
+      details: `Updated draft quotation ${existing.quotationNumber} (${nextTitle})`,
+      afterDataJson: { totalAmountInr: nextTotal, status: dbUpdated.status },
+    });
+
+    return {
+      success: true,
+      quotation: {
+        ...existing,
+        title: nextTitle,
+        destination: nextDest,
+        totalAmountInr: nextTotal,
+        subtotalInr: nextSubtotal,
+        flightDetails: normalizedFlight ? normalizedFlight.flightDetails : existing.flightDetails,
+      },
+    };
   } catch (err: any) {
     console.error('updateQuotationDraftAction error:', err);
     return { success: false, error: err.message || 'Failed to update quotation draft' };
@@ -611,19 +688,16 @@ export async function updateQuotationDraftAction(
 /**
  * Create a new revision from a sent quotation
  */
-export async function createQuotationRevisionAction(id: string, actorId: string) {
+export async function createQuotationRevisionAction(id: string, _actorId?: string) {
   try {
+    const actor = await requirePermission('quotations.create');
     const loaded = await loadQuotationFull(id);
     if (!loaded.success || !loaded.quotation) {
       return { success: false, error: 'Source quotation not found' };
     }
     const source = loaded.quotation;
-    const actor = DEFAULT_USERS.find((u) => u.id === actorId) || DEFAULT_USERS[0];
-    let dbUser = await prisma.user.findFirst({
-      where: { OR: [{ id: actorId }, { email: actor.email }] },
-    });
-    if (!dbUser) dbUser = await prisma.user.findFirst({ where: { isDeleted: false } });
-    if (!dbUser) return { success: false, error: 'No active staff user found' };
+    let dbUser = await prisma.user.findUnique({ where: { id: actor.id } });
+    if (!dbUser) return { success: false, error: 'Authenticated staff user not found' };
 
     const nextRev = (source.revisionNumber || 0) + 1;
     const baseRef = source.quotationNumber.split('-R')[0];
@@ -697,7 +771,7 @@ export async function createQuotationRevisionAction(id: string, actorId: string)
 
     // Audit log
     await recordCrmAuditEvent({
-      userId: actorId,
+      userId: actor.id,
       userEmail: actor.email,
       userName: actor.fullName,
       action: 'QUOTATION_CREATED',
@@ -717,19 +791,16 @@ export async function createQuotationRevisionAction(id: string, actorId: string)
 /**
  * Duplicate a quotation as a fresh draft
  */
-export async function duplicateQuotationAction(id: string, actorId: string) {
+export async function duplicateQuotationAction(id: string, _actorId?: string) {
   try {
+    const actor = await requirePermission('quotations.create');
     const loaded = await loadQuotationFull(id);
     if (!loaded.success || !loaded.quotation) {
       return { success: false, error: 'Source quotation not found' };
     }
     const source = loaded.quotation;
-    const actor = DEFAULT_USERS.find((u) => u.id === actorId) || DEFAULT_USERS[0];
-    let dbUser = await prisma.user.findFirst({
-      where: { OR: [{ id: actorId }, { email: actor.email }] },
-    });
-    if (!dbUser) dbUser = await prisma.user.findFirst({ where: { isDeleted: false } });
-    if (!dbUser) return { success: false, error: 'No active staff user found' };
+    const dbUser = await prisma.user.findUnique({ where: { id: actor.id } });
+    if (!dbUser) return { success: false, error: 'Authenticated staff user not found' };
 
     const dupRef = await generateUniqueQuotationReference('VH-QUO');
     const dupId = `quo-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
@@ -806,10 +877,11 @@ export async function duplicateQuotationAction(id: string, actorId: string) {
 export async function updateQuotationStatusAction(
   id: string,
   status: QuotationRecord['status'],
-  actorId: string,
+  _actorId?: string,
   notes?: string
 ) {
   try {
+    const actor = await requirePermission('quotations.create');
     const loaded = await loadQuotationFull(id);
     if (!loaded.success || !loaded.quotation) {
       return { success: false, error: 'Quotation not found' };
@@ -828,12 +900,11 @@ export async function updateQuotationStatusAction(
     });
 
     try {
-      crmRepo.updateQuotationStatus(quote.id, status, actorId, notes);
+      crmRepo.updateQuotationStatus(quote.id, status, actor.id, notes);
     } catch {}
 
-    const actor = DEFAULT_USERS.find((u) => u.id === actorId) || DEFAULT_USERS[0];
     await recordCrmAuditEvent({
-      userId: actorId,
+      userId: actor.id,
       userEmail: actor.email,
       userName: actor.fullName,
       action: status === 'SENT' ? 'QUOTATION_SENT' : status === 'ACCEPTED' ? 'QUOTATION_ACCEPTED' : 'QUOTATION_STATUS_CHANGE',
@@ -862,6 +933,7 @@ export async function sendQuotationEmailAction(payload: {
   actorId: string;
 }) {
   try {
+    const actor = await requirePermission('quotations.send');
     const loaded = await loadQuotationFull(payload.quotationId);
     if (!loaded.success || !loaded.quotation) {
       return { success: false, error: 'Quotation not found' };
@@ -869,7 +941,6 @@ export async function sendQuotationEmailAction(payload: {
     const quote = loaded.quotation;
     const customer = loaded.customer;
 
-    const actor = DEFAULT_USERS.find((u) => u.id === payload.actorId) || DEFAULT_USERS[0];
     const recipientName = customer?.fullName || quote.customerName || 'Valued Guest';
 
     const selectedUploadedPdfs = payload.selectedAttachmentIds?.length
@@ -965,7 +1036,8 @@ export async function sendQuotationEmailAction(payload: {
         : `Official Travel Proposal (${quote.quotationNumber}) – ${quote.title} | Varni Holidays`);
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://varni-holidays.vercel.app';
-    const proposalUrl = `${appUrl}/quotation/${quote.id}`;
+    const accessToken = createQuotationAccessToken(quote.id);
+    const proposalUrl = `${appUrl}/quotation/${quote.id}?token=${accessToken}`;
 
     const emailHtml = buildQuotationProposalEmailHtml({
       customerName: recipientName,
@@ -1069,6 +1141,7 @@ export async function sendQuotationEmailAction(payload: {
  */
 export async function searchCrmCustomersAndLeadsAction(query: string) {
   try {
+    await requirePermission('quotations.view');
     const res = await searchCustomersAndLeadsFromDbAndRepo(query);
     return {
       success: true,

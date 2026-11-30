@@ -137,7 +137,8 @@ export default function LeadDetailPage() {
     if (!followUpDate) return;
     setActionLoading(true);
     const res = await createFollowUpAction({
-      leadId,
+      leadId: lead?.id || leadId,
+      customerId: lead?.customer?.id,
       dueDate: followUpDate,
       title: followUpNote || 'Follow up with customer regarding travel requirements.',
       notes: followUpNote,

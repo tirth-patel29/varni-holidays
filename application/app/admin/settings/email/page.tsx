@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import PageHeader from '@/components/admin/PageHeader';
+import { testEmailConnectionAction } from '@/app/actions/phase3';
 import {
   Mail,
   ShieldCheck,
@@ -21,19 +22,17 @@ export default function EmailConfigurationPage() {
     setTesting(true);
     setTestResult(null);
     try {
-      // Simulate/trigger ping test safely
-      setTimeout(() => {
-        setTestResult({
-          success: true,
-          message: 'Resend API connection verified. Domain varnitours.com DKIM and SPF checks passed.',
-        });
-        setTesting(false);
-      }, 1000);
+      const res = await testEmailConnectionAction();
+      setTestResult({
+        success: res.success,
+        message: res.message,
+      });
     } catch (e: any) {
       setTestResult({
         success: false,
         message: e.message || 'Email delivery ping failed.',
       });
+    } finally {
       setTesting(false);
     }
   };

@@ -2,10 +2,13 @@
 
 import { crmRepo } from '@/lib/crm/store';
 import { googleSheetsSync, simulatedSheets } from '@/lib/integrations/google-sheets';
+import { runSyncQueueInternal } from '@/lib/integrations/google-sheets-queue';
 import { GoogleSheetsConfig } from '@/lib/crm/types';
+import { requirePermission } from '@/lib/auth/rbac';
 
 export async function getGoogleSheetsStatusAction() {
   try {
+    await requirePermission('settings.manage');
     const config = crmRepo.getGoogleSheetsConfig() || {
       spreadsheetId: '',
       spreadsheetUrl: '',
@@ -68,45 +71,14 @@ export async function getGoogleSheetsStatusAction() {
 }
 
 export async function processSyncQueueAction() {
-  const pending = crmRepo.getPendingSyncJobs();
-  let successCount = 0;
-  let failCount = 0;
-
-  for (const job of pending) {
-    job.status = 'PROCESSING';
-    crmRepo.updateSyncJob(job.id, { status: 'PROCESSING' });
-
-    const result = await googleSheetsSync.processSyncJob(job);
-
-    if (result.success) {
-      crmRepo.updateSyncJob(job.id, {
-        status: 'COMPLETED',
-        processedAt: new Date().toISOString(),
-        error: null,
-      });
-      successCount++;
-    } else {
-      const newRetry = (job.retryCount || 0) + 1;
-      const willFail = newRetry >= (job.maxRetries || 5);
-      crmRepo.updateSyncJob(job.id, {
-        status: willFail ? 'FAILED' : 'PENDING',
-        retryCount: newRetry,
-        error: result.error || 'Unknown sync error',
-      });
-      failCount++;
-    }
-  }
-
-  return {
-    processed: pending.length,
-    successCount,
-    failCount,
-  };
+  await requirePermission('settings.manage');
+  return runSyncQueueInternal();
 }
 
 export async function triggerImmediateBackgroundSync() {
   try {
-    await processSyncQueueAction();
+    await requirePermission('settings.manage');
+    await runSyncQueueInternal();
   } catch (err: any) {
     console.warn('Background Google Sheets sync execution notice:', err.message);
   }
@@ -114,20 +86,21 @@ export async function triggerImmediateBackgroundSync() {
 
 export async function triggerManualSyncAction() {
   try {
+    const staff = await requirePermission('settings.manage');
     // Reconcile full workbook across ALL_LEADS, FOLLOW_UPS, BOOKINGS, and BUSINESS_SUMMARY
     const result = await googleSheetsSync.reconcileFullWorkbook();
 
     // Also drain any pending queue items
-    await processSyncQueueAction();
+    await runSyncQueueInternal();
 
     // Audit Log
     crmRepo.addAuditLog({
-      userId: 'usr-neel-patel-superadmin',
-      userEmail: 'neel@varniholidays.com',
+      userId: staff.id,
+      userEmail: staff.email,
       action: 'GOOGLE_SHEETS_MANUAL_SYNC',
       entityType: 'INTEGRATION',
       entityId: crmRepo.getGoogleSheetsConfig()?.spreadsheetId || 'default',
-      details: `Manual Google Sheets reconciliation executed. Results: ${result?.syncedLeads ?? 0} leads, ${result?.syncedFollowUps ?? 0} follow-ups, ${result?.syncedBookings ?? 0} bookings synced.`,
+      details: `Manual Google Sheets reconciliation executed by ${staff.fullName}. Results: ${result?.syncedLeads ?? 0} leads, ${result?.syncedFollowUps ?? 0} follow-ups, ${result?.syncedBookings ?? 0} bookings synced.`,
       ipAddress: 'Internal Portal',
     });
 
@@ -146,8 +119,9 @@ export async function triggerManualSyncAction() {
 
 export async function retryFailedJobsAction() {
   try {
+    await requirePermission('settings.manage');
     const retriedCount = crmRepo.retryFailedSyncJobs();
-    const processResult = await processSyncQueueAction();
+    const processResult = await runSyncQueueInternal();
 
     return {
       retriedCount,
@@ -164,6 +138,7 @@ export async function retryFailedJobsAction() {
 
 export async function testGoogleSheetsConnectionAction() {
   try {
+    await requirePermission('settings.manage');
     const config = crmRepo.getGoogleSheetsConfig() || {
       spreadsheetId: '',
       spreadsheetUrl: '',
@@ -207,6 +182,7 @@ export async function testGoogleSheetsConnectionAction() {
 
 export async function updateGoogleSheetsSettingsAction(updates: Partial<GoogleSheetsConfig>) {
   try {
+    const staff = await requirePermission('settings.manage');
     const updated = crmRepo.updateGoogleSheetsConfig({
       ...updates,
       spreadsheetUrl: updates.spreadsheetId
@@ -215,12 +191,12 @@ export async function updateGoogleSheetsSettingsAction(updates: Partial<GoogleSh
     });
 
     crmRepo.addAuditLog({
-      userId: 'usr-neel-patel-superadmin',
-      userEmail: 'neel@varniholidays.com',
+      userId: staff.id,
+      userEmail: staff.email,
       action: 'GOOGLE_SHEETS_SETTINGS_UPDATED',
       entityType: 'INTEGRATION',
       entityId: updated?.spreadsheetId || 'default',
-      details: `Google Sheets integration settings updated by Super Admin Neel Patel.`,
+      details: `Google Sheets integration settings updated by ${staff.fullName}.`,
       ipAddress: 'Internal Portal',
     });
 
@@ -233,17 +209,18 @@ export async function updateGoogleSheetsSettingsAction(updates: Partial<GoogleSh
 
 export async function disconnectGoogleSheetsAction() {
   try {
+    const staff = await requirePermission('settings.manage');
     const updated = crmRepo.updateGoogleSheetsConfig({
       status: 'DISCONNECTED',
     });
 
     crmRepo.addAuditLog({
-      userId: 'usr-neel-patel-superadmin',
-      userEmail: 'neel@varniholidays.com',
+      userId: staff.id,
+      userEmail: staff.email,
       action: 'GOOGLE_SHEETS_DISCONNECTED',
       entityType: 'INTEGRATION',
       entityId: updated?.spreadsheetId || 'default',
-      details: `Google Sheets live synchronization disconnected by Super Admin Neel Patel.`,
+      details: `Google Sheets live synchronization disconnected by ${staff.fullName}.`,
       ipAddress: 'Internal Portal',
     });
 

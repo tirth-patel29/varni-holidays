@@ -3,6 +3,8 @@
 import { cookies } from 'next/headers';
 import { prisma } from '@/lib/prisma';
 import { revalidatePath } from 'next/cache';
+import { requireAuth, requirePermission } from '@/lib/auth/rbac';
+import type { PermissionCode } from '@/lib/auth/rbac';
 import {
   UserContext,
   createCustomerRecord,
@@ -43,48 +45,18 @@ import {
 import { PipelineStage, PriorityLevel, InboxStatus, TaskStatus } from '@prisma/client';
 
 /**
- * Resolves current authenticated staff user context
+ * Resolves current authenticated staff user context (strictly fail-closed, no fallback).
  */
-export async function getStaffUserContext(): Promise<UserContext> {
-  try {
-    const cookieStore = cookies();
-    const token =
-      cookieStore.get('varni.session_token')?.value ||
-      cookieStore.get('better-auth.session_token')?.value;
-
-    if (token) {
-      const session = await prisma.session.findUnique({
-        where: { token },
-        include: {
-          user: {
-            include: {
-              userRoles: {
-                include: { role: true },
-              },
-            },
-          },
-        },
-      });
-
-      if (session?.user) {
-        const primaryRole = session.user.userRoles?.[0]?.role?.code || 'SUPER_ADMIN';
-        return {
-          id: session.user.id,
-          fullName: session.user.fullName || session.user.name || 'Staff Member',
-          email: session.user.email,
-          role: primaryRole,
-        };
-      }
-    }
-  } catch (err) {
-    console.warn('[getStaffUserContext warning]:', err);
-  }
+export async function getStaffUserContext(requiredPermission?: PermissionCode): Promise<UserContext> {
+  const user = requiredPermission
+    ? await requirePermission(requiredPermission)
+    : await requireAuth();
 
   return {
-    id: '3fb5cc1b-4278-4d0b-8715-4356fd8e2f2e',
-    fullName: 'Neel Patel',
-    email: 'neel@varniholidays.com',
-    role: 'SUPER_ADMIN',
+    id: user.id,
+    fullName: user.fullName,
+    email: user.email,
+    role: user.role,
   };
 }
 
@@ -149,26 +121,38 @@ export async function getCustomer360Action(customerId: string) {
 
 export async function searchCustomersAction(query: string) {
   try {
+    await getStaffUserContext('customers.view');
     const q = query.trim();
+    const digits = q.replace(/\D/g, '');
     if (!q) {
       const recent = await prisma.customer.findMany({
-        where: { isDeleted: false },
+        where: { isDeleted: false, mergedIntoCustomerId: null },
+        include: {
+          _count: {
+            select: { leads: true, bookings: true, flightHolds: true },
+          },
+        },
         orderBy: { createdAt: 'desc' },
         take: 30,
       });
       return { success: true, data: sanitizeRecord(recent) };
     }
 
+    const orClauses: any[] = [
+      { fullName: { contains: q, mode: 'insensitive' } },
+      { phoneNumber: { contains: q } },
+      { email: { contains: q, mode: 'insensitive' } },
+      { city: { contains: q, mode: 'insensitive' } },
+    ];
+    if (digits.length > 0) {
+      orClauses.push({ normalizedPhone: { contains: digits } });
+    }
+
     const customers = await prisma.customer.findMany({
       where: {
         isDeleted: false,
-        OR: [
-          { fullName: { contains: q, mode: 'insensitive' } },
-          { phoneNumber: { contains: q } },
-          { normalizedPhone: { contains: q.replace(/\D/g, '') } },
-          { email: { contains: q, mode: 'insensitive' } },
-          { city: { contains: q, mode: 'insensitive' } },
-        ],
+        mergedIntoCustomerId: null,
+        OR: orClauses,
       },
       include: {
         _count: {
@@ -183,6 +167,60 @@ export async function searchCustomersAction(query: string) {
   } catch (err: any) {
     console.error('[searchCustomersAction error]:', err);
     return { success: false, error: err.message || 'Failed to search customers', data: [] };
+  }
+}
+
+export async function addCustomerInternalNoteAction(customerId: string, noteText: string) {
+  try {
+    const staff = await getStaffUserContext('customers.edit');
+    const clean = noteText.trim();
+    if (!clean) return { success: false, error: 'Note text is required.' };
+
+    const cust = await prisma.customer.findUnique({
+      where: { id: customerId },
+      select: { id: true, internalRemarks: true },
+    });
+    if (!cust) return { success: false, error: 'Customer not found' };
+
+    let existingNotes: Array<{ id: string; text: string; author: string; createdAt: string }> = [];
+    if (cust.internalRemarks) {
+      try {
+        const parsed = JSON.parse(cust.internalRemarks);
+        if (Array.isArray(parsed)) existingNotes = parsed;
+      } catch {
+        existingNotes = [
+          {
+            id: 'note-legacy',
+            text: cust.internalRemarks,
+            author: 'Staff',
+            createdAt: new Date().toISOString(),
+          },
+        ];
+      }
+    }
+
+    const newNote = {
+      id: `note-${Date.now()}`,
+      text: clean,
+      author: staff.fullName,
+      createdAt: new Date().toISOString(),
+    };
+    const updatedNotes = [newNote, ...existingNotes];
+
+    await prisma.customer.update({
+      where: { id: customerId },
+      data: { internalRemarks: JSON.stringify(updatedNotes) },
+    });
+
+    try {
+      revalidatePath(`/admin/customers/${customerId}`);
+      revalidatePath(`/employee/customers/${customerId}`);
+    } catch {}
+
+    return { success: true, notes: updatedNotes };
+  } catch (err: any) {
+    console.error('[addCustomerInternalNoteAction error]:', err);
+    return { success: false, error: err.message || 'Failed to save customer note' };
   }
 }
 
@@ -249,7 +287,7 @@ export async function updateLeadStageAction(
 
 export async function assignLeadAction(leadId: string, targetUserId: string | null) {
   try {
-    const staff = await getStaffUserContext();
+    const staff = await getStaffUserContext('leads.assign');
     const updated = await assignLeadToStaff(leadId, targetUserId, staff);
     try {
       revalidatePath('/admin/leads');
@@ -276,7 +314,7 @@ export async function convertLeadToBookingAction(
   }
 ) {
   try {
-    const staff = await getStaffUserContext();
+    const staff = await getStaffUserContext('bookings.create');
     const lead = await prisma.lead.findUnique({
       where: { id: leadId },
       include: { customer: true, booking: true },
@@ -311,13 +349,13 @@ export async function convertLeadToBookingAction(
         bookingReference: bookingRef,
         customerId: lead.customerId as string,
         leadId: lead.id,
-        managedByUserId: staff.id || '3fb5cc1b-4278-4d0b-8715-4356fd8e2f2e',
+        managedByUserId: staff.id as string,
         travelStartDate: travelStart,
         travelEndDate: travelEnd,
         totalAmountInr: bookingDetails.totalAmountInr,
         paidAmountInr: 0,
         balanceAmountInr: bookingDetails.totalAmountInr,
-        status: 'CONFIRMED',
+        status: 'DRAFT',
       },
     });
 

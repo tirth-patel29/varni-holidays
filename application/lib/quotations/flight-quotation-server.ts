@@ -15,6 +15,7 @@ import type {
   QuotationSnapshotRecord,
 } from '@/lib/crm/types';
 import { calculateFlightOptionPricing } from '@/lib/quotations/pricing';
+import { createQuotationAccessToken } from '@/lib/quotations/access-token';
 
 /**
  * Generates a guaranteed-unique quotationReference by reading the highest
@@ -154,6 +155,7 @@ export function normalizeFlightQuotationDetails(
 export async function loadQuotationFull(id: string): Promise<{
   success: boolean;
   quotation?: QuotationRecord;
+  publicAccessToken?: string;
   customer?: any;
   lead?: any;
   emailLogs?: QuotationEmailLogRecord[];
@@ -310,6 +312,7 @@ export async function loadQuotationFull(id: string): Promise<{
       return {
         success: true,
         quotation,
+        publicAccessToken: createQuotationAccessToken(quotation.id),
         customer: dbQuo.customer,
         lead: dbQuo.lead,
         emailLogs,

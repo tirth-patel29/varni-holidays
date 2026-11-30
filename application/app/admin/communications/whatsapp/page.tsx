@@ -23,8 +23,9 @@ export default function WhatsAppRecordsPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const data = await getCommunicationsAction({ channel: 'WHATSAPP' });
-      setRecords(Array.isArray(data) ? data.filter((d) => d.channel === 'WHATSAPP') : []);
+      const res = await getCommunicationsAction({ channel: 'WHATSAPP' });
+      const list = Array.isArray(res) ? res : res?.logs || [];
+      setRecords(list.filter((d: any) => d.channel === 'WHATSAPP'));
     } catch (e) {
       console.error('Failed to load WhatsApp records:', e);
     } finally {

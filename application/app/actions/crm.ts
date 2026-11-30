@@ -13,7 +13,7 @@ import {
   CustomHolidayData,
   TravelInsuranceData,
 } from '@/lib/crm/types';
-import { processSyncQueueAction } from '@/app/actions/google-sheets';
+import { runSyncQueueInternal as processSyncQueueAction } from '@/lib/integrations/google-sheets-queue';
 
 // Helper to resolve current user name
 function getUserName(userId: string): string {
@@ -770,7 +770,40 @@ export async function addGeneralNoteAction(
 // 3. FOLLOW-UPS
 // ----------------------------------------------------
 export async function getFollowUpsAction(filters?: { userId?: string; status?: string }) {
-  return crmRepo.getFollowUps(filters);
+  try {
+    const where: any = {};
+    if (filters?.userId) where.userId = filters.userId;
+    if (filters?.status && filters.status !== 'ALL') where.status = filters.status;
+
+    const rows = await prisma.followUp.findMany({
+      where,
+      include: {
+        user: { select: { id: true, fullName: true } },
+        customer: { select: { id: true, fullName: true, phoneNumber: true } },
+        lead: { select: { id: true, referenceId: true, title: true } },
+      },
+      orderBy: { dueDate: 'asc' },
+    });
+
+    return rows.map((f) => ({
+      id: f.id,
+      leadId: f.leadId || '',
+      leadReference: f.lead?.referenceId || '',
+      customerId: f.customerId || '',
+      customerName: f.customer?.fullName || 'Client',
+      userId: f.userId,
+      userName: f.user?.fullName || 'Staff',
+      scheduledAt: f.dueDate.toISOString(),
+      dueDate: f.dueDate.toISOString(),
+      note: f.notes || f.title,
+      title: f.title,
+      status: f.status,
+      createdAt: f.createdAt.toISOString(),
+    }));
+  } catch (err) {
+    console.warn('[getFollowUpsAction Prisma fallback]:', err);
+    return crmRepo.getFollowUps(filters);
+  }
 }
 
 export async function createFollowUpAction(
@@ -801,8 +834,16 @@ export async function createFollowUpAction(
 }
 
 export async function completeFollowUpAction(followUpId: string) {
-  const success = crmRepo.completeFollowUp(followUpId);
-  return { success };
+  try {
+    await prisma.followUp.update({
+      where: { id: followUpId },
+      data: { status: 'COMPLETED', completedAt: new Date() },
+    });
+    return { success: true };
+  } catch {
+    const success = crmRepo.completeFollowUp(followUpId);
+    return { success };
+  }
 }
 
 // ----------------------------------------------------

@@ -1,4 +1,5 @@
 import { google } from 'googleapis';
+import { prisma } from '../prisma';
 import { crmRepo } from '../crm/store';
 import { SyncJobRecord, GoogleSheetsConfig } from '../crm/types';
 import { DEFAULT_USERS } from '../auth/session';
@@ -154,86 +155,158 @@ export class GoogleSheetsSyncEngine {
     error?: string;
   }> {
     const config = crmRepo.getGoogleSheetsConfig();
-    const leads = crmRepo.getLeads();
-    const quotations = crmRepo.getQuotations();
-    const followUps = crmRepo.getFollowUps();
-    const bookings = crmRepo.getBookings();
-    const summary = this.computeBusinessSummary();
+    const [leads, quotations, followUps, bookings] = await Promise.all([
+      prisma.lead.findMany({
+        include: {
+          customer: true,
+          assignedTo: true,
+          followUps: {
+            where: { status: 'PENDING' },
+            orderBy: { dueDate: 'asc' },
+            take: 1,
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.quotation.findMany({
+        include: {
+          customer: true,
+          lead: true,
+          createdByUser: true,
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.followUp.findMany({
+        include: {
+          lead: { include: { customer: true } },
+          user: true,
+        },
+        orderBy: { dueDate: 'desc' },
+      }),
+      prisma.booking.findMany({
+        include: {
+          customer: true,
+          lead: true,
+          managedBy: true,
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+    const summary = await this.computeBusinessSummary();
+
+    const formattedLeads = leads.map((l) => ({
+      leadId: l.referenceId || l.id,
+      enquiryDate: l.createdAt.toISOString(),
+      customerName: l.customer?.fullName || 'Guest',
+      phoneNumber: l.customer?.phoneNumber || '',
+      email: l.customer?.email || '',
+      serviceCategory: l.serviceType,
+      destinationOrPackage: l.destination || l.title || '',
+      travelDate: l.travelStartDate ? l.travelStartDate.toISOString().split('T')[0] : 'Flexible',
+      stage: l.stage,
+      priority: l.priorityLevel,
+      assignedEmployee: l.assignedTo?.fullName || 'Unassigned',
+      lastContactedDate: l.updatedAt.toISOString(),
+      nextFollowUp: l.followUps?.[0]?.dueDate ? l.followUps[0].dueDate.toISOString() : '',
+      updatedAt: l.updatedAt.toISOString(),
+    }));
+
+    const formattedQuotations = quotations.map((q) => ({
+      quotationReference: q.quotationReference || q.id,
+      leadReference: q.lead?.referenceId || q.leadId || '',
+      customerName: q.customer?.fullName || 'Guest',
+      customerPhone: q.customer?.phoneNumber || '',
+      title: q.title,
+      totalAmount: Number(q.totalAmountInr || 0),
+      status: q.status,
+      validUntil: q.validUntil ? q.validUntil.toISOString().split('T')[0] : '',
+      createdBy: q.createdByUser?.fullName || 'Staff',
+      createdAt: q.createdAt.toISOString(),
+    }));
+
+    const formattedFollowUps = followUps.map((f) => ({
+      followUpId: f.id,
+      leadId: f.lead?.referenceId || f.leadId || '',
+      customer: f.lead?.customer?.fullName || 'Guest',
+      assignedEmployee: f.user?.fullName || 'Unassigned',
+      dueDate: f.dueDate.toISOString(),
+      status: f.status,
+      completionTimestamp: f.completedAt ? f.completedAt.toISOString() : '',
+    }));
+
+    const formattedBookings = bookings.map((b) => ({
+      bookingReference: b.bookingReference || b.id,
+      customer: b.customer?.fullName || 'Guest',
+      serviceCategory: b.lead?.serviceType || 'PACKAGE',
+      relatedLeadId: b.lead?.referenceId || b.leadId || '',
+      assignedEmployee: b.managedBy?.fullName || 'Unassigned',
+      travelDates: b.travelStartDate ? b.travelStartDate.toISOString().split('T')[0] : 'TBD',
+      bookingStatus: b.status,
+      bookingCreationDate: b.createdAt.toISOString(),
+    }));
 
     // Prepare rows for all tabs
     const leadsRows = [
       ALL_LEADS_HEADERS,
-      ...leads.map((l) => {
-        const row = crmRepo.formatLeadForSync(l);
-        return [
-          row.leadId,
-          row.enquiryDate,
-          row.customerName,
-          row.phoneNumber,
-          row.email,
-          row.serviceCategory,
-          row.destinationOrPackage,
-          row.travelDate,
-          row.stage,
-          row.priority,
-          row.assignedEmployee,
-          row.lastContactedDate,
-          row.nextFollowUp,
-          row.updatedAt,
-        ];
-      }),
+      ...formattedLeads.map((row) => [
+        row.leadId,
+        row.enquiryDate,
+        row.customerName,
+        row.phoneNumber,
+        row.email,
+        row.serviceCategory,
+        row.destinationOrPackage,
+        row.travelDate,
+        row.stage,
+        row.priority,
+        row.assignedEmployee,
+        row.lastContactedDate,
+        row.nextFollowUp,
+        row.updatedAt,
+      ]),
     ];
 
     const quotationRows = [
       QUOTATIONS_HEADERS,
-      ...quotations.map((q) => {
-        const row = crmRepo.formatQuotationForSync(q);
-        return [
-          row.quotationReference,
-          row.leadReference,
-          row.customerName,
-          row.customerPhone,
-          row.title,
-          row.totalAmount,
-          row.status,
-          row.validUntil,
-          row.createdBy,
-          row.createdAt,
-        ];
-      }),
+      ...formattedQuotations.map((row) => [
+        row.quotationReference,
+        row.leadReference,
+        row.customerName,
+        row.customerPhone,
+        row.title,
+        row.totalAmount,
+        row.status,
+        row.validUntil,
+        row.createdBy,
+        row.createdAt,
+      ]),
     ];
 
     const followUpRows = [
       FOLLOW_UPS_HEADERS,
-      ...followUps.map((f) => {
-        const row = crmRepo.formatFollowUpForSync(f);
-        return [
-          row.followUpId,
-          row.leadId,
-          row.customer,
-          row.assignedEmployee,
-          row.dueDate,
-          row.status,
-          row.completionTimestamp,
-        ];
-      }),
+      ...formattedFollowUps.map((row) => [
+        row.followUpId,
+        row.leadId,
+        row.customer,
+        row.assignedEmployee,
+        row.dueDate,
+        row.status,
+        row.completionTimestamp,
+      ]),
     ];
 
     const bookingRows = [
       BOOKINGS_HEADERS,
-      ...bookings.map((b) => {
-        const row = crmRepo.formatBookingForSync(b);
-        return [
-          row.bookingReference,
-          row.customer,
-          row.serviceCategory,
-          row.relatedLeadId,
-          row.assignedEmployee,
-          row.travelDates,
-          row.bookingStatus,
-          row.bookingCreationDate,
-        ];
-      }),
+      ...formattedBookings.map((row) => [
+        row.bookingReference,
+        row.customer,
+        row.serviceCategory,
+        row.relatedLeadId,
+        row.assignedEmployee,
+        row.travelDates,
+        row.bookingStatus,
+        row.bookingCreationDate,
+      ]),
     ];
 
     // 1. Live Google Sheets API sync if service account credentials configured
@@ -329,10 +402,10 @@ export class GoogleSheetsSyncEngine {
     });
 
     // 3. Simulated Offline Mirror (for local dev/testing)
-    simulatedSheets.tabs.ALL_LEADS.rows = leads.map((l) => crmRepo.formatLeadForSync(l));
-    simulatedSheets.tabs.QUOTATIONS.rows = quotations.map((q) => crmRepo.formatQuotationForSync(q));
-    simulatedSheets.tabs.FOLLOW_UPS.rows = followUps.map((f) => crmRepo.formatFollowUpForSync(f));
-    simulatedSheets.tabs.BOOKINGS.rows = bookings.map((b) => crmRepo.formatBookingForSync(b));
+    simulatedSheets.tabs.ALL_LEADS.rows = formattedLeads;
+    simulatedSheets.tabs.QUOTATIONS.rows = formattedQuotations;
+    simulatedSheets.tabs.FOLLOW_UPS.rows = formattedFollowUps;
+    simulatedSheets.tabs.BOOKINGS.rows = formattedBookings;
     simulatedSheets.tabs.BUSINESS_SUMMARY = summary;
 
     crmRepo.updateGoogleSheetsConfig({
@@ -561,7 +634,7 @@ export class GoogleSheetsSyncEngine {
           }
         }
       } else if (job.targetTab === 'BUSINESS_SUMMARY') {
-        const summary = this.computeBusinessSummary();
+        const summary = await this.computeBusinessSummary();
         if (auth && config.spreadsheetId) {
           const sheets = google.sheets({ version: 'v4', auth });
           await sheets.spreadsheets.values.update({
@@ -940,26 +1013,61 @@ export class GoogleSheetsSyncEngine {
    * Computes the real-time BUSINESS_SUMMARY table.
    * Strict Rule: Never report estimated package prices as actual revenue.
    */
-  public computeBusinessSummary(): Array<Array<string | number>> {
-    const leads = crmRepo.getLeads();
-    const followUps = crmRepo.getFollowUps();
-    const bookings = crmRepo.getBookings();
+  public async computeBusinessSummary(): Promise<Array<Array<string | number>>> {
+    const [leads, followUps, bookings, users] = await Promise.all([
+      prisma.lead.findMany({
+        select: {
+          serviceType: true,
+          stage: true,
+          assignedUserId: true,
+          source: true,
+        },
+      }),
+      prisma.followUp.findMany({
+        select: {
+          status: true,
+          dueDate: true,
+        },
+      }),
+      prisma.booking.findMany({
+        select: {
+          status: true,
+        },
+      }),
+      prisma.user.findMany({
+        where: { status: 'ACTIVE', isDeleted: false },
+        select: {
+          id: true,
+          fullName: true,
+        },
+      }),
+    ]);
 
     const totalEnquiries = leads.length;
     const flightEnquiries = leads.filter((l) => l.serviceType === 'FLIGHT').length;
-    const packageEnquiries = leads.filter((l) => l.serviceType === 'PACKAGE').length;
+    const hotelEnquiries = leads.filter((l) => l.source === 'WEBSITE_HOTEL_FORM').length;
+    const packageEnquiries = leads.filter(
+      (l) =>
+        l.serviceType === 'PACKAGE' ||
+        (l.serviceType === 'CUSTOM_HOLIDAY' && l.source !== 'WEBSITE_HOTEL_FORM')
+    ).length;
     const visaEnquiries = leads.filter((l) => l.serviceType === 'VISA').length;
+    const insuranceEnquiries = leads.filter((l) => l.serviceType === 'TRAVEL_INSURANCE').length;
 
-    const requestsCount = leads.filter((l) => l.stage === 'REQUESTS').length;
-    const generalCount = leads.filter((l) => l.stage === 'GENERAL').length;
-    const priorityCount = leads.filter((l) => l.stage === 'PRIORITY').length;
-    const convertedCount = leads.filter((l) => l.stage === 'CONVERTED').length;
-    const closedCount = leads.filter((l) => l.stage === 'CLOSED').length;
+    const requestsCount = leads.filter((l) => l.stage === 'NEW' || l.stage === 'REQUESTS').length;
+    const generalCount = leads.filter(
+      (l) => l.stage === 'CONTACTED' || l.stage === 'GENERAL'
+    ).length;
+    const priorityCount = leads.filter(
+      (l) => l.stage === 'QUOTED' || l.stage === 'NEGOTIATION' || l.stage === 'PRIORITY'
+    ).length;
+    const convertedCount = leads.filter((l) => l.stage === 'WON' || l.stage === 'CONVERTED').length;
+    const closedCount = leads.filter((l) => l.stage === 'LOST' || l.stage === 'CLOSED').length;
 
     const pendingFollowUps = followUps.filter((f) => f.status === 'PENDING').length;
     const now = new Date();
     const overdueFollowUps = followUps.filter(
-      (f) => f.status === 'PENDING' && new Date(f.scheduledAt).getTime() < now.getTime()
+      (f) => f.status === 'PENDING' && new Date(f.dueDate).getTime() < now.getTime()
     ).length;
 
     const confirmedBookings = bookings.filter((b) => b.status === 'CONFIRMED').length;
@@ -970,15 +1078,17 @@ export class GoogleSheetsSyncEngine {
       [`Report Generated (IST): ${new Date().toLocaleString('en-IN')}`, '', '', '', ''],
       ['----------------------------------------', '-----------', '---------------------------------------------------', '', ''],
       ['SECTION 1: PIPELINE FUNNEL METRICS', 'COUNT', 'BUSINESS CALCULATION DEFINITION', '', ''],
-      ['Total Enquiries Received', totalEnquiries, 'All customer inquiries across Flight, Package, and Visa'],
+      ['Total Enquiries Received', totalEnquiries, 'All customer inquiries across Flight, Package, Hotel, Visa & Insurance'],
       ['Flight Enquiries', flightEnquiries, 'Air ticket consultation and itinerary inquiries'],
-      ['Package Tour Enquiries', packageEnquiries, 'Domestic and international verified package requests'],
+      ['Package & Custom Holiday Enquiries', packageEnquiries, 'Domestic and international verified package requests'],
+      ['Hotel Enquiries', hotelEnquiries, 'Resort and hotel accommodation requests'],
       ['Visa Assistance Enquiries', visaEnquiries, 'Immigration and tourist visa file consultation'],
-      ['Stage: Fresh Requests', requestsCount, 'Inquiries awaiting initial employee outreach and qualification'],
-      ['Stage: General Discussions', generalCount, 'Contacted inquiries actively reviewing destinations or dates'],
-      ['Stage: Priority / High Intent', priorityCount, 'High-intent clients negotiating bespoke quotes or itineraries'],
-      ['Stage: Converted to Booking', convertedCount, 'Formally converted inquiries resulting in confirmed bookings'],
-      ['Stage: Closed / Lost', closedCount, 'Unresponsive, cancelled, or lost to competitor'],
+      ['Travel Insurance Enquiries', insuranceEnquiries, 'Travel insurance consultation requests'],
+      ['Stage: New / Fresh Requests', requestsCount, 'Inquiries awaiting initial employee outreach and qualification'],
+      ['Stage: Contacted / Discussions', generalCount, 'Contacted inquiries actively reviewing destinations or dates'],
+      ['Stage: Quoted / Negotiation', priorityCount, 'High-intent clients reviewing or negotiating quotes'],
+      ['Stage: Won / Converted to Booking', convertedCount, 'Formally converted inquiries resulting in bookings'],
+      ['Stage: Lost / Closed', closedCount, 'Unresponsive, cancelled, or lost to competitor'],
       ['', '', '', '', ''],
       ['SECTION 2: OPERATIONAL & CLIENT HEALTH', 'COUNT', 'GOVERNANCE BENCHMARK', '', ''],
       ['Pending Client Follow-Ups', pendingFollowUps, 'Upcoming scheduled reminder calls and tasks'],
@@ -988,26 +1098,28 @@ export class GoogleSheetsSyncEngine {
       ['SECTION 3: EMPLOYEE PERFORMANCE MATRIX', 'ACTIVE LEADS', 'CONVERTED LEADS', 'CONVERSION RATE (%)', 'ROLE'],
     ];
 
-    // Employee-wise statistics
-    DEFAULT_USERS.forEach((user) => {
+    const staffList = users.length > 0 ? users : DEFAULT_USERS;
+    staffList.forEach((user) => {
       const empLeads = leads.filter((l) => l.assignedUserId === user.id);
-      const empConverted = empLeads.filter((l) => l.stage === 'CONVERTED').length;
+      const empConverted = empLeads.filter((l) => l.stage === 'WON' || l.stage === 'CONVERTED').length;
       const rate = empLeads.length > 0 ? Math.round((empConverted / empLeads.length) * 100) : 0;
-      rows.push([user.fullName, empLeads.length, empConverted, `${rate}%`, user.role.replace('_', ' ')]);
+      const roleLabel = DEFAULT_USERS.find((u) => u.id === user.id)?.role?.replace('_', ' ') || 'CRM STAFF';
+      rows.push([user.fullName, empLeads.length, empConverted, `${rate}%`, roleLabel]);
     });
 
     rows.push(['', '', '', '', '']);
     rows.push(['SECTION 4: SERVICE CONVERSION EFFICIENCY', 'TOTAL LEADS', 'CONVERTED', 'CONVERSION RATE (%)', 'NOTES']);
 
     const services = [
-      { name: 'Flight Enquiries', code: 'FLIGHT' },
-      { name: 'Package Holidays', code: 'PACKAGE' },
-      { name: 'Visa Assistance', code: 'VISA' },
+      { name: 'Flight Enquiries', codes: ['FLIGHT'] },
+      { name: 'Package & Custom Holidays', codes: ['PACKAGE', 'CUSTOM_HOLIDAY'] },
+      { name: 'Visa Assistance', codes: ['VISA'] },
+      { name: 'Travel Insurance', codes: ['TRAVEL_INSURANCE'] },
     ];
 
     services.forEach((s) => {
-      const sLeads = leads.filter((l) => l.serviceType === s.code);
-      const sConverted = sLeads.filter((l) => l.stage === 'CONVERTED').length;
+      const sLeads = leads.filter((l) => s.codes.includes(l.serviceType));
+      const sConverted = sLeads.filter((l) => l.stage === 'WON' || l.stage === 'CONVERTED').length;
       const rate = sLeads.length > 0 ? Math.round((sConverted / sLeads.length) * 100) : 0;
       rows.push([s.name, sLeads.length, sConverted, `${rate}%`, 'Excludes closed/unresponsive']);
     });

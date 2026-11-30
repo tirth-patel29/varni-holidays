@@ -23,8 +23,9 @@ export default function EmailRecordsPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const data = await getCommunicationsAction({ channel: 'EMAIL' });
-      setEmails(Array.isArray(data) ? data.filter((d) => d.channel === 'EMAIL') : []);
+      const res = await getCommunicationsAction({ channel: 'EMAIL' });
+      const list = Array.isArray(res) ? res : res?.logs || [];
+      setEmails(list.filter((d: any) => d.channel === 'EMAIL'));
     } catch (e) {
       console.error('Failed to load email logs:', e);
     } finally {

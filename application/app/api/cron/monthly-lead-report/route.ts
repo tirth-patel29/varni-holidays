@@ -1,18 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { verifyCronRequest } from '@/lib/auth/cron';
 import { generateAndSendMonthlyLeadReport } from '@/lib/reports/monthly-lead-report';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
-  // CRON Authorization check
-  const authHeader = request.headers.get('authorization');
-  const cronSecret = process.env.CRON_SECRET;
-
-  if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
-    const searchSecret = request.nextUrl.searchParams.get('secret');
-    if (searchSecret !== cronSecret) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+  const auth = verifyCronRequest(request);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error || 'Unauthorized' }, { status: auth.status });
   }
 
   const force = request.nextUrl.searchParams.get('force') === 'true';
@@ -26,9 +21,9 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(result, { status: 200 });
   } catch (err: any) {
-    console.error('[Monthly Report Cron Error]:', err);
+    console.error('[Monthly Report Cron Error]:', err?.message || err);
     return NextResponse.json(
-      { success: false, error: err.message || 'Internal error' },
+      { success: false, error: 'Internal error' },
       { status: 500 }
     );
   }

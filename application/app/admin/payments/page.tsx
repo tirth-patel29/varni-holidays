@@ -60,8 +60,9 @@ export default function AdminPaymentsPage() {
         destination: b.destination || b.serviceDetails?.destination,
       }));
     }
-    // If booking has paidAmount > 0 but payments array is empty, synthesize initial entry
-    if (Number(b.paidAmount) > 0) {
+    // If booking has paidAmountInr > 0 but payments array is empty, synthesize initial entry
+    const paidAmt = Number(b.paidAmountInr ?? b.paidAmount) || 0;
+    if (paidAmt > 0) {
       return [
         {
           id: `pay_${b.id}`,
@@ -69,7 +70,7 @@ export default function AdminPaymentsPage() {
           bookingId: b.id,
           customerName: b.customerName || b.customer?.fullName,
           destination: b.destination || b.serviceDetails?.destination,
-          amount: b.paidAmount,
+          amount: paidAmt,
           method: 'BANK_TRANSFER',
           transactionRef: `INITIAL-${b.id.slice(-6)}`,
           status: 'CONFIRMED',

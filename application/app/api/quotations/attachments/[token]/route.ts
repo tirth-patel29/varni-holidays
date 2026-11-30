@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getQuotationAttachmentByToken } from '@/lib/quotations/attachment-service';
+import { checkRateLimit } from '@/lib/auth/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,6 +13,18 @@ export async function GET(
   context: { params: Promise<{ token: string }> }
 ) {
   try {
+    const ip =
+      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+      request.headers.get('x-real-ip') ||
+      'unknown';
+    const rl = await checkRateLimit(`api:quo-att:${ip}`, 30, 60);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: 'Too many requests' },
+        { status: 429, headers: { 'Retry-After': String(rl.retryAfterSeconds) } }
+      );
+    }
+
     const { token } = await context.params;
     const attachment = await getQuotationAttachmentByToken(token);
 

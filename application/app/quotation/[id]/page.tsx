@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { getQuotationDetailsAction } from '@/app/actions/phase3';
+import { getQuotationDetailsAction, acceptQuotationByTokenAction } from '@/app/actions/phase3';
 import { COMPANY_CONTACT } from '@/lib/config/contact';
 import {
   Printer,
@@ -24,12 +24,20 @@ export default function PublicQuotationViewPage() {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
+  const [accessToken, setAccessToken] = useState<string>('');
+  const [accepting, setAccepting] = useState(false);
+  const [acceptNotice, setAcceptNotice] = useState<string | null>(null);
 
   useEffect(() => {
     async function load() {
       if (!quotationId) return;
       setLoading(true);
-      const res = await getQuotationDetailsAction(quotationId);
+      const tokenParam =
+        typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search).get('token') || ''
+          : '';
+      setAccessToken(tokenParam);
+      const res = await getQuotationDetailsAction(quotationId, tokenParam || undefined);
       if (res.success) {
         setData(res);
       } else {
@@ -44,12 +52,18 @@ export default function PublicQuotationViewPage() {
     window.print();
   };
 
-  const handleConfirmWhatsApp = () => {
+  const handleConfirmWhatsApp = async () => {
     if (!data?.quotation) return;
     const q = data.quotation;
-    const msg = encodeURIComponent(
-      `Hello Varni Holidays Anand! I have reviewed quotation ${q.quotationNumber} for "${q.title}" (Total: ₹${(q.totalAmountInr ?? 0).toLocaleString('en-IN')}). I would like to proceed with the booking confirmation. Please guide me with next steps!`
-    );
+    if (accessToken && (q.status === 'DRAFT' || q.status === 'SENT')) {
+      setAccepting(true);
+      const res = await acceptQuotationByTokenAction(quotationId, accessToken);
+      setAccepting(false);
+      if (res.success) {
+        setData((prev: any) => prev ? { ...prev, quotation: { ...prev.quotation, status: 'ACCEPTED' } } : prev);
+        setAcceptNotice('Quotation accepted and recorded!');
+      }
+    }
     window.open(COMPANY_CONTACT.whatsapp.buildUrl(`Hello Varni Holidays Anand! I have reviewed quotation ${q.quotationNumber} for "${q.title}" (Total: ₹${(q.totalAmountInr ?? 0).toLocaleString('en-IN')}). I would like to proceed with the booking confirmation. Please guide me with next steps!`), '_blank');
   };
 
@@ -135,6 +149,11 @@ export default function PublicQuotationViewPage() {
       `}</style>
 
       {/* Floating Action Header for Mobile & Desktop */}
+      {acceptNotice && (
+        <div className="no-print w-full max-w-4xl mb-3 p-3 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-semibold">
+          {acceptNotice}
+        </div>
+      )}
       <div className="no-print w-full max-w-4xl mb-4 bg-slate-900 text-white rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-lg">
         <div className="flex items-center gap-2">
           <div className="w-8 h-8 rounded bg-amber-500 text-slate-950 font-bold flex items-center justify-center text-sm font-serif">
@@ -148,7 +167,7 @@ export default function PublicQuotationViewPage() {
 
         <div className="flex items-center gap-2">
           <a
-            href={`/api/quotations/${quotationId}/pdf?download=1`}
+            href={`/api/quotations/${quotationId}/pdf?download=1${accessToken ? `&token=${encodeURIComponent(accessToken)}` : ''}`}
             className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700 inline-flex items-center gap-1.5 transition-colors"
           >
             <Printer size={13} className="text-amber-400" />
@@ -171,9 +190,10 @@ export default function PublicQuotationViewPage() {
           </button>
           <button
             onClick={handleConfirmWhatsApp}
+            disabled={accepting}
             className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-xs font-bold text-slate-950 inline-flex items-center gap-1.5 transition-all shadow-md"
           >
-            <span>Confirm Booking</span>
+            <span>{q.status === 'ACCEPTED' ? 'Proposal Accepted ✓' : accepting ? 'Confirming...' : 'Accept & Confirm Booking'}</span>
           </button>
         </div>
       </div>

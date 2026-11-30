@@ -21,6 +21,10 @@ export async function GET(req: NextRequest) {
   const challenge = searchParams.get('hub.challenge');
 
   const verifyToken = getWebhookVerifyToken();
+  if (!verifyToken) {
+    console.error('[Meta Webhook]: WHATSAPP_VERIFY_TOKEN / META_WEBHOOK_VERIFY_TOKEN is not configured.');
+    return new NextResponse('Webhook verification not configured', { status: 500 });
+  }
 
   if (mode === 'subscribe' && token === verifyToken && challenge !== null) {
     console.log('[Meta Webhook]: Verified subscription challenge successfully.');

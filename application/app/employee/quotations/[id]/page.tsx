@@ -3,7 +3,12 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { getQuotationDetailsAction, convertQuotationToBookingAction, sendCustomerUpdateAction } from '@/app/actions/phase3';
+import {
+  getQuotationDetailsAction,
+  convertQuotationToBookingAction,
+  sendCustomerUpdateAction,
+} from '@/app/actions/phase3';
+import { sendQuotationEmailAction } from '@/app/actions/quotations';
 import { useCrm } from '@/components/crm/CrmContext';
 import { COMPANY_CONTACT } from '@/lib/config/contact';
 import {
@@ -68,20 +73,18 @@ export default function QuotationPdfPreviewPage() {
 
   const handleSendEmail = async () => {
     if (!data?.quotation || !data?.customer) return;
-    const res = await sendCustomerUpdateAction({
-      customerId: data.customer.id,
+    if (!data.customer.email) {
+      setActionMsg({ text: 'Customer email address is missing.', type: 'error' });
+      return;
+    }
+    const res = await sendQuotationEmailAction({
       quotationId: data.quotation.id,
-      senderUserId: currentUser.id,
-      senderUserName: currentUser.fullName,
-      channel: 'EMAIL',
-      category: 'QUOTATION_PREPARED',
-      templateTitle: `Official Quotation: ${data.quotation.title}`,
-      recipientContact: data.customer.email,
-      content: `Dear ${data.customer.fullName},\n\nPlease review your customized travel quotation (${data.quotation.quotationNumber}) for "${data.quotation.title}".\n\nTotal Quoted Amount: ₹${(data?.quotation?.totalAmountInr ?? 0).toLocaleString('en-IN')}.\nValid Until: ${new Date(data.quotation.validUntil).toLocaleDateString('en-IN')}.\n\nTerms: ${data.quotation.terms}\n\nWarm regards,\nVarni Holidays Anand`,
+      recipientEmail: data.customer.email,
+      actorId: currentUser.id,
     });
 
     if (res.success) {
-      setActionMsg({ text: `Email dispatched to ${data.customer.email} (Status: ${res.deliveryStatus})`, type: 'success' });
+      setActionMsg({ text: `Official quotation PDF dispatched to ${data.customer.email} (Status: ${res.providerStatus})`, type: 'success' });
     } else {
       setActionMsg({ text: res.error || 'Failed to send email', type: 'error' });
     }

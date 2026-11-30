@@ -8,21 +8,7 @@ import {
 
 export async function safeSubmitPackageEnquiry(payload: any): Promise<EnquirySubmissionResult> {
   try {
-    const res = await submitPackageEnquiry(payload);
-    if (res && res.success) {
-      return res;
-    }
-    if (!res?.success) {
-      const apiRes = await fetch("/api/enquiries", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, type: "PACKAGE" }),
-      });
-      if (apiRes.ok) {
-        return await apiRes.json();
-      }
-    }
-    return res;
+    return await submitPackageEnquiry(payload);
   } catch (actionErr) {
     console.warn("Server action failed, falling back to /api/enquiries:", actionErr);
     try {
@@ -31,10 +17,8 @@ export async function safeSubmitPackageEnquiry(payload: any): Promise<EnquirySub
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...payload, type: "PACKAGE" }),
       });
-      if (apiRes.ok) {
-        return await apiRes.json();
-      }
       const data = await apiRes.json();
+      if (apiRes.ok) return data;
       return { success: false, error: data.error || "Submission failed" };
     } catch (fetchErr: any) {
       return { success: false, error: fetchErr.message || "Network error. Please try again." };
@@ -44,21 +28,7 @@ export async function safeSubmitPackageEnquiry(payload: any): Promise<EnquirySub
 
 export async function safeSubmitFlightEnquiry(payload: any): Promise<EnquirySubmissionResult> {
   try {
-    const res = await submitFlightEnquiry(payload);
-    if (res && res.success) {
-      return res;
-    }
-    if (!res?.success) {
-      const apiRes = await fetch("/api/enquiries", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, type: "FLIGHT" }),
-      });
-      if (apiRes.ok) {
-        return await apiRes.json();
-      }
-    }
-    return res;
+    return await submitFlightEnquiry(payload);
   } catch (actionErr) {
     console.warn("Server action failed, falling back to /api/enquiries:", actionErr);
     try {
@@ -67,10 +37,8 @@ export async function safeSubmitFlightEnquiry(payload: any): Promise<EnquirySubm
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...payload, type: "FLIGHT" }),
       });
-      if (apiRes.ok) {
-        return await apiRes.json();
-      }
       const data = await apiRes.json();
+      if (apiRes.ok) return data;
       return { success: false, error: data.error || "Submission failed" };
     } catch (fetchErr: any) {
       return { success: false, error: fetchErr.message || "Network error. Please try again." };
@@ -80,21 +48,7 @@ export async function safeSubmitFlightEnquiry(payload: any): Promise<EnquirySubm
 
 export async function safeSubmitVisaEnquiry(payload: any): Promise<EnquirySubmissionResult> {
   try {
-    const res = await submitVisaEnquiry(payload);
-    if (res && res.success) {
-      return res;
-    }
-    if (!res?.success) {
-      const apiRes = await fetch("/api/enquiries", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, type: "VISA" }),
-      });
-      if (apiRes.ok) {
-        return await apiRes.json();
-      }
-    }
-    return res;
+    return await submitVisaEnquiry(payload);
   } catch (actionErr) {
     console.warn("Server action failed, falling back to /api/enquiries:", actionErr);
     try {
@@ -103,10 +57,8 @@ export async function safeSubmitVisaEnquiry(payload: any): Promise<EnquirySubmis
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...payload, type: "VISA" }),
       });
-      if (apiRes.ok) {
-        return await apiRes.json();
-      }
       const data = await apiRes.json();
+      if (apiRes.ok) return data;
       return { success: false, error: data.error || "Submission failed" };
     } catch (fetchErr: any) {
       return { success: false, error: fetchErr.message || "Network error. Please try again." };
@@ -116,21 +68,7 @@ export async function safeSubmitVisaEnquiry(payload: any): Promise<EnquirySubmis
 
 export async function safeSubmitTravelInsuranceEnquiry(payload: any): Promise<EnquirySubmissionResult> {
   try {
-    const res = await submitTravelInsuranceEnquiryAction(payload);
-    if (res && res.success) {
-      return res;
-    }
-    if (!res?.success) {
-      const apiRes = await fetch("/api/enquiries", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, type: "TRAVEL_INSURANCE" }),
-      });
-      if (apiRes.ok) {
-        return await apiRes.json();
-      }
-    }
-    return res;
+    return await submitTravelInsuranceEnquiryAction(payload);
   } catch (actionErr) {
     console.warn("Server action failed, falling back to /api/enquiries:", actionErr);
     try {
@@ -139,10 +77,8 @@ export async function safeSubmitTravelInsuranceEnquiry(payload: any): Promise<En
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...payload, type: "TRAVEL_INSURANCE" }),
       });
-      if (apiRes.ok) {
-        return await apiRes.json();
-      }
       const data = await apiRes.json();
+      if (apiRes.ok) return data;
       return { success: false, error: data.error || "Submission failed" };
     } catch (fetchErr: any) {
       return { success: false, error: fetchErr.message || "Network error. Please try again." };

@@ -3,14 +3,16 @@ import { crmRepo } from '@/lib/crm/store';
 import prisma from '@/lib/prisma';
 import type { FlightQuotationDetails } from '@/lib/crm/types';
 import { generateQuotationPdf, QuotationPdfData } from '@/lib/quotations/pdf-generator';
+import { getSessionUser, hasPermission } from '@/lib/auth/rbac';
+import { verifyQuotationAccessToken } from '@/lib/quotations/access-token';
+import { checkRateLimit } from '@/lib/auth/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/quotations/[id]/pdf
  * Generates and streams an official branded Varni Holidays Quotation PDF.
- * Query params:
- *   - download=1 : forces attachment download; otherwise opens inline in browser.
+ * Requires either an authenticated staff session (quotations.view) OR a valid signed ?token=
  */
 export async function GET(
   request: NextRequest,
@@ -18,6 +20,31 @@ export async function GET(
 ) {
   try {
     const { id: quotationId } = await context.params;
+    const token = request.nextUrl.searchParams.get('token');
+    const staff = await getSessionUser();
+
+    if (!staff) {
+      const ip =
+        request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+        request.headers.get('x-real-ip') ||
+        'unknown';
+      const rl = await checkRateLimit(`api:quotation-pdf:${ip}`, 30, 60);
+      if (!rl.allowed) {
+        return NextResponse.json(
+          { error: 'Too many requests' },
+          { status: 429, headers: { 'Retry-After': String(rl.retryAfterSeconds) } }
+        );
+      }
+      if (!token) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      }
+    } else if (
+      staff.role !== 'OWNER' &&
+      staff.role !== 'SUPER_ADMIN' &&
+      !hasPermission(staff.permissions, 'quotations.view')
+    ) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
 
     // 1. Prefer Neon Postgres Prisma (reliable across Vercel serverless instances)
     const dbQuo = await prisma.quotation.findFirst({
@@ -168,6 +195,13 @@ export async function GET(
 
     if (!pdfData) {
       return NextResponse.json({ error: 'Quotation not found' }, { status: 404 });
+    }
+
+    if (!staff) {
+      const targetId = dbQuo?.id || quotationId;
+      if (!verifyQuotationAccessToken(targetId, token)) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      }
     }
 
     const pdfBuffer = generateQuotationPdf(pdfData);

@@ -148,7 +148,8 @@ export default function AdminLeadDetailPage() {
     if (!followUpDate) return;
     setActionLoading(true);
     const res = await createFollowUpAction({
-      leadId,
+      leadId: lead?.id || leadId,
+      customerId: lead?.customer?.id,
       dueDate: followUpDate,
       title: followUpNote || 'Scheduled client contact checkpoint.',
       notes: followUpNote,

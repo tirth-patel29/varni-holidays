@@ -10,7 +10,10 @@ import { getAppBaseUrl } from '@/lib/config/app-url';
  */
 
 const APP_URL = getAppBaseUrl();
-const AUTH_SECRET = process.env.BETTER_AUTH_SECRET || 'VARNI_HOLIDAYS_STRICT_ENTERPRISE_SECRET_2026_PROD';
+const AUTH_SECRET = process.env.BETTER_AUTH_SECRET || process.env.AUTH_SECRET;
+if (!AUTH_SECRET && process.env.NODE_ENV === 'production' && process.env.NEXT_PHASE !== 'phase-production-build') {
+  throw new Error('Security configuration error: BETTER_AUTH_SECRET must be set in production.');
+}
 
 export const auth = betterAuth({
   database: prismaAdapter(prisma, {

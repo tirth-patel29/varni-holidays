@@ -8,6 +8,7 @@ import StatusBadge from '@/components/admin/StatusBadge';
 import {
   getCustomer360Action,
   updateCustomerPreferencesAction,
+  addCustomerInternalNoteAction,
   createFollowUpAction,
   completeFollowUpAction,
   rescheduleFollowUpAction,
@@ -100,6 +101,16 @@ export default function AdminCustomerProfilePage() {
   const [notes, setNotes] = useState<any[]>([]);
   const [newNote, setNewNote] = useState('');
 
+  // Basic Info Edit state
+  const [editingBasicInfo, setEditingBasicInfo] = useState(false);
+  const [savingBasicInfo, setSavingBasicInfo] = useState(false);
+  const [basicForm, setBasicForm] = useState({
+    fullName: '',
+    phoneNumber: '',
+    email: '',
+    city: '',
+  });
+
   // Quick message modal
   const [showMsgModal, setShowMsgModal] = useState(false);
   const [msgChannel, setMsgChannel] = useState<'EMAIL' | 'WHATSAPP'>('WHATSAPP');
@@ -119,6 +130,29 @@ export default function AdminCustomerProfilePage() {
       }
       setProfileData(res.data);
       const cust = res.data.customer;
+      setBasicForm({
+        fullName: cust.fullName || '',
+        phoneNumber: cust.phoneNumber || '',
+        email: cust.email || '',
+        city: cust.city || '',
+      });
+      if (cust.internalRemarks) {
+        try {
+          const parsedNotes = JSON.parse(cust.internalRemarks);
+          if (Array.isArray(parsedNotes)) setNotes(parsedNotes);
+        } catch {
+          setNotes([
+            {
+              id: 'note-legacy',
+              text: cust.internalRemarks,
+              author: 'Staff',
+              createdAt: cust.updatedAt || cust.createdAt,
+            },
+          ]);
+        }
+      } else {
+        setNotes([]);
+      }
       setPrefFormData({
         preferredChannel: cust.preferredChannel || 'WHATSAPP',
         preferredAirlines: Array.isArray(cust.preferredAirlines)
@@ -175,17 +209,37 @@ export default function AdminCustomerProfilePage() {
     }
   };
 
-  const handleAddNote = (e: React.FormEvent) => {
+  const handleAddNote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newNote.trim()) return;
-    const noteObj = {
-      id: `note-${Date.now()}`,
-      text: newNote.trim(),
-      author: currentUser.fullName,
-      createdAt: new Date().toISOString(),
-    };
-    setNotes((prev) => [noteObj, ...prev]);
-    setNewNote('');
+    const res = await addCustomerInternalNoteAction(customerId, newNote.trim());
+    if (res.success && res.notes) {
+      setNotes(res.notes);
+      setNewNote('');
+    } else {
+      alert(res.error || 'Failed to save note');
+    }
+  };
+
+  const handleSaveBasicInfo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingBasicInfo(true);
+    try {
+      const res = await updateCustomerPreferencesAction(customerId, {
+        fullName: basicForm.fullName.trim(),
+        phoneNumber: basicForm.phoneNumber.trim(),
+        email: basicForm.email.trim() || undefined,
+        city: basicForm.city.trim() || undefined,
+      });
+      if (res.success) {
+        setEditingBasicInfo(false);
+        await loadData();
+      } else {
+        alert(res.error || 'Failed to update customer info');
+      }
+    } finally {
+      setSavingBasicInfo(false);
+    }
   };
 
   const handleSendMessage = async (e: React.FormEvent) => {
@@ -323,6 +377,12 @@ export default function AdminCustomerProfilePage() {
               <span>Contact Client</span>
             </button>
             <button
+              onClick={() => setEditingBasicInfo((v) => !v)}
+              className="px-3 py-1.5 bg-[#FFFFFF] border border-[#E5E8ED] text-xs font-semibold text-[#153650] hover:bg-[#F9FAFB] rounded-none"
+            >
+              Edit Profile
+            </button>
+            <button
               onClick={loadData}
               className="p-1.5 bg-[#FFFFFF] border border-[#E5E8ED] text-[#718096] hover:text-[#153650] rounded-none shadow-xs"
               title="Refresh Dossier"
@@ -340,6 +400,64 @@ export default function AdminCustomerProfilePage() {
       />
 
       <main className="p-4 sm:p-6 lg:p-8 flex-1 flex flex-col min-w-0 space-y-6 max-w-7xl mx-auto w-full">
+        {editingBasicInfo && (
+          <form onSubmit={handleSaveBasicInfo} className="bg-white border border-[#24689B] p-4 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">Full Name</label>
+              <input
+                type="text"
+                required
+                value={basicForm.fullName}
+                onChange={(e) => setBasicForm({ ...basicForm, fullName: e.target.value })}
+                className="w-full h-9 px-2.5 text-xs border border-[#CBD5E1]"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">Phone</label>
+              <input
+                type="text"
+                required
+                value={basicForm.phoneNumber}
+                onChange={(e) => setBasicForm({ ...basicForm, phoneNumber: e.target.value })}
+                className="w-full h-9 px-2.5 text-xs border border-[#CBD5E1]"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">Email</label>
+              <input
+                type="email"
+                value={basicForm.email}
+                onChange={(e) => setBasicForm({ ...basicForm, email: e.target.value })}
+                className="w-full h-9 px-2.5 text-xs border border-[#CBD5E1]"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">City</label>
+              <input
+                type="text"
+                value={basicForm.city}
+                onChange={(e) => setBasicForm({ ...basicForm, city: e.target.value })}
+                className="w-full h-9 px-2.5 text-xs border border-[#CBD5E1]"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="submit"
+                disabled={savingBasicInfo}
+                className="h-9 px-4 bg-[#002037] text-white text-xs font-bold"
+              >
+                {savingBasicInfo ? 'Saving...' : 'Save'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingBasicInfo(false)}
+                className="h-9 px-3 border border-[#CBD5E1] text-xs"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
         {/* SUMMARY STATS BANNER */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
           <div className="bg-[#FFFFFF] border border-[#E5E8ED] p-4 rounded-none shadow-xs">
@@ -357,7 +475,7 @@ export default function AdminCustomerProfilePage() {
               Confirmed Bookings & Holds
             </span>
             <div className="text-xl font-bold text-[#168653] mt-1 font-headline">
-              {stats?.confirmedBookings || bookings.length} <span className="text-xs text-[#718096]">({flightHolds.length} holds)</span>
+              {stats?.totalBookings ?? bookings.length} <span className="text-xs text-[#718096]">({flightHolds.length} holds)</span>
             </div>
             <p className="text-[11px] text-[#168653] mt-0.5">Tickets & files</p>
           </div>

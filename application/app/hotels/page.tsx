@@ -152,18 +152,13 @@ export default function HotelsPage() {
       });
 
       const res = await response.json();
-      if (res.success && res.referenceId) {
+      if (response.ok && res.success && res.referenceId) {
         setSuccessReference(res.referenceId);
       } else {
-        // Fallback reference generation
-        const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-        const randomRef = `HTL-${dateStr}-${Math.floor(1000 + Math.random() * 9000)}`;
-        setSuccessReference(randomRef);
+        setErrorMessage(res.error || 'Unable to submit your hotel enquiry. Please verify your details and try again.');
       }
     } catch (err: any) {
-      const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      const randomRef = `HTL-${dateStr}-${Math.floor(1000 + Math.random() * 9000)}`;
-      setSuccessReference(randomRef);
+      setErrorMessage(err?.message || 'Network error while submitting hotel enquiry. Please try again.');
     } finally {
       setSubmitting(false);
     }

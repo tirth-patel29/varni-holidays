@@ -1,8 +1,9 @@
 'use server';
 
 import { prisma } from '@/lib/prisma';
-import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
+import { requireAuth, requirePermission, type PermissionCode } from '@/lib/auth/rbac';
+import { executeFlightHoldScheduler } from '@/lib/flights/hold-scheduler';
 import { FlightHoldPlatform, FlightHoldStatus, FlightHoldPaymentMode } from '@prisma/client';
 import { calculateRemainingTime, formatIST24, isValidEmail } from '@/lib/flights/timing';
 import { storeFlightTicketPdf, buildTicketDownloadUrl } from '@/lib/flights/ticket-document-service';
@@ -37,72 +38,18 @@ function serializeFlightHoldRecord<T extends Record<string, any>>(record: T): T 
 }
 
 /**
- * Resolve authenticated staff user from cookies/DB
+ * Resolve authenticated staff user from verified server session (strictly fail-closed, no fallback).
  */
-export async function getStaffUser(): Promise<StaffUserContext> {
-  // 1. Try reading cookies if in Next.js request context
-  try {
-    const cookieStore = cookies();
-    const token =
-      cookieStore.get('varni.session_token')?.value ||
-      cookieStore.get('better-auth.session_token')?.value;
-
-    if (token) {
-      const session = await prisma.session.findUnique({
-        where: { token },
-        include: {
-          user: {
-            include: {
-              userRoles: {
-                include: { role: true },
-              },
-            },
-          },
-        },
-      });
-
-      if (session?.user) {
-        const primaryRole = session.user.userRoles?.[0]?.role?.code || 'STAFF';
-        return {
-          id: session.user.id,
-          fullName: session.user.fullName || session.user.name || 'Staff User',
-          email: session.user.email,
-          role: primaryRole,
-        };
-      }
-    }
-  } catch {
-    // cookies() called outside request context (e.g. test or cron)
-  }
-
-  // 2. Query real database user
-  try {
-    const dbUser = await prisma.user.findFirst({
-      where: { isDeleted: false },
-      include: {
-        userRoles: {
-          include: { role: true },
-        },
-      },
-    });
-
-    if (dbUser) {
-      return {
-        id: dbUser.id,
-        fullName: dbUser.fullName || dbUser.name || 'System Admin',
-        email: dbUser.email,
-        role: dbUser.userRoles?.[0]?.role?.code || 'SUPER_ADMIN',
-      };
-    }
-  } catch (err) {
-    console.error('[getStaffUser DB Error]:', err);
-  }
+export async function getStaffUser(requiredPermission?: PermissionCode): Promise<StaffUserContext> {
+  const user = requiredPermission
+    ? await requirePermission(requiredPermission)
+    : await requireAuth();
 
   return {
-    id: null,
-    fullName: 'Operations Desk',
-    email: 'ops@varniholidays.com',
-    role: 'OPERATIONS',
+    id: user.id,
+    fullName: user.fullName,
+    email: user.email,
+    role: user.role,
   };
 }
 
@@ -111,6 +58,7 @@ export async function getStaffUser(): Promise<StaffUserContext> {
 // ==========================================
 export async function getFlightHoldStatsAction() {
   try {
+    await getStaffUser('bookings.view');
     const now = new Date();
     const tenHoursFromNow = new Date(now.getTime() + 10 * 60 * 60 * 1000);
 
@@ -200,6 +148,7 @@ export interface FlightHoldFilters {
 
 export async function getFlightHoldsAction(filters: FlightHoldFilters = {}) {
   try {
+    await getStaffUser('bookings.view');
     const {
       status,
       urgentOnly = false,
@@ -333,6 +282,7 @@ export async function getFlightHoldsAction(filters: FlightHoldFilters = {}) {
 // ==========================================
 export async function getFlightHoldDetailAction(id: string) {
   try {
+    await getStaffUser('bookings.view');
     const record = await prisma.flightHoldPNR.findUnique({
       where: { id },
       include: {
@@ -1152,227 +1102,8 @@ export async function updateFlightHoldContactAction(input: UpdateFlightHoldConta
 // ==========================================
 export async function runFlightHoldSchedulerAction() {
   try {
-    const now = new Date();
-
-    // A. Auto-Release Expired Holds
-    const expiredHolds = await prisma.flightHoldPNR.findMany({
-      where: {
-        isDeleted: false,
-        status: 'ON_HOLD',
-        holdTillDateTime: { lte: now },
-      },
-    });
-
-    let autoReleasedCount = 0;
-    for (const hold of expiredHolds) {
-      await prisma.flightHoldPNR.update({
-        where: { id: hold.id },
-        data: {
-          status: 'RELEASED_NO_ACTION',
-          releasedAt: now,
-          releaseReason:
-            'Internal hold deadline expired with no issuance or cancellation action.',
-        },
-      });
-
-      await prisma.flightHoldActionHistory.create({
-        data: {
-          flightHoldId: hold.id,
-          actionType: 'RELEASED',
-          details: `Hold automatically marked as RELEASED_NO_ACTION at ${formatIST24(now)} IST because the deadline (${formatIST24(hold.holdTillDateTime)} IST) passed without action. Note: This indicates internal system queue status and does not automatically confirm release on airline/GDS platform.`,
-          performedByName: 'Auto-Release Engine',
-          performedByRole: 'SYSTEM_SCHEDULER',
-        },
-      });
-
-      // Dismiss pending reminders
-      await prisma.flightHoldReminder.updateMany({
-        where: { flightHoldId: hold.id, status: 'PENDING' },
-        data: { status: 'DISMISSED' },
-      });
-
-      autoReleasedCount++;
-    }
-
-    // B. Trigger Pending 10-Hour Reminders (Staff Internal)
-    const dueReminders = await prisma.flightHoldReminder.findMany({
-      where: {
-        status: 'PENDING',
-        scheduledFor: { lte: now },
-        flightHold: {
-          status: 'ON_HOLD',
-        },
-      },
-      include: {
-        flightHold: true,
-      },
-    });
-
-    let remindersTriggeredCount = 0;
-    for (const reminder of dueReminders) {
-      await prisma.flightHoldReminder.update({
-        where: { id: reminder.id },
-        data: {
-          status: 'TRIGGERED',
-          triggeredAt: now,
-        },
-      });
-
-      await prisma.flightHoldActionHistory.create({
-        data: {
-          flightHoldId: reminder.flightHoldId,
-          actionType: 'REMINDER_SENT',
-          details: `10-hour urgent issuance alert triggered for PNR ${reminder.flightHold.pnr}. Deadline is within 10 hours (${formatIST24(reminder.flightHold.holdTillDateTime)} IST).`,
-          performedByName: 'Issuance Reminder System',
-          performedByRole: 'SYSTEM_SCHEDULER',
-        },
-      });
-
-      remindersTriggeredCount++;
-    }
-
-    // C. Trigger Pending 24-Hour Passenger Departure Reminders (Customer Facing)
-    const duePassengerReminders = await prisma.passengerNotification.findMany({
-      where: {
-        status: 'PENDING',
-        type: 'DEPARTURE_REMINDER_24H',
-        scheduledFor: { lte: now },
-      },
-      include: {
-        flightHold: {
-          include: {
-            ticketDocuments: {
-              orderBy: { createdAt: 'desc' },
-              take: 1,
-            },
-          },
-        },
-      },
-    });
-
-    let passengerRemindersTriggeredCount = 0;
-    for (const notif of duePassengerReminders) {
-      const hold = notif.flightHold;
-      if (!hold || hold.status !== 'ISSUED') {
-        // If hold cancelled or released, cancel the notification
-        await prisma.passengerNotification.update({
-          where: { id: notif.id },
-          data: {
-            status: 'CANCELLED',
-            failureReason: `Flight hold status is ${hold?.status || 'NOT_FOUND'}`,
-          },
-        });
-        continue;
-      }
-
-      const ticketDownloadUrl = hold.ticketDocuments?.[0]?.downloadToken
-        ? buildTicketDownloadUrl(hold.ticketDocuments[0].downloadToken)
-        : undefined;
-
-      const flightDetails: TicketFlightDetails = {
-        pnr: hold.pnr,
-        airlineTicketNumber: hold.airlineTicketNumber || undefined,
-        passengerName: hold.passengerName || 'Valued Guest',
-        passengerEmail: hold.passengerEmail || undefined,
-        passengerPhone: hold.passengerPhone,
-        airline: hold.airline || undefined,
-        flightNumber: hold.flightNumber || undefined,
-        travelRoute: hold.travelRoute || undefined,
-        origin: hold.originAirport || undefined,
-        destination: hold.destinationAirport || undefined,
-        departureDateTime: hold.departureDateTime || undefined,
-        departureTimezone: hold.departureTimezone || 'Asia/Kolkata',
-        pdfDownloadUrl: ticketDownloadUrl,
-      };
-
-      try {
-        if (notif.channel === 'EMAIL' && notif.recipientEmail) {
-          const emailHtml = buildDepartureReminderEmailHtml(flightDetails);
-          const emailResult = await sendCustomerEmail({
-            to: notif.recipientEmail,
-            toName: flightDetails.passengerName,
-            subject: `Departure Reminder: Flight ${flightDetails.flightNumber || flightDetails.pnr} departs in 24 Hours – Varni Holidays`,
-            customHtml: emailHtml,
-          });
-
-          if (emailResult.success) {
-            await prisma.passengerNotification.update({
-              where: { id: notif.id },
-              data: {
-                status: 'SENT',
-                sentAt: new Date(),
-                providerMessageId: emailResult.messageId || null,
-              },
-            });
-            passengerRemindersTriggeredCount++;
-          } else {
-            await prisma.passengerNotification.update({
-              where: { id: notif.id },
-              data: {
-                status: 'FAILED',
-                failedAt: new Date(),
-                failureReason: emailResult.error || 'Email dispatch failed',
-                retryCount: { increment: 1 },
-              },
-            });
-          }
-        } else if (notif.channel === 'WHATSAPP' && notif.recipientPhone) {
-          const waText = buildDepartureReminderWhatsAppText(flightDetails);
-          const waResult = await sendCustomerWhatsApp({
-            phoneNumber: notif.recipientPhone,
-            recipientName: flightDetails.passengerName,
-            category: 'FLIGHT_CONFIRMED',
-            messageText: waText,
-          });
-
-          if (waResult.success) {
-            await prisma.passengerNotification.update({
-              where: { id: notif.id },
-              data: {
-                status: 'SENT',
-                sentAt: new Date(),
-                providerMessageId: waResult.messageId || null,
-              },
-            });
-            passengerRemindersTriggeredCount++;
-          } else {
-            await prisma.passengerNotification.update({
-              where: { id: notif.id },
-              data: {
-                status: 'FAILED',
-                failedAt: new Date(),
-                failureReason: waResult.error || 'WhatsApp dispatch failed',
-                retryCount: { increment: 1 },
-              },
-            });
-          }
-        }
-      } catch (err: any) {
-        console.error(`[Scheduler departure reminder error for notif ${notif.id}]:`, err);
-        await prisma.passengerNotification.update({
-          where: { id: notif.id },
-          data: {
-            status: 'FAILED',
-            failedAt: new Date(),
-            failureReason: err.message || 'Unknown processing error',
-            retryCount: { increment: 1 },
-          },
-        });
-      }
-    }
-
-    try {
-      revalidatePath('/admin/bookings/flights');
-    } catch {}
-    return {
-      success: true,
-      data: {
-        autoReleasedCount,
-        remindersTriggeredCount,
-        passengerRemindersTriggeredCount,
-        processedAt: now.toISOString(),
-      },
-    };
+    await getStaffUser('bookings.edit');
+    return await executeFlightHoldScheduler();
   } catch (error: any) {
     console.error('[runFlightHoldSchedulerAction error]:', error);
     return { success: false, error: error.message || 'Scheduler failed' };

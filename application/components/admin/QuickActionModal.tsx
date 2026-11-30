@@ -20,7 +20,7 @@ import {
   Shield,
 } from 'lucide-react';
 import { useCrm } from '@/components/crm/CrmContext';
-import { createFollowUpAction } from '@/app/actions/crm';
+import { createFollowUpAction as createUnifiedFollowUpAction } from '@/app/actions/crm-unified';
 import { createManualBookingAction, recordPaymentAction } from '@/app/actions/phase3';
 import { submitFlightEnquiry, submitPackageEnquiry, submitVisaEnquiry } from '@/app/actions/enquiries';
 
@@ -100,41 +100,62 @@ export default function QuickActionModal({
     setLoading(true);
     setErrorMessage(null);
     try {
+      let res: any;
       if (enquiryService === 'FLIGHT') {
-        await submitFlightEnquiry({
-          name: enquiryName,
-          email: enquiryEmail || `${enquiryPhone}@guest.varnitours.com`,
-          phone: enquiryPhone,
-          destination: enquiryDest || 'General Flight',
-          travelDate: enquiryDate || new Date().toISOString().split('T')[0],
-          passengers: parseInt(enquiryPax) || 1,
+        res = await submitFlightEnquiry({
+          fullName: enquiryName.trim(),
+          email: enquiryEmail.trim() || undefined,
+          phoneCountryCode: '+91',
+          phoneNumber: enquiryPhone.trim(),
           tripType: 'ROUND_TRIP',
-          origin: 'Ahmedabad (AMD)',
-          notes: enquiryNotes,
+          cabinClass: 'ECONOMY',
+          adultsCount: parseInt(enquiryPax) || 1,
+          childrenCount: 0,
+          infantsCount: 0,
+          segments: [
+            {
+              originAirport: 'AMD - Ahmedabad',
+              destinationAirport: enquiryDest.trim() || 'DXB - Dubai',
+              departureDate: enquiryDate || new Date().toISOString().split('T')[0],
+            },
+          ],
+          specialRequirements: enquiryNotes.trim() || undefined,
         });
       } else if (enquiryService === 'PACKAGE') {
-        await submitPackageEnquiry({
-          name: enquiryName,
-          email: enquiryEmail || `${enquiryPhone}@guest.varnitours.com`,
-          phone: enquiryPhone,
-          packageId: 'custom-package',
-          packageName: enquiryDest || 'Custom Holiday Inquiry',
-          travelDate: enquiryDate || new Date().toISOString().split('T')[0],
-          travelers: parseInt(enquiryPax) || 2,
-          notes: enquiryNotes,
+        res = await submitPackageEnquiry({
+          fullName: enquiryName.trim(),
+          email: enquiryEmail.trim() || undefined,
+          phoneCountryCode: '+91',
+          phoneNumber: enquiryPhone.trim(),
+          packageSlug: 'custom-package',
+          packageTitle: enquiryDest.trim() || 'Custom Holiday Inquiry',
+          destination: enquiryDest.trim() || 'Custom Destination',
+          preferredTravelDate: enquiryDate || new Date().toISOString().split('T')[0],
+          adultsCount: parseInt(enquiryPax) || 2,
+          childrenWithBedCount: 0,
+          childrenNoBedCount: 0,
+          infantsCount: 0,
+          hotelTier: 'DELUXE',
+          specialRequests: enquiryNotes.trim() || undefined,
         });
       } else {
-        await submitVisaEnquiry({
-          name: enquiryName,
-          email: enquiryEmail || `${enquiryPhone}@guest.varnitours.com`,
-          phone: enquiryPhone,
-          country: enquiryDest || 'UAE',
-          visaCategory: 'TOURIST',
-          entryType: 'MULTIPLE',
-          notes: enquiryNotes,
+        res = await submitVisaEnquiry({
+          fullName: enquiryName.trim(),
+          email: enquiryEmail.trim() || undefined,
+          phoneCountryCode: '+91',
+          phoneNumber: enquiryPhone.trim(),
+          destinationCountry: enquiryDest.trim() || 'UAE',
+          visaType: 'TOURIST',
+          preferredTravelDate: enquiryDate || undefined,
+          applicantsCount: parseInt(enquiryPax) || 1,
+          specialNotes: enquiryNotes.trim() || undefined,
         });
       }
-      setSuccessMessage('Enquiry recorded and dispatched successfully!');
+      if (!res?.success) {
+        setErrorMessage(res?.error || 'Failed to record enquiry.');
+        return;
+      }
+      setSuccessMessage(`Enquiry recorded (${res.referenceId || 'Saved'})!`);
       setTimeout(() => {
         onClose();
         router.refresh();
@@ -156,12 +177,16 @@ export default function QuickActionModal({
     setLoading(true);
     setErrorMessage(null);
     try {
-      await createFollowUpAction(
-        followUpLeadId || 'lead_gen_sample',
-        followUpDate,
-        `${followUpCustomerName ? `[${followUpCustomerName}] ` : ''}${followUpNotes}`,
-        currentUser.id
-      );
+      const res = await createUnifiedFollowUpAction({
+        leadId: followUpLeadId || undefined,
+        title: followUpCustomerName ? `Follow-up: ${followUpCustomerName}` : 'Scheduled Follow-Up',
+        dueDate: followUpDate,
+        notes: `${followUpCustomerName ? `[${followUpCustomerName}] ` : ''}${followUpNotes} [Channel: CALL]`.trim(),
+      });
+      if (!res?.success) {
+        setErrorMessage(res?.error || 'Failed to schedule follow-up.');
+        return;
+      }
       setSuccessMessage('Follow-up scheduled successfully!');
       setTimeout(() => {
         onClose();

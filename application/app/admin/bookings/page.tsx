@@ -90,8 +90,8 @@ function AdminBookingsContent() {
     return true;
   });
 
-  const totalRevenue = bookings.reduce((sum, b) => sum + (Number(b.totalAmount) || Number(b.totalAmountInr) || 0), 0);
-  const totalCollected = bookings.reduce((sum, b) => sum + (Number(b.paidAmount) || 0), 0);
+  const totalRevenue = bookings.reduce((sum, b) => sum + (Number(b.totalAmountInr ?? b.totalAmount) || 0), 0);
+  const totalCollected = bookings.reduce((sum, b) => sum + (Number(b.paidAmountInr ?? b.paidAmount) || 0), 0);
   const totalBalance = Math.max(0, totalRevenue - totalCollected);
   const confirmedCount = bookings.filter((b) => b.status === 'CONFIRMED' || b.status === 'VOUCHERED').length;
 

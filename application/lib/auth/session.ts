@@ -1,13 +1,15 @@
-import crypto from 'crypto';
 import { UserRoleCode, ServiceTypeCode, UserSession } from './types';
 
+/**
+ * Non-secret staff directory metadata for legacy display fallbacks.
+ * Authentication and credentials are stored exclusively in PostgreSQL (users + sessions).
+ */
 export const DEFAULT_USERS: Array<{
   id: string;
   email: string;
   fullName: string;
   phone: string;
   role: UserRoleCode;
-  passwordPlain: string;
   avatarUrl: string;
   servicePermissions: ServiceTypeCode[];
   canViewSupplierCosts: boolean;
@@ -22,7 +24,6 @@ export const DEFAULT_USERS: Array<{
     fullName: 'Neel Patel',
     phone: '+91 63570 50505',
     role: 'SUPER_ADMIN',
-    passwordPlain: 'Varni@Admin2026',
     avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
     servicePermissions: ['FLIGHT', 'PACKAGE', 'VISA', 'GENERAL', 'CUSTOM_HOLIDAY', 'TRAVEL_INSURANCE'],
     canViewSupplierCosts: true,
@@ -37,7 +38,6 @@ export const DEFAULT_USERS: Array<{
     fullName: 'Priya Sharma',
     phone: '+91 98980 23456',
     role: 'FLIGHTS_AGENT',
-    passwordPlain: 'Priya@Varni2026',
     avatarUrl: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=200&q=80',
     servicePermissions: ['FLIGHT', 'GENERAL'],
     canViewSupplierCosts: false,
@@ -52,7 +52,6 @@ export const DEFAULT_USERS: Array<{
     fullName: 'Harshil Desai',
     phone: '+91 98251 34567',
     role: 'PACKAGES_AGENT',
-    passwordPlain: 'Harshil@Varni2026',
     avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
     servicePermissions: ['PACKAGE', 'CUSTOM_HOLIDAY', 'GENERAL'],
     canViewSupplierCosts: false,
@@ -67,7 +66,6 @@ export const DEFAULT_USERS: Array<{
     fullName: 'Ananya Joshi',
     phone: '+91 94260 45678',
     role: 'VISA_AGENT',
-    passwordPlain: 'Ananya@Varni2026',
     avatarUrl: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=200&q=80',
     servicePermissions: ['VISA', 'TRAVEL_INSURANCE', 'GENERAL'],
     canViewSupplierCosts: false,
@@ -82,7 +80,6 @@ export const DEFAULT_USERS: Array<{
     fullName: 'Ketan Parekh',
     phone: '+91 98790 56789',
     role: 'MANAGER',
-    passwordPlain: 'Ketan@Varni2026',
     avatarUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=200&q=80',
     servicePermissions: ['FLIGHT', 'PACKAGE', 'VISA', 'GENERAL', 'CUSTOM_HOLIDAY', 'TRAVEL_INSURANCE'],
     canViewSupplierCosts: true,
@@ -92,14 +89,6 @@ export const DEFAULT_USERS: Array<{
     canViewAuditLogs: true,
   },
 ];
-
-export function hashPassword(plain: string): string {
-  return crypto.createHash('sha256').update(plain + 'VARNI_HOLIDAYS_SALT_2026').digest('hex');
-}
-
-export function verifyPassword(plain: string, hash: string): boolean {
-  return hashPassword(plain) === hash;
-}
 
 export function getUserSession(userId: string): UserSession | null {
   const user = DEFAULT_USERS.find((u) => u.id === userId);
@@ -119,4 +108,3 @@ export function getUserSession(userId: string): UserSession | null {
     canViewAuditLogs: user.canViewAuditLogs,
   };
 }
-

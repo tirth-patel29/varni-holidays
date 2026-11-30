@@ -33,11 +33,11 @@ export interface WebhookProcessingSummary {
 /**
  * Resolves webhook verify token supporting both WHATSAPP_VERIFY_TOKEN and META_WEBHOOK_VERIFY_TOKEN
  */
-export function getWebhookVerifyToken(): string {
+export function getWebhookVerifyToken(): string | undefined {
   return (
     process.env.WHATSAPP_VERIFY_TOKEN ||
     process.env.META_WEBHOOK_VERIFY_TOKEN ||
-    'varni_meta_webhook_secret_2026'
+    undefined
   );
 }
 
@@ -49,7 +49,8 @@ export function getWebhookAppSecret(): string | undefined {
 }
 
 /**
- * Constant-time HMAC SHA-256 verification for Meta X-Hub-Signature-256 header
+ * Constant-time HMAC SHA-256 verification for Meta X-Hub-Signature-256 header.
+ * Strictly fails closed if appSecret is not configured.
  */
 export function verifyMetaWebhookSignature(
   rawBody: string,
@@ -57,7 +58,7 @@ export function verifyMetaWebhookSignature(
   appSecret: string | undefined
 ): { valid: boolean; reason?: string } {
   if (!appSecret) {
-    return { valid: true };
+    return { valid: false, reason: 'Webhook app secret is not configured' };
   }
 
   if (!signatureHeader) {

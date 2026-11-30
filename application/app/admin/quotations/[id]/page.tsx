@@ -271,7 +271,8 @@ export default function QuotationDetailsPage() {
     }
     const cleanPhone = rawPhone.length === 10 ? `91${rawPhone}` : rawPhone;
     const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
-    const proposalLink = `${baseUrl}/quotation/${q.id}`;
+    const tokenQuery = data?.publicAccessToken ? `?token=${encodeURIComponent(data.publicAccessToken)}` : '';
+    const proposalLink = `${baseUrl}/quotation/${q.id}${tokenQuery}`;
 
     let msg = `Namaste ${c?.fullName || 'Valued Guest'} Ji,\n\n`;
     if (isFlight && flightDetails) {
@@ -329,6 +330,16 @@ export default function QuotationDetailsPage() {
               <Download size={13} />
               <span>Download PDF</span>
             </a>
+
+            {q.status === 'DRAFT' && (
+              <Link
+                href={`/admin/quotations/create?editId=${q.id}`}
+                className="px-3 py-1.5 bg-[#FFFFFF] hover:bg-[#F4F6F9] border border-[#CBD5E1] text-xs font-bold text-[#153650] inline-flex items-center gap-1.5 shadow-xs"
+              >
+                <Edit size={13} className="text-[#24689B]" />
+                <span>Edit Draft</span>
+              </Link>
+            )}
 
             <button
               onClick={handleShareWhatsApp}
