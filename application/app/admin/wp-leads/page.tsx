@@ -409,31 +409,44 @@ export default function WhatsAppLeadsPage() {
                         <span className="text-xs font-mono text-slate-500">
                           ({activeConv.senderIdentity})
                         </span>
+                        {activeConv.metadata?.bsuid && (
+                          <span
+                            className="px-1.5 py-0.5 text-[9px] font-mono font-bold bg-indigo-50 text-indigo-700 border border-indigo-200"
+                            title={`Business-Scoped User ID: ${activeConv.metadata.bsuid}`}
+                          >
+                            BSUID
+                          </span>
+                        )}
                       </div>
                       <p className="text-[11px] text-slate-500 mt-0.5">
                         Received on {new Date(activeConv.createdAt).toLocaleString()} • Channel: WhatsApp
+                        {activeConv.metadata?.isUsernameUser ? ' (Username / BSUID Identity)' : ''}
                       </p>
                     </div>
 
                     {/* Quick Channels Action Buttons */}
                     <div className="flex items-center gap-1.5">
-                      <a
-                        href={`https://wa.me/${cleanPhoneForWhatsApp(activeConv.senderIdentity)}?text=Namaste%20${encodeURIComponent(activeConv.senderName || 'Sir/Madam')}%2C%20greetings%20from%20Varni%20Holidays%20Anand%20HQ.`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-2.5 py-1 bg-[#168653] hover:bg-emerald-700 text-white text-[11px] font-bold rounded-none flex items-center gap-1"
-                        title="Open Direct WhatsApp Click-to-Chat"
-                      >
-                        <MessageSquare size={12} />
-                        <span>WhatsApp Web</span>
-                      </a>
-                      <a
-                        href={`tel:${activeConv.senderIdentity}`}
-                        className="p-1.5 bg-white border border-[#E5E8ED] text-slate-700 hover:text-[#153650] text-[11px] font-bold rounded-none"
-                        title="Call Customer"
-                      >
-                        <Phone size={13} />
-                      </a>
+                      {!activeConv.metadata?.isUsernameUser && !/[a-zA-Z]/.test(activeConv.senderIdentity || '') && (
+                        <>
+                          <a
+                            href={`https://wa.me/${cleanPhoneForWhatsApp(activeConv.senderIdentity)}?text=Namaste%20${encodeURIComponent(activeConv.senderName || 'Sir/Madam')}%2C%20greetings%20from%20Varni%20Holidays%20Anand%20HQ.`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-2.5 py-1 bg-[#168653] hover:bg-emerald-700 text-white text-[11px] font-bold rounded-none flex items-center gap-1"
+                            title="Open Direct WhatsApp Click-to-Chat"
+                          >
+                            <MessageSquare size={12} />
+                            <span>WhatsApp Web</span>
+                          </a>
+                          <a
+                            href={`tel:${activeConv.senderIdentity}`}
+                            className="p-1.5 bg-white border border-[#E5E8ED] text-slate-700 hover:text-[#153650] text-[11px] font-bold rounded-none"
+                            title="Call Customer"
+                          >
+                            <Phone size={13} />
+                          </a>
+                        </>
+                      )}
                       {activeConv.customer?.email && (
                         <a
                           href={`mailto:${activeConv.customer.email}`}

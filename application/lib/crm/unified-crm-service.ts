@@ -2157,7 +2157,8 @@ export async function sendInboxMessageReply(
   if (!text) throw new Error('Message content cannot be empty');
 
   let providerMessageId: string | null = null;
-  let providerDeliveryStatus = 'DELIVERED';
+  let rawDispatchStatus: string = 'SENT';
+  let clickToChatUrl: string | undefined;
 
   // If channel is WHATSAPP, attempt Meta Cloud API dispatch
   if (conversation.channel === 'WHATSAPP') {
@@ -2170,11 +2171,16 @@ export async function sendInboxMessageReply(
         messageText: text,
       });
       providerMessageId = dispatchRes.messageId;
-      providerDeliveryStatus = dispatchRes.deliveryStatus;
+      rawDispatchStatus = dispatchRes.deliveryStatus;
+      clickToChatUrl = dispatchRes.clickToChatUrl;
     } catch (e: any) {
       console.warn('[sendInboxMessageReply WhatsApp Error]:', e);
+      rawDispatchStatus = 'FAILED';
     }
   }
+
+  // Map dispatch status strictly to Prisma WhatsAppMessageStatus enum (RECEIVED | SENT | DELIVERED | READ | FAILED)
+  const prismaMessageStatus = rawDispatchStatus === 'FAILED' ? 'FAILED' : 'SENT';
 
   // Create message record
   const msg = await prisma.inboxMessage.create({
@@ -2186,7 +2192,11 @@ export async function sendInboxMessageReply(
       senderName: staffUser.fullName,
       content: text,
       providerMessageId: providerMessageId || `local-${Date.now()}`,
-      status: providerDeliveryStatus as any,
+      status: prismaMessageStatus as any,
+      metadata: {
+        deliveryStatus: rawDispatchStatus,
+        ...(clickToChatUrl ? { clickToChatUrl } : {}),
+      } as any,
     },
   });
 
@@ -2482,4 +2492,62 @@ export async function getCrmAnalyticsMetrics(
     followUpsToday,
     employeePerformance,
   };
+}
+
+export async function getWhatsAppWebhookDiagnostics() {
+  const verifyTokenConfigured = Boolean(
+    process.env.WHATSAPP_VERIFY_TOKEN || process.env.META_WEBHOOK_VERIFY_TOKEN
+  );
+  const appSecretConfigured = Boolean(
+    process.env.WHATSAPP_APP_SECRET || process.env.META_APP_SECRET
+  );
+  const apiTokenConfigured = Boolean(
+    process.env.WHATSAPP_API_TOKEN || process.env.META_ACCESS_TOKEN
+  );
+  const phoneNumberIdConfigured = Boolean(
+    process.env.WHATSAPP_PHONE_NUMBER_ID || process.env.META_PHONE_NUMBER_ID
+  );
+  const wabaIdConfigured = Boolean(
+    process.env.WHATSAPP_BUSINESS_ACCOUNT_ID || process.env.META_WABA_ID
+  );
+
+  const [totalEvents, recentEvents, messageCount, statusCount, errorCount] = await Promise.all([
+    prisma.whatsAppWebhookEvent.count(),
+    prisma.whatsAppWebhookEvent.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+      select: {
+        id: true,
+        metaEventId: true,
+        eventType: true,
+        fromPhone: true,
+        processed: true,
+        processedAt: true,
+        error: true,
+        createdAt: true,
+      },
+    }),
+    prisma.whatsAppWebhookEvent.count({ where: { eventType: 'message' } }),
+    prisma.whatsAppWebhookEvent.count({ where: { eventType: 'status' } }),
+    prisma.whatsAppWebhookEvent.count({ where: { error: { not: null } } }),
+  ]);
+
+  return sanitizeRecord({
+    config: {
+      verifyTokenConfigured,
+      appSecretConfigured,
+      apiTokenConfigured,
+      phoneNumberIdConfigured,
+      wabaIdConfigured,
+      graphApiVersion: process.env.WHATSAPP_GRAPH_API_VERSION || 'v21.0',
+      webhookPath: '/api/webhooks/whatsapp',
+    },
+    stats: {
+      totalEvents,
+      messageCount,
+      statusCount,
+      errorCount,
+    },
+    recentEvents,
+  });
 }

@@ -38,6 +38,7 @@ import {
   assignWhatsAppLead,
   convertWhatsAppLeadToCrmLead,
   linkWhatsAppLeadToCustomer,
+  getWhatsAppWebhookDiagnostics,
 } from '@/lib/crm/unified-crm-service';
 import { PipelineStage, PriorityLevel, InboxStatus, TaskStatus } from '@prisma/client';
 
@@ -789,5 +790,16 @@ export async function linkWhatsAppLeadToCustomerAction(
   } catch (err: any) {
     console.error('[linkWhatsAppLeadToCustomerAction error]:', err);
     return { success: false, error: err.message || 'Failed to link WhatsApp lead to customer' };
+  }
+}
+
+export async function getWhatsAppWebhookStatusAction() {
+  try {
+    await getStaffUserContext();
+    const data = await getWhatsAppWebhookDiagnostics();
+    return { success: true, data };
+  } catch (err: any) {
+    console.error('[getWhatsAppWebhookStatusAction error]:', err);
+    return { success: false, error: err.message || 'Failed to inspect WhatsApp webhook status' };
   }
 }
