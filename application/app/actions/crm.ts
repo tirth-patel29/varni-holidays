@@ -59,18 +59,40 @@ function mapPrismaLeadToCrm(dbLead: any): LeadRecord & { customer: CustomerRecor
       quotedUnitPriceInr: pd.quotedUnitPriceInr ? Number(pd.quotedUnitPriceInr) : null,
       quotedTotalPriceInr: pd.quotedTotalPriceInr ? Number(pd.quotedTotalPriceInr) : null,
       vehicleAssigned: pd.vehicleType || 'AC Sedan (Dzire / Etios)',
+      specialRequests: pd.specialRequests || null,
     };
   }
 
   let flightDetail: FlightEnquiryData | undefined;
   if (dbLead.flightDetail) {
     const fd = dbLead.flightDetail;
+    const rawSegs: any[] = Array.isArray(fd.segments) ? [...fd.segments] : [];
+    rawSegs.sort((a, b) => (a.segmentOrder || 0) - (b.segmentOrder || 0));
+
+    const mappedSegments = rawSegs.map((seg, idx) => ({
+      segmentOrder: seg.segmentOrder || idx + 1,
+      originAirport: seg.originAirport || '',
+      destinationAirport: seg.destinationAirport || '',
+      departureDate: seg.departureDate ? new Date(seg.departureDate).toISOString().split('T')[0] : '',
+    }));
+
+    const firstSeg = mappedSegments[0];
+    const secondSeg = mappedSegments[1];
+
     flightDetail = {
       tripType: fd.tripType || 'ONE_WAY',
-      originAirport: fd.originAirport || '',
-      destinationAirport: fd.destinationAirport || '',
-      departureDate: fd.departureDate ? new Date(fd.departureDate).toISOString().split('T')[0] : '',
-      returnDate: fd.returnDate ? new Date(fd.returnDate).toISOString().split('T')[0] : null,
+      originAirport: fd.originAirport || firstSeg?.originAirport || dbLead.origin || '',
+      destinationAirport:
+        fd.tripType === 'MULTI_CITY' && mappedSegments.length > 1
+          ? mappedSegments[mappedSegments.length - 1]?.destinationAirport || ''
+          : fd.destinationAirport || firstSeg?.destinationAirport || dbLead.destination || '',
+      departureDate: fd.departureDate
+        ? new Date(fd.departureDate).toISOString().split('T')[0]
+        : firstSeg?.departureDate || (dbLead.travelStartDate ? new Date(dbLead.travelStartDate).toISOString().split('T')[0] : ''),
+      returnDate: fd.returnDate
+        ? new Date(fd.returnDate).toISOString().split('T')[0]
+        : (fd.tripType === 'ROUND_TRIP' && secondSeg?.departureDate) ||
+          (dbLead.travelEndDate ? new Date(dbLead.travelEndDate).toISOString().split('T')[0] : null),
       adultsCount: fd.adultsCount || 1,
       childrenCount: fd.childrenCount || 0,
       infantsCount: fd.infantsCount || 0,
@@ -80,6 +102,7 @@ function mapPrismaLeadToCrm(dbLead: any): LeadRecord & { customer: CustomerRecor
       mealPreferenceDescription: fd.mealPreferenceDescription || undefined,
       wheelchairAssistanceCode: fd.wheelchairAssistanceCode || undefined,
       wheelchairAssistanceDescription: fd.wheelchairAssistanceDescription || undefined,
+      segments: mappedSegments,
     };
   }
 
@@ -113,7 +136,7 @@ function mapPrismaLeadToCrm(dbLead: any): LeadRecord & { customer: CustomerRecor
       infantsCount: cd.infantsCount || 0,
       mealPlan: cd.mealPlan || 'CPAI',
       hotelCategory: cd.hotelCategory || 'FOUR_STAR',
-      transferType: cd.transferType || 'PRIVATE',
+      transferType: cd.transferPreference || cd.transferType || 'PRIVATE',
       specialRequirements: cd.specialRequirements || null,
       needVisa: cd.needVisa ?? false,
       needFlights: cd.needFlights ?? false,
@@ -130,7 +153,11 @@ function mapPrismaLeadToCrm(dbLead: any): LeadRecord & { customer: CustomerRecor
   if (dbLead.insuranceDetail) {
     const idData = dbLead.insuranceDetail;
     insuranceDetail = {
-      departureDate: idData.departureDate ? new Date(idData.departureDate).toISOString().split('T')[0] : '',
+      departureDate: idData.travelDate
+        ? new Date(idData.travelDate).toISOString().split('T')[0]
+        : idData.departureDate
+        ? new Date(idData.departureDate).toISOString().split('T')[0]
+        : '',
       destinationCountry: idData.destinationCountry || '',
       dateOfBirth: idData.dateOfBirth ? new Date(idData.dateOfBirth).toISOString().split('T')[0] : '',
       hasPreExistingDisease: idData.hasPreExistingDisease ?? false,
@@ -155,6 +182,45 @@ function mapPrismaLeadToCrm(dbLead: any): LeadRecord & { customer: CustomerRecor
     updatedAt: dbLead.customer?.updatedAt ? new Date(dbLead.customer.updatedAt).toISOString() : new Date().toISOString(),
   };
 
+  const computedOrigin = dbLead.origin || flightDetail?.originAirport || null;
+  const computedDestination =
+    dbLead.destination ||
+    flightDetail?.destinationAirport ||
+    packageDetail?.packageName ||
+    visaDetail?.destinationCountry ||
+    customHolidayDetail?.destinations ||
+    insuranceDetail?.destinationCountry ||
+    null;
+
+  const computedTravelStart =
+    (dbLead.travelStartDate ? new Date(dbLead.travelStartDate).toISOString().split('T')[0] : null) ||
+    flightDetail?.departureDate ||
+    packageDetail?.preferredTravelDate ||
+    visaDetail?.plannedTravelDate ||
+    customHolidayDetail?.departureDate ||
+    insuranceDetail?.departureDate ||
+    null;
+
+  const computedTravelEnd =
+    (dbLead.travelEndDate ? new Date(dbLead.travelEndDate).toISOString().split('T')[0] : null) ||
+    flightDetail?.returnDate ||
+    customHolidayDetail?.returnDate ||
+    null;
+
+  const computedPax =
+    (flightDetail ? (flightDetail.adultsCount || 0) + (flightDetail.childrenCount || 0) + (flightDetail.infantsCount || 0) : 0) ||
+    (packageDetail ? (packageDetail.adultsCount || 0) + (packageDetail.childrenWithBedCount || 0) + (packageDetail.childrenNoBedCount || 0) : 0) ||
+    (customHolidayDetail ? (customHolidayDetail.adultsCount || 0) + (customHolidayDetail.childrenCount || 0) + (customHolidayDetail.infantsCount || 0) : 0) ||
+    (visaDetail ? visaDetail.applicantCount || 1 : 0) ||
+    dbLead.passengerCount ||
+    1;
+
+  const computedTitle =
+    dbLead.title ||
+    (flightDetail?.originAirport && flightDetail?.destinationAirport
+      ? `${flightDetail.originAirport} → ${flightDetail.destinationAirport} (${flightDetail.tripType})`
+      : computedDestination || dbLead.serviceType);
+
   return {
     id: dbLead.id,
     referenceId: dbLead.referenceId,
@@ -165,6 +231,14 @@ function mapPrismaLeadToCrm(dbLead: any): LeadRecord & { customer: CustomerRecor
     customerId: dbLead.customerId,
     assignedUserId: dbLead.assignedUserId || null,
     assigneeName: assignee ? assignee.fullName : 'Unassigned',
+    title: computedTitle,
+    description: dbLead.description || flightDetail?.specialRequirements || packageDetail?.specialRequests || customHolidayDetail?.specialRequirements || visaDetail?.specialCircumstances || null,
+    origin: computedOrigin,
+    destination: computedDestination,
+    travelStartDate: computedTravelStart,
+    travelEndDate: computedTravelEnd,
+    passengerCount: computedPax,
+    passengersCount: computedPax,
     packageDetail,
     flightDetail,
     visaDetail,
@@ -210,7 +284,11 @@ export async function getLeadsAction(filters?: {
         customer: true,
         assignedTo: true,
         packageDetail: { include: { package: true } },
-        flightDetail: true,
+        flightDetail: {
+          include: {
+            segments: { orderBy: { segmentOrder: 'asc' } },
+          },
+        },
         visaDetail: true,
         customHolidayDetail: true,
         insuranceDetail: true,
@@ -254,7 +332,11 @@ export async function getLeadByIdAction(id: string) {
         customer: true,
         assignedTo: true,
         packageDetail: { include: { package: true } },
-        flightDetail: true,
+        flightDetail: {
+          include: {
+            segments: { orderBy: { segmentOrder: 'asc' } },
+          },
+        },
         visaDetail: true,
         customHolidayDetail: true,
         insuranceDetail: true,
@@ -271,7 +353,11 @@ export async function getLeadByIdAction(id: string) {
             customer: true,
             assignedTo: true,
             packageDetail: { include: { package: true } },
-            flightDetail: true,
+            flightDetail: {
+          include: {
+            segments: { orderBy: { segmentOrder: 'asc' } },
+          },
+        },
             visaDetail: true,
             customHolidayDetail: true,
             insuranceDetail: true,
@@ -296,7 +382,11 @@ export async function getLeadByIdAction(id: string) {
               customer: true,
               assignedTo: true,
               packageDetail: { include: { package: true } },
-              flightDetail: true,
+              flightDetail: {
+          include: {
+            segments: { orderBy: { segmentOrder: 'asc' } },
+          },
+        },
               visaDetail: true,
               customHolidayDetail: true,
               insuranceDetail: true,

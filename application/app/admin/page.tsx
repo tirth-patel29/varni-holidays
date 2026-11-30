@@ -10,6 +10,7 @@ import { getGoogleSheetsStatusAction } from '@/app/actions/google-sheets';
 import { useCrm } from '@/components/crm/CrmContext';
 import { DEFAULT_USERS } from '@/lib/auth/session';
 import StatusBadge from '@/components/admin/StatusBadge';
+import { resolveLeadDisplayDetails } from '@/lib/crm/lead-display';
 import {
   Users,
   Compass,
@@ -593,7 +594,9 @@ export default function AdminDashboardPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#E5E8ED] text-[#172B45]">
-                        {leads.slice(0, 6).map((lead) => (
+                        {leads.slice(0, 6).map((lead) => {
+                          const details = resolveLeadDisplayDetails(lead);
+                          return (
                           <tr key={lead.id} className="hover:bg-[#F8FAFC] transition-colors">
                             <td className="py-3 px-3">
                               <Link
@@ -609,11 +612,13 @@ export default function AdminDashboardPage() {
                             <td className="py-3 px-3">
                               <StatusBadge status={lead.serviceType} type="service" size="sm" />
                             </td>
-                            <td className="py-3 px-3 text-[#718096] max-w-[200px] truncate font-medium">
-                              {lead.serviceType === 'PACKAGE' && (lead.packageDetail?.packageName || 'Holiday Package')}
-                              {lead.serviceType === 'FLIGHT' && `${lead.flightDetail?.originAirport?.split('-')[0] || 'AMD'} → ${lead.flightDetail?.destinationAirport?.split('-')[0] || 'DXB'}`}
-                              {lead.serviceType === 'VISA' && `${lead.visaDetail?.destinationCountry || 'International'} Visa`}
-                              {lead.serviceType === 'TRAVEL_INSURANCE' && `${lead.insuranceDetail?.destinationCountry || 'Global'} Insurance`}
+                            <td className="py-3 px-3 text-[#718096] max-w-[230px] font-medium">
+                              <div className="truncate text-[#153650] font-semibold" title={details.routeOrDestination}>
+                                {details.routeOrDestination}
+                              </div>
+                              <div className="text-[10px] text-[#718096] font-mono">
+                                {details.formattedDateRange} • {details.paxBreakdown}
+                              </div>
                             </td>
                             <td className="py-3 px-3">
                               <StatusBadge status={lead.priorityLevel} type="priority" size="sm" />
@@ -630,7 +635,8 @@ export default function AdminDashboardPage() {
                               </Link>
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

@@ -505,6 +505,25 @@ export default function LeadDetailPage() {
                         </span>
                       </span>
                     </div>
+
+                    {Array.isArray(lead.flightDetail.segments) && lead.flightDetail.segments.length > 1 && lead.flightDetail.tripType === 'MULTI_CITY' && (
+                      <div className="pt-1.5 border-t border-[#2A2E34] space-y-1">
+                        <span className="text-[#666E79] block text-[10px] uppercase">Multi-City Segments</span>
+                        {lead.flightDetail.segments.map((seg: any, idx: number) => (
+                          <div key={idx} className="flex items-center justify-between text-[11px] text-[#F4F4F2]">
+                            <span>#{seg.segmentOrder || idx + 1}: {seg.originAirport} → {seg.destinationAirport}</span>
+                            <span className="text-[#969CA5] font-mono">{seg.departureDate}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="pt-1.5 border-t border-[#2A2E34]">
+                      <span className="text-[#666E79] block text-[10px] uppercase">Passenger Remarks</span>
+                      <p className="text-[#F4F4F2] mt-0.5 whitespace-pre-wrap">
+                        {lead.flightDetail.specialRequirements || 'No special remarks'}
+                      </p>
+                    </div>
                   </div>
                 </div>
               )}

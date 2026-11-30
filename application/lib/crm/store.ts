@@ -618,16 +618,26 @@ class CrmRepository {
 
     let destinationOrPackage = 'General Enquiry';
     let travelDate = 'TBD';
+    let notes = '';
 
     if (lead.serviceType === 'PACKAGE' && lead.packageDetail) {
       destinationOrPackage = lead.packageDetail.packageName;
       travelDate = lead.packageDetail.preferredTravelDate || 'Winter 2026';
+      notes = lead.packageDetail.specialRequests || '';
     } else if (lead.serviceType === 'FLIGHT' && lead.flightDetail) {
       destinationOrPackage = `${lead.flightDetail.originAirport} → ${lead.flightDetail.destinationAirport} (${lead.flightDetail.tripType})`;
-      travelDate = lead.flightDetail.departureDate;
+      travelDate = lead.flightDetail.returnDate
+        ? `${lead.flightDetail.departureDate} to ${lead.flightDetail.returnDate}`
+        : lead.flightDetail.departureDate;
+      notes = `Pax: ${lead.flightDetail.adultsCount}A/${lead.flightDetail.childrenCount}C/${lead.flightDetail.infantsCount}I | ${lead.flightDetail.cabinClass}${lead.flightDetail.specialRequirements ? ` | Remarks: ${lead.flightDetail.specialRequirements}` : ''}`;
     } else if (lead.serviceType === 'VISA' && lead.visaDetail) {
       destinationOrPackage = `${lead.visaDetail.destinationCountry} (${lead.visaDetail.visaCategory})`;
       travelDate = lead.visaDetail.plannedTravelDate || 'TBD';
+      notes = lead.visaDetail.specialCircumstances || '';
+    } else if (lead.serviceType === 'CUSTOM_HOLIDAY' && lead.customHolidayDetail) {
+      destinationOrPackage = lead.customHolidayDetail.destinations;
+      travelDate = `${lead.customHolidayDetail.departureDate} to ${lead.customHolidayDetail.returnDate}`;
+      notes = lead.customHolidayDetail.specialRequirements || '';
     }
 
     return {
@@ -639,6 +649,7 @@ class CrmRepository {
       serviceCategory: lead.serviceType,
       destinationOrPackage,
       travelDate,
+      notes,
       stage: lead.stage,
       priority: lead.priorityLevel,
       assignedEmployee: assignee ? assignee.fullName : 'Unassigned',

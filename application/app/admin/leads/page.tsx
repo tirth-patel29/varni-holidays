@@ -12,6 +12,7 @@ import {
 import { useCrm } from '@/components/crm/CrmContext';
 import { PipelineStage, PriorityLevel } from '@prisma/client';
 import PageHeader from '@/components/admin/PageHeader';
+import { resolveLeadDisplayDetails } from '@/lib/crm/lead-display';
 import {
   LayoutGrid,
   List,
@@ -430,6 +431,7 @@ function AdminLeadsContent() {
                       </div>
                     ) : (
                       colLeads.map((lead) => {
+                        const details = resolveLeadDisplayDetails(lead);
                         return (
                           <div
                             key={lead.id}
@@ -471,12 +473,20 @@ function AdminLeadsContent() {
                               </div>
                             </div>
 
-                            {/* Title / Route */}
-                            {(lead.origin || lead.destination || lead.title) && (
-                              <div className="text-[11px] text-slate-700 font-medium bg-slate-50 p-1.5 border border-slate-100 line-clamp-2">
-                                {lead.title || `${lead.origin || ''} → ${lead.destination || ''}`}
+                            {/* Title / Route / Dates / Pax */}
+                            <div className="text-[11px] text-slate-700 font-medium bg-slate-50 p-1.5 border border-slate-100 space-y-0.5">
+                              <div className="font-semibold text-[#153650] line-clamp-2" title={details.routeOrDestination}>
+                                {details.routeOrDestination}
                               </div>
-                            )}
+                              <div className="text-[10px] text-slate-500 font-mono">
+                                {details.formattedDateRange} • {details.paxBreakdown}
+                              </div>
+                              {details.specialRemarks && (
+                                <div className="text-[10px] text-amber-800 line-clamp-1" title={details.specialRemarks}>
+                                  Note: {details.specialRemarks}
+                                </div>
+                              )}
+                            </div>
 
                             {/* Value / Budget */}
                             {(lead.expectedValueInr || lead.estimatedBudgetInr) && (
@@ -564,7 +574,9 @@ function AdminLeadsContent() {
                     </td>
                   </tr>
                 ) : (
-                  leads.map((lead) => (
+                  leads.map((lead) => {
+                    const details = resolveLeadDisplayDetails(lead);
+                    return (
                     <tr key={lead.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="p-3 font-mono font-bold text-[#24689B]">
                         <Link href={`/admin/leads/${lead.id}`} className="hover:underline">
@@ -580,11 +592,19 @@ function AdminLeadsContent() {
                         </Link>
                         <div className="text-[11px] text-slate-500 font-mono">{lead.customer?.phoneNumber}</div>
                       </td>
-                      <td className="p-3">
+                      <td className="p-3 max-w-[260px]">
                         <div className="font-semibold text-slate-700">{lead.serviceType}</div>
-                        <div className="text-[11px] text-slate-500">
-                          {lead.origin && lead.destination ? `${lead.origin} → ${lead.destination}` : lead.title || 'General'}
+                        <div className="text-[11px] text-[#153650] font-medium truncate" title={details.routeOrDestination}>
+                          {details.routeOrDestination}
                         </div>
+                        <div className="text-[10px] text-slate-500 font-mono">
+                          {details.formattedDateRange} • {details.paxBreakdown}
+                        </div>
+                        {details.specialRemarks && (
+                          <div className="text-[10px] text-amber-800 truncate" title={details.specialRemarks}>
+                            Remark: {details.specialRemarks}
+                          </div>
+                        )}
                       </td>
                       <td className="p-3">
                         <select
@@ -642,7 +662,8 @@ function AdminLeadsContent() {
                         </Link>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>

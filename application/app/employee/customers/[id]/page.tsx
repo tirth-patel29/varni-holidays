@@ -7,6 +7,7 @@ import CrmHeader from '@/components/crm/CrmHeader';
 import { getCustomerByIdAction, getLeadsAction } from '@/app/actions/crm';
 import { getCustomerTimelineAction, sendCustomerUpdateAction } from '@/app/actions/phase3';
 import { useCrm } from '@/components/crm/CrmContext';
+import { resolveLeadDisplayDetails } from '@/lib/crm/lead-display';
 import {
   ArrowLeft,
   Mail,
@@ -300,34 +301,43 @@ export default function CustomerProfilePage() {
                 <p className="text-xs text-[#969CA5] mb-4">Historical and active leads submitted by this traveler</p>
 
                 <div className="space-y-3">
-                  {customerLeads.map((l) => (
-                    <div key={l.id} className="p-3.5 rounded-md bg-[#1D2025] border border-[#2A2E34] flex items-center justify-between">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-semibold text-[#F4F4F2] font-mono">{l.referenceId}</span>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#17191D] text-[#969CA5] border border-[#2A2E34]">
-                            {l.serviceType}
-                          </span>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#17191D] text-[#F4F4F2] border border-[#2A2E34]">
-                            {l.stage}
-                          </span>
+                  {customerLeads.map((l) => {
+                    const details = resolveLeadDisplayDetails(l);
+                    return (
+                      <div key={l.id} className="p-3.5 rounded-md bg-[#1D2025] border border-[#2A2E34] flex items-start justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-semibold text-[#F4F4F2] font-mono">{l.referenceId}</span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#17191D] text-[#969CA5] border border-[#2A2E34]">
+                              {l.serviceType}
+                            </span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#17191D] text-[#F4F4F2] border border-[#2A2E34]">
+                              {l.stage}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#F4F4F2] font-medium">
+                            {details.routeOrDestination}
+                          </p>
+                          <p className="text-[11px] text-[#969CA5] font-mono">
+                            Dates: {details.formattedDateRange} • Pax: {details.paxBreakdown}
+                          </p>
+                          {details.specialRemarks && (
+                            <p className="text-[11px] text-[#E9B95E]">
+                              Remarks: {details.specialRemarks}
+                            </p>
+                          )}
                         </div>
-                        <p className="text-xs text-[#969CA5] mt-1">
-                          {l.serviceType === 'PACKAGE' && l.packageDetail?.packageName}
-                          {l.serviceType === 'FLIGHT' && `${l.flightDetail?.originAirport} → ${l.flightDetail?.destinationAirport}`}
-                          {l.serviceType === 'VISA' && `${l.visaDetail?.destinationCountry} Visa`}
-                        </p>
-                      </div>
 
-                      <Link
-                        href={`/employee/leads/${l.id}`}
-                        className="text-xs text-[#E9B95E] hover:underline inline-flex items-center gap-1"
-                      >
-                        <span>View Lead</span>
-                        <ExternalLink size={12} />
-                      </Link>
-                    </div>
-                  ))}
+                        <Link
+                          href={`/employee/leads/${l.id}`}
+                          className="text-xs text-[#E9B95E] hover:underline inline-flex items-center gap-1 shrink-0"
+                        >
+                          <span>View Lead</span>
+                          <ExternalLink size={12} />
+                        </Link>
+                      </div>
+                    );
+                  })}
 
                   {customerLeads.length === 0 && (
                     <p className="text-xs text-[#666E79] py-6 text-center">No active travel enquiries found.</p>

@@ -13,6 +13,7 @@ import {
 import { calculateKeralaPrice } from "@/lib/pricing/kerala";
 import { sendEnquiryConfirmationEmail } from "@/lib/integrations/email-service";
 import { processSyncQueueAction } from "@/app/actions/google-sheets";
+import { googleSheetsSync } from "@/lib/integrations/google-sheets";
 import { createOrUpdateInboxConversationForLead } from "@/lib/crm/unified-crm-service";
 
 function generateReference(prefix: "FLT" | "PKG" | "VIS" | "HOL" | "INS"): string {
@@ -68,6 +69,50 @@ export async function submitFlightEnquiry(formData: unknown): Promise<EnquirySub
         });
       }
 
+      const segmentsToCreate =
+        data.tripType === "MULTI_CITY" && data.segments && data.segments.length > 0
+          ? data.segments.map((seg, idx) => ({
+              segmentOrder: seg.segmentOrder || idx + 1,
+              originAirport: seg.originAirport,
+              destinationAirport: seg.destinationAirport,
+              departureDate: new Date(seg.departureDate),
+            }))
+          : [
+              {
+                segmentOrder: 1,
+                originAirport: data.originAirport,
+                destinationAirport: data.destinationAirport,
+                departureDate: new Date(data.departureDate),
+              },
+              ...(data.tripType === "ROUND_TRIP" && data.returnDate
+                ? [
+                    {
+                      segmentOrder: 2,
+                      originAirport: data.destinationAirport,
+                      destinationAirport: data.originAirport,
+                      departureDate: new Date(data.returnDate),
+                    },
+                  ]
+                : []),
+            ];
+
+      const routeSummary =
+        data.tripType === "MULTI_CITY" && segmentsToCreate.length > 1
+          ? segmentsToCreate.map((s, i) => (i === 0 ? `${s.originAirport} → ${s.destinationAirport}` : s.destinationAirport)).join(" → ")
+          : `${data.originAirport} → ${data.destinationAirport}`;
+
+      const totalPax = data.adultsCount + data.childrenCount + data.infantsCount;
+      const lastSegmentDate =
+        segmentsToCreate.length > 1 ? segmentsToCreate[segmentsToCreate.length - 1].departureDate : null;
+      const effectiveEndDate =
+        data.tripType === "ROUND_TRIP" && data.returnDate
+          ? new Date(data.returnDate)
+          : data.tripType === "MULTI_CITY"
+          ? lastSegmentDate
+          : null;
+
+      const activitySummaryDetails = `Route: ${routeSummary} (${data.tripType}, ${data.cabinClass}). Dep: ${data.departureDate}${data.returnDate ? `, Ret: ${data.returnDate}` : ""}. Passengers: ${data.adultsCount} Adults, ${data.childrenCount} Children, ${data.infantsCount} Infants.${data.specialRequirements ? ` Remarks: ${data.specialRequirements}` : ""}`;
+
       dbCreatedLead = await prisma.lead.create({
         data: {
           referenceId,
@@ -76,6 +121,13 @@ export async function submitFlightEnquiry(formData: unknown): Promise<EnquirySub
           priorityLevel: "MEDIUM",
           source: "WEBSITE_FLIGHT_FORM",
           customerId: dbCustomer.id,
+          title: `${routeSummary} (${data.tripType})`,
+          description: activitySummaryDetails,
+          origin: data.originAirport,
+          destination: segmentsToCreate[segmentsToCreate.length - 1]?.destinationAirport || data.destinationAirport,
+          travelStartDate: new Date(data.departureDate),
+          travelEndDate: effectiveEndDate,
+          passengerCount: totalPax,
           flightDetail: {
             create: {
               tripType: data.tripType,
@@ -89,24 +141,7 @@ export async function submitFlightEnquiry(formData: unknown): Promise<EnquirySub
               wheelchairAssistanceDescription: data.wheelchairAssistanceDescription || "No Assistance",
               specialRequirements: data.specialRequirements || null,
               segments: {
-                create: [
-                  {
-                    segmentOrder: 1,
-                    originAirport: data.originAirport,
-                    destinationAirport: data.destinationAirport,
-                    departureDate: new Date(data.departureDate),
-                  },
-                  ...(data.tripType === "ROUND_TRIP" && data.returnDate
-                    ? [
-                        {
-                          segmentOrder: 2,
-                          originAirport: data.destinationAirport,
-                          destinationAirport: data.originAirport,
-                          departureDate: new Date(data.returnDate),
-                        },
-                      ]
-                    : []),
-                ],
+                create: segmentsToCreate,
               },
             },
           },
@@ -115,7 +150,7 @@ export async function submitFlightEnquiry(formData: unknown): Promise<EnquirySub
               userId: '3fb5cc1b-4278-4d0b-8715-4356fd8e2f2e',
               activityType: "INTERNAL_NOTE",
               summary: "Flight Enquiry received via website",
-              details: `Route: ${data.originAirport} → ${data.destinationAirport} (${data.tripType}). Passengers: ${data.adultsCount} Adults, ${data.childrenCount} Children, ${data.infantsCount} Infants.`,
+              details: activitySummaryDetails,
             },
           },
         },
@@ -124,9 +159,26 @@ export async function submitFlightEnquiry(formData: unknown): Promise<EnquirySub
         createOrUpdateInboxConversationForLead({
           ...dbCreatedLead,
           customer: dbCustomer,
-          description: `${(data as any).originAirport ? `Flight: ${(data as any).originAirport} → ${(data as any).destinationAirport}` : (data as any).destinationCountry ? `Destination: ${(data as any).destinationCountry}` : 'Travel Enquiry'}`,
+          description: activitySummaryDetails,
         }).catch(() => {});
       }
+
+      // Direct non-fatal Google Sheets sync including dates & remarks
+      googleSheetsSync
+        .appendEnquiryLead({
+          referenceId,
+          customerName: data.fullName,
+          phoneNumber: phoneValidation.normalized,
+          email: data.email || null,
+          serviceCategory: "FLIGHT",
+          destinationOrPackage: `${routeSummary} (${data.tripType})`,
+          travelDate: data.returnDate ? `${data.departureDate} to ${data.returnDate}` : data.departureDate,
+          stage: "NEW",
+          priority: "MEDIUM",
+          assignedEmployee: "Unassigned",
+          notes: `Pax: ${data.adultsCount}A/${data.childrenCount}C/${data.infantsCount}I | Class: ${data.cabinClass}${data.specialRequirements ? ` | Remarks: ${data.specialRequirements}` : ""}`,
+        })
+        .catch(() => {});
     } catch (dbError) {
       console.warn("Prisma storage skipped (offline dev fallback):", dbError);
     }
@@ -166,7 +218,10 @@ export async function submitFlightEnquiry(formData: unknown): Promise<EnquirySub
         flightDetail: {
           tripType: data.tripType,
           originAirport: data.originAirport,
-          destinationAirport: data.destinationAirport,
+          destinationAirport:
+            data.tripType === 'MULTI_CITY' && data.segments && data.segments.length > 0
+              ? data.segments[data.segments.length - 1].destinationAirport
+              : data.destinationAirport,
           departureDate: data.departureDate,
           returnDate: data.returnDate || null,
           adultsCount: data.adultsCount,
@@ -178,6 +233,15 @@ export async function submitFlightEnquiry(formData: unknown): Promise<EnquirySub
           wheelchairAssistanceCode: data.wheelchairAssistanceCode || "NO_ASSISTANCE",
           wheelchairAssistanceDescription: data.wheelchairAssistanceDescription || "No Assistance",
           specialRequirements: data.specialRequirements,
+          segments:
+            data.tripType === 'MULTI_CITY' && data.segments
+              ? data.segments.map((s, idx) => ({
+                  segmentOrder: s.segmentOrder || idx + 1,
+                  originAirport: s.originAirport,
+                  destinationAirport: s.destinationAirport,
+                  departureDate: s.departureDate,
+                }))
+              : undefined,
         },
         isDeleted: false,
         createdAt: new Date().toISOString(),
@@ -319,6 +383,7 @@ export async function submitPackageEnquiry(formData: unknown): Promise<EnquirySu
         });
       }
 
+      const pkgPax = data.adultsCount + (data.childrenWithBedCount || 0) + (data.childrenNoBedCount || 0) + (data.infantsCount || 0);
       dbCreatedLead = await prisma.lead.create({
         data: {
           referenceId,
@@ -327,6 +392,11 @@ export async function submitPackageEnquiry(formData: unknown): Promise<EnquirySu
           priorityLevel: "HIGH",
           source: "WEBSITE_PACKAGE_PAGE",
           customerId: dbCustomer.id,
+          title: pkg.title,
+          destination: pkg.destination || pkg.title,
+          travelStartDate: data.preferredTravelDate ? new Date(data.preferredTravelDate) : null,
+          passengerCount: pkgPax,
+          description: `Package: ${pkg.title} (${data.hotelTier})${data.specialRequests ? ` | Remarks: ${data.specialRequests}` : ""}`,
           packageDetail: {
             create: {
               packageId: pkg.id,
@@ -531,6 +601,11 @@ export async function submitVisaEnquiry(formData: unknown): Promise<EnquirySubmi
           priorityLevel: "MEDIUM",
           source: "WEBSITE_VISA_PAGE",
           customerId: dbCustomer.id,
+          title: `${effectiveCountry} Visa (${data.visaCategory})`,
+          destination: effectiveCountry,
+          travelStartDate: data.plannedTravelDate ? new Date(data.plannedTravelDate) : null,
+          passengerCount: data.applicantCount || 1,
+          description: `Destination: ${effectiveCountry} (${data.visaCategory} Visa${data.visaType ? ` - ${data.visaType}` : ""})${data.specialCircumstances ? ` | Remarks: ${data.specialCircumstances}` : ""}`,
           visaDetail: {
             create: {
               destinationCountry: effectiveCountry,
@@ -717,6 +792,7 @@ export async function submitCustomHolidayEnquiryAction(formData: unknown): Promi
         });
       }
 
+      const customPax = (data.adultsCount || 0) + (data.childrenCount || 0) + (data.infantsCount || 0);
       dbCreatedLead = await prisma.lead.create({
         data: {
           referenceId,
@@ -726,6 +802,12 @@ export async function submitCustomHolidayEnquiryAction(formData: unknown): Promi
           source: "WEBSITE_CUSTOM_PLANNER",
           customerId: dbCustomer.id,
           assignedUserId: "usr-harshil-desai-packages",
+          title: `Custom Tour: ${data.destinations}`,
+          destination: data.destinations,
+          travelStartDate: new Date(data.departureDate),
+          travelEndDate: new Date(data.returnDate),
+          passengerCount: customPax || 2,
+          description: `Destination: ${data.destinations} (${data.mealPlan}, ${data.hotelCategory})${data.specialRequirements ? ` | Remarks: ${data.specialRequirements}` : ""}`,
           customHolidayDetail: {
             create: {
               departureDate: new Date(data.departureDate),
@@ -921,6 +1003,10 @@ export async function submitTravelInsuranceEnquiryAction(formData: unknown): Pro
           source: "WEBSITE_TRAVEL_INSURANCE",
           customerId: dbCustomer.id,
           assignedUserId: "3fb5cc1b-4278-4d0b-8715-4356fd8e2f2e",
+          title: `${data.destinationCountry} Travel Insurance`,
+          destination: data.destinationCountry,
+          travelStartDate: new Date(data.travelDate),
+          passengerCount: 1,
           insuranceDetail: {
             create: {
               travelDate: new Date(data.travelDate),

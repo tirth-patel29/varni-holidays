@@ -227,6 +227,19 @@ export async function getCustomer360Profile(customerId: string) {
         where: { isDeleted: false },
         include: {
           assignedTo: { select: { id: true, fullName: true } },
+          flightDetail: {
+            include: {
+              segments: { orderBy: { segmentOrder: 'asc' } },
+            },
+          },
+          packageDetail: {
+            include: {
+              package: true,
+            },
+          },
+          visaDetail: true,
+          customHolidayDetail: true,
+          insuranceDetail: true,
           activities: { orderBy: { createdAt: 'desc' }, take: 5 },
           followUps: { orderBy: { dueDate: 'asc' } },
         },
@@ -325,11 +338,32 @@ export async function getCustomer360Profile(customerId: string) {
 
   // 1. Leads
   for (const lead of customer.leads) {
+    let summaryDesc = `${lead.serviceType} enquiry from ${lead.source} • Stage: ${lead.stage}`;
+    if (lead.serviceType === 'FLIGHT' && lead.flightDetail) {
+      const segs = (lead.flightDetail.segments || []).slice().sort((a: any, b: any) => (a.segmentOrder || 0) - (b.segmentOrder || 0));
+      const leg1 = segs[0];
+      const leg2 = segs[1];
+      const route =
+        lead.flightDetail.tripType === 'MULTI_CITY' && segs.length > 1
+          ? segs.map((s: any, idx: number) => (idx === 0 ? `${s.originAirport} → ${s.destinationAirport}` : s.destinationAirport)).join(' → ')
+          : leg1
+          ? `${leg1.originAirport} → ${leg1.destinationAirport}`
+          : lead.origin && lead.destination
+          ? `${lead.origin} → ${lead.destination}`
+          : 'Flight Routing';
+      const depStr = leg1?.departureDate ? new Date(leg1.departureDate).toLocaleDateString('en-IN') : 'Flexible';
+      const retStr = lead.flightDetail.tripType === 'ROUND_TRIP' && leg2?.departureDate ? ` to ${new Date(leg2.departureDate).toLocaleDateString('en-IN')}` : '';
+      const pax = `${lead.flightDetail.adultsCount}A` + (lead.flightDetail.childrenCount ? `/${lead.flightDetail.childrenCount}C` : '') + (lead.flightDetail.infantsCount ? `/${lead.flightDetail.infantsCount}I` : '');
+      summaryDesc = `${route} (${lead.flightDetail.tripType}, ${lead.flightDetail.cabinClass}) • Dates: ${depStr}${retStr} • Pax: ${pax}${lead.flightDetail.specialRequirements ? ` • Remarks: ${lead.flightDetail.specialRequirements}` : ''}`;
+    } else if (lead.title || lead.destination) {
+      summaryDesc = `${lead.title || lead.destination} • Stage: ${lead.stage}${lead.description ? ` • ${lead.description}` : ''}`;
+    }
+
     timeline.push({
       id: `lead-${lead.id}`,
       type: 'ENQUIRY',
       title: `Enquiry Received: ${lead.referenceId}`,
-      description: `${lead.serviceType} enquiry from ${lead.source} • Stage: ${lead.stage}`,
+      description: summaryDesc,
       timestamp: lead.createdAt.toISOString(),
       metadata: { leadId: lead.id, referenceId: lead.referenceId, stage: lead.stage },
     });
@@ -807,6 +841,19 @@ export async function getLeadsFiltered(
     include: {
       customer: true,
       assignedTo: { select: { id: true, fullName: true, email: true, phone: true } },
+      flightDetail: {
+        include: {
+          segments: { orderBy: { segmentOrder: 'asc' } },
+        },
+      },
+      packageDetail: {
+        include: {
+          package: true,
+        },
+      },
+      visaDetail: true,
+      customHolidayDetail: true,
+      insuranceDetail: true,
       followUps: {
         where: { status: 'PENDING' },
         orderBy: { dueDate: 'asc' },

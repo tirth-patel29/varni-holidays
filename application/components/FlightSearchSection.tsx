@@ -31,9 +31,9 @@ export default function FlightSearchSection() {
   
   // Segment state
   const [segments, setSegments] = useState<FlightSegmentInput[]>([
-    { origin: "Ahmedabad (AMD)", destination: "Dubai (DXB)", date: "2026-11-20" },
+    { origin: "Ahmedabad (AMD)", destination: "Dubai (DXB)", date: "2026-12-15" },
   ]);
-  const [returnDate, setReturnDate] = useState("2026-11-28");
+  const [returnDate, setReturnDate] = useState("2026-12-22");
 
   // Passenger state
   const [adults, setAdults] = useState(2);
@@ -114,9 +114,21 @@ export default function FlightSearchSection() {
       phoneNumber: phoneNumber.trim(),
       tripType,
       originAirport: segments[0].origin,
-      destinationAirport: segments[0].destination,
+      destinationAirport:
+        tripType === "MULTI_CITY"
+          ? segments[segments.length - 1]?.destination || segments[0].destination
+          : segments[0].destination,
       departureDate: segments[0].date,
       returnDate: tripType === "ROUND_TRIP" ? returnDate : "",
+      segments:
+        tripType === "MULTI_CITY"
+          ? segments.map((s, idx) => ({
+              segmentOrder: idx + 1,
+              originAirport: s.origin,
+              destinationAirport: s.destination,
+              departureDate: s.date,
+            }))
+          : undefined,
       adultsCount: adults,
       childrenCount: children,
       infantsCount: infants,
@@ -534,15 +546,31 @@ export default function FlightSearchSection() {
                 <span className="material-symbols-outlined text-[16px] text-secondary shrink-0">flight_takeoff</span>
                 <span className="truncate">{segments[0].origin}</span>
                 <span className="text-secondary font-mono shrink-0">✈</span>
-                <span className="truncate">{segments[0].destination}</span>
+                <span className="truncate">
+                  {tripType === "MULTI_CITY"
+                    ? segments.map((s) => s.destination).join(" → ")
+                    : segments[0].destination}
+                </span>
               </div>
               <div className="text-[11px] text-on-surface-variant flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span>
+                  Dep: <strong className="text-primary">{segments[0].date || "Flexible"}</strong>
+                  {tripType === "ROUND_TRIP" && returnDate ? (
+                    <> • Ret: <strong className="text-primary">{returnDate}</strong></>
+                  ) : null}
+                </span>
+                <span>•</span>
                 <span>{totalPassengers} {totalPassengers === 1 ? "Passenger" : "Passengers"}</span>
                 <span>•</span>
                 <span>{cabinClass.replace("_", " ")}</span>
                 <span>•</span>
                 <span>{tripType === "ROUND_TRIP" ? "Round Trip" : tripType === "ONE_WAY" ? "One Way" : "Multi City"}</span>
               </div>
+              {specialRequirements.trim() && (
+                <div className="text-[10px] text-on-surface-variant bg-white/70 px-2 py-1 rounded-lg border border-surface-sand-tint/60">
+                  <strong className="text-primary">Notes:</strong> {specialRequirements.trim()}
+                </div>
+              )}
               {(activeMeal?.code !== "NO_PREFERENCE" || activeWheelchair?.code !== "NO_ASSISTANCE") && (
                 <div className="pt-1 flex flex-wrap gap-1.5 text-[10px]">
                   {activeMeal && activeMeal.code !== "NO_PREFERENCE" && (

@@ -15,6 +15,7 @@ import {
 } from '@/app/actions/crm-unified';
 import { sendCustomerUpdateAction } from '@/app/actions/phase3';
 import { useCrm } from '@/components/crm/CrmContext';
+import { resolveLeadDisplayDetails } from '@/lib/crm/lead-display';
 import {
   ArrowLeft,
   Mail,
@@ -490,64 +491,129 @@ export default function AdminCustomerProfilePage() {
           <div className="p-5 sm:p-6">
             {/* TAB 1: OVERVIEW */}
             {activeTab === 'OVERVIEW' && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="space-y-4">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#153650] font-mono border-b border-[#E5E8ED] pb-2">
-                    Verified Contact Channels
-                  </h3>
-                  <div className="space-y-3 text-xs">
-                    <div className="flex items-center gap-3">
-                      <Phone size={14} className="text-[#24689B]" />
-                      <span className="font-semibold text-[#153650] w-32">Mobile Number:</span>
-                      <span className="font-mono font-bold text-[#153650]">
-                        {customer.phoneCountryCode || '+91'} {customer.phoneNumber}
-                      </span>
+              <div className="space-y-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div className="space-y-4">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#153650] font-mono border-b border-[#E5E8ED] pb-2">
+                      Verified Contact Channels
+                    </h3>
+                    <div className="space-y-3 text-xs">
+                      <div className="flex items-center gap-3">
+                        <Phone size={14} className="text-[#24689B]" />
+                        <span className="font-semibold text-[#153650] w-32">Mobile Number:</span>
+                        <span className="font-mono font-bold text-[#153650]">
+                          {customer.phoneCountryCode || '+91'} {customer.phoneNumber}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <Mail size={14} className="text-[#24689B]" />
+                        <span className="font-semibold text-[#153650] w-32">Email Address:</span>
+                        <span className="font-mono">{customer.email || 'None on record'}</span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <MapPin size={14} className="text-[#24689B]" />
+                        <span className="font-semibold text-[#153650] w-32">Location:</span>
+                        <span>{customer.city || 'Anand'}, Gujarat, India</span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <MessageSquare size={14} className="text-[#168653]" />
+                        <span className="font-semibold text-[#153650] w-32">Preferred Channel:</span>
+                        <span className="font-bold text-[#168653] uppercase">{customer.preferredChannel || 'WHATSAPP'}</span>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <Mail size={14} className="text-[#24689B]" />
-                      <span className="font-semibold text-[#153650] w-32">Email Address:</span>
-                      <span className="font-mono">{customer.email || 'None on record'}</span>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <MapPin size={14} className="text-[#24689B]" />
-                      <span className="font-semibold text-[#153650] w-32">Location:</span>
-                      <span>{customer.city || 'Anand'}, Gujarat, India</span>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <MessageSquare size={14} className="text-[#168653]" />
-                      <span className="font-semibold text-[#153650] w-32">Preferred Channel:</span>
-                      <span className="font-bold text-[#168653] uppercase">{customer.preferredChannel || 'WHATSAPP'}</span>
+                  </div>
+
+                  <div className="space-y-4">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#153650] font-mono border-b border-[#E5E8ED] pb-2">
+                      Account Dossier & Staff Assignment
+                    </h3>
+                    <div className="space-y-3 text-xs">
+                      <div className="flex items-center gap-3">
+                        <User size={14} className="text-[#24689B]" />
+                        <span className="font-semibold text-[#153650] w-36">Assigned Manager:</span>
+                        <span className="font-medium text-[#153650]">{customer.assignedStaff?.fullName || 'Neel Patel (Super Admin)'}</span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <Calendar size={14} className="text-[#24689B]" />
+                        <span className="font-semibold text-[#153650] w-36">Client Since:</span>
+                        <span className="font-mono">{new Date(customer.createdAt).toLocaleDateString()}</span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <Clock size={14} className="text-[#24689B]" />
+                        <span className="font-semibold text-[#153650] w-36">Last Activity:</span>
+                        <span className="font-mono">{new Date(customer.updatedAt || customer.createdAt).toLocaleString()}</span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <Shield size={14} className="text-[#24689B]" />
+                        <span className="font-semibold text-[#153650] w-36">Record Integrity:</span>
+                        <span className="text-[#168653] font-semibold">Verified Unique Profile (Deduplicated)</span>
+                      </div>
                     </div>
                   </div>
                 </div>
 
-                <div className="space-y-4">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#153650] font-mono border-b border-[#E5E8ED] pb-2">
-                    Account Dossier & Staff Assignment
-                  </h3>
-                  <div className="space-y-3 text-xs">
-                    <div className="flex items-center gap-3">
-                      <User size={14} className="text-[#24689B]" />
-                      <span className="font-semibold text-[#153650] w-36">Assigned Manager:</span>
-                      <span className="font-medium text-[#153650]">{customer.assignedStaff?.fullName || 'Neel Patel (Super Admin)'}</span>
+                {/* Recent Enquiry Travel Briefs (Routes, Dates, Pax, Remarks) */}
+                {leads.length > 0 && (
+                  <div className="space-y-3 pt-4 border-t border-[#E5E8ED]">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-[#153650] font-mono">
+                        Latest Travel Enquiries & Flight Routings
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('ENQUIRIES')}
+                        className="text-xs font-bold text-[#24689B] hover:underline"
+                      >
+                        View All Enquiries ({leads.length}) →
+                      </button>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <Calendar size={14} className="text-[#24689B]" />
-                      <span className="font-semibold text-[#153650] w-36">Client Since:</span>
-                      <span className="font-mono">{new Date(customer.createdAt).toLocaleDateString()}</span>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <Clock size={14} className="text-[#24689B]" />
-                      <span className="font-semibold text-[#153650] w-36">Last Activity:</span>
-                      <span className="font-mono">{new Date(customer.updatedAt || customer.createdAt).toLocaleString()}</span>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <Shield size={14} className="text-[#24689B]" />
-                      <span className="font-semibold text-[#153650] w-36">Record Integrity:</span>
-                      <span className="text-[#168653] font-semibold">Verified Unique Profile (Deduplicated)</span>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {leads.slice(0, 4).map((l: any) => {
+                        const details = resolveLeadDisplayDetails(l);
+                        return (
+                          <div key={l.id} className="p-3.5 bg-[#F8FAFC] border border-[#E5E8ED] space-y-1.5 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <Link href={`/admin/leads/${l.id}`} className="font-mono font-bold text-[#24689B] hover:underline">
+                                {l.referenceId}
+                              </Link>
+                              <div className="flex items-center gap-1.5">
+                                <StatusBadge status={l.serviceType} type="service" size="sm" />
+                                <StatusBadge status={l.stage} type="lead" size="sm" />
+                              </div>
+                            </div>
+                            <div className="font-bold text-[#153650] text-sm">
+                              {details.routeOrDestination}
+                            </div>
+                            <div className="text-[11px] text-[#4B5563] font-mono flex flex-wrap gap-x-3 gap-y-0.5">
+                              <span>Dates: <strong>{details.formattedDateRange}</strong></span>
+                              <span>Pax: <strong>{details.paxBreakdown}</strong></span>
+                              {l.flightDetail?.cabinClass && <span>Class: <strong>{l.flightDetail.cabinClass}</strong></span>}
+                            </div>
+                            {(details.mealPreference || details.wheelchairAssistance) && (
+                              <div className="flex flex-wrap gap-1.5 text-[10px]">
+                                {details.mealPreference && (
+                                  <span className="px-1.5 py-0.5 bg-[#FEF3C7] text-[#92400E] border border-[#FDE68A] font-semibold">
+                                    Meal: {details.mealPreference}
+                                  </span>
+                                )}
+                                {details.wheelchairAssistance && (
+                                  <span className="px-1.5 py-0.5 bg-[#FEF2F2] text-[#DC2626] border border-[#FCDAD7] font-semibold">
+                                    Assistance: {details.wheelchairAssistance}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            {details.specialRemarks && (
+                              <p className="text-[11px] text-[#92400E] bg-[#FFFBEB] border border-[#FDE68A] px-2 py-1 mt-1">
+                                <strong>Remark:</strong> {details.specialRemarks}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
-                </div>
+                )}
               </div>
             )}
 
@@ -917,22 +983,54 @@ export default function AdminCustomerProfilePage() {
                     <thead>
                       <tr className="border-b border-[#E5E8ED] text-[10px] uppercase text-[#718096] bg-[#F8FAFC]">
                         <th className="py-2.5 px-3">Reference</th>
-                        <th className="py-2.5 px-3">Service / Title</th>
-                        <th className="py-2.5 px-3">Destination</th>
+                        <th className="py-2.5 px-3">Route / Travel Scope</th>
+                        <th className="py-2.5 px-3">Dates & Travellers</th>
+                        <th className="py-2.5 px-3">Remarks & Preferences</th>
                         <th className="py-2.5 px-3">Stage</th>
                         <th className="py-2.5 px-3">Expected Value</th>
                         <th className="py-2.5 px-3 text-right">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E5E8ED]">
-                      {leads.map((l: any) => (
+                      {leads.map((l: any) => {
+                        const details = resolveLeadDisplayDetails(l);
+                        return (
                         <tr key={l.id} className="hover:bg-[#F8FAFC]">
-                          <td className="py-3 px-3 font-mono font-bold text-[#153650]">{l.referenceId}</td>
-                          <td className="py-3 px-3">
-                            <span className="font-semibold block">{l.title || l.serviceType}</span>
-                            <span className="text-[10px] text-[#718096]">{l.serviceType}</span>
+                          <td className="py-3 px-3 font-mono font-bold text-[#153650]">
+                            <div>{l.referenceId}</div>
+                            <span className="text-[10px] font-normal text-[#718096]">{l.serviceType}</span>
                           </td>
-                          <td className="py-3 px-3 text-[#667085]">{l.destination || 'Custom Journey'}</td>
+                          <td className="py-3 px-3">
+                            <span className="font-semibold text-[#153650] block">{details.routeOrDestination}</span>
+                            {l.flightDetail && (
+                              <span className="text-[10px] text-[#718096]">
+                                {l.flightDetail.tripType.replace('_', ' ')} • {l.flightDetail.cabinClass}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 font-mono text-[11px] text-[#153650]">
+                            <div className="font-semibold">{details.formattedDateRange}</div>
+                            <span className="text-[10px] text-[#718096]">{details.paxBreakdown}</span>
+                          </td>
+                          <td className="py-3 px-3 max-w-[240px]">
+                            {(details.mealPreference || details.wheelchairAssistance) && (
+                              <div className="flex flex-wrap gap-1 mb-1">
+                                {details.mealPreference && (
+                                  <span className="px-1.5 py-0.5 bg-[#FEF3C7] text-[#92400E] text-[10px] font-semibold">
+                                    {details.mealPreference}
+                                  </span>
+                                )}
+                                {details.wheelchairAssistance && (
+                                  <span className="px-1.5 py-0.5 bg-[#FEF2F2] text-[#DC2626] text-[10px] font-semibold">
+                                    {details.wheelchairAssistance}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            <span className="text-[11px] text-[#4B5563] block">
+                              {details.specialRemarks || 'No special remarks'}
+                            </span>
+                          </td>
                           <td className="py-3 px-3">
                             <StatusBadge status={l.stage} type="lead" size="sm" />
                             {l.lossReason && (
@@ -959,10 +1057,11 @@ export default function AdminCustomerProfilePage() {
                             </div>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                       {leads.length === 0 && (
                         <tr>
-                          <td colSpan={6} className="py-8 text-center text-[#718096]">
+                          <td colSpan={7} className="py-8 text-center text-[#718096]">
                             No enquiries or deals on record.
                           </td>
                         </tr>

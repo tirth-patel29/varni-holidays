@@ -61,6 +61,7 @@ export interface PackageEnquiryData {
   quotedUnitPriceInr: number | null;
   quotedTotalPriceInr: number | null;
   vehicleAssigned?: string | null;
+  specialRequests?: string | null;
   notes?: string[];
 }
 
@@ -124,6 +125,14 @@ export interface LeadRecord {
   insuranceDetail?: TravelInsuranceData;
   closeReason?: string | null;
   closedAt?: string | null;
+  title?: string | null;
+  description?: string | null;
+  origin?: string | null;
+  destination?: string | null;
+  travelStartDate?: string | null;
+  travelEndDate?: string | null;
+  passengerCount?: number | null;
+  passengersCount?: number | null;
   isDeleted: boolean;
   createdAt: string;
   updatedAt: string;
