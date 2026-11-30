@@ -12,9 +12,14 @@ import {
   getHotelCatalogueAction,
 } from '@/app/actions/quotations';
 import { calculateQuotationPricing, QuotationPricingInput } from '@/lib/quotations/pricing';
+import type { FlightQuotationDetails } from '@/lib/crm/types';
+import FlightQuotationBuilder, {
+  createDefaultFlightOption,
+} from '@/components/admin/quotations/FlightQuotationBuilder';
 import {
   Compass,
   Building2,
+  Plane,
   Users,
   Search,
   Plus,
@@ -59,9 +64,29 @@ function CreateQuotationContent() {
   const paramCustomerPhone = searchParams.get('customerPhone');
   const paramCustomerEmail = searchParams.get('customerEmail');
   const paramDestination = searchParams.get('destination');
+  const paramType = searchParams.get('type');
 
   // Step 1: Quotation Type
-  const [quotationType, setQuotationType] = useState<'PACKAGE' | 'HOTEL'>('PACKAGE');
+  const [quotationType, setQuotationType] = useState<'PACKAGE' | 'HOTEL' | 'FLIGHT'>(
+    paramType === 'FLIGHT' ? 'FLIGHT' : paramType === 'HOTEL' ? 'HOTEL' : 'PACKAGE'
+  );
+
+  // Flight Quotation State
+  const [flightDetails, setFlightDetails] = useState<FlightQuotationDetails>(() => {
+    const firstOpt = createDefaultFlightOption(0, 1, 0, 0, true);
+    return {
+      tripType: 'ONE_WAY',
+      adultsCount: 1,
+      childrenCount: 0,
+      infantsCount: 0,
+      currency: 'INR',
+      quotationDate: new Date().toISOString().split('T')[0],
+      recommendedOptionId: firstOpt.id,
+      fareRemarks: '',
+      options: [firstOpt],
+    };
+  });
+  const [pendingFlightFiles, setPendingFlightFiles] = useState<File[]>([]);
 
   // Step 2: CRM & Customer Link
   const [customerMode, setCustomerMode] = useState<'ENQUIRY' | 'EXISTING_CUSTOMER' | 'MANUAL'>('ENQUIRY');
@@ -226,7 +251,44 @@ function CreateQuotationContent() {
     setCustomerEmail(lead.customerEmail || '');
 
     // Auto-populate from lead details if available
-    if (lead.packageDetail) {
+    if (lead.serviceType === 'FLIGHT' || lead.flightDetail) {
+      setQuotationType('FLIGHT');
+      const fd = lead.flightDetail;
+      if (fd) {
+        const adults = Math.max(1, Number(fd.adultsCount) || 1);
+        const children = Math.max(0, Number(fd.childrenCount) || 0);
+        const infants = Math.max(0, Number(fd.infantsCount) || 0);
+        const segs = Array.isArray(fd.segments) && fd.segments.length > 0 ? fd.segments : [];
+        const firstSeg = segs[0];
+        if (firstSeg) {
+          setTitle(`Flight Quotation: ${firstSeg.origin} to ${firstSeg.destination}`);
+        }
+        setFlightDetails((prev) => {
+          const opt = prev.options[0] || createDefaultFlightOption(0, adults, children, infants, true);
+          const updatedSegments =
+            segs.length > 0
+              ? segs.map((s: any, idx: number) => ({
+                  ...(opt.segments[idx] || opt.segments[0]),
+                  id: `seg-${Date.now()}-${idx}`,
+                  segmentOrder: idx + 1,
+                  origin: s.origin || '',
+                  destination: s.destination || '',
+                  departureDate: s.departureDate || '',
+                  arrivalDate: s.departureDate || '',
+                  cabinClass: fd.cabinClass || 'ECONOMY',
+                }))
+              : opt.segments;
+          return {
+            ...prev,
+            tripType: fd.tripType || prev.tripType,
+            adultsCount: adults,
+            childrenCount: children,
+            infantsCount: infants,
+            options: [{ ...opt, segments: updatedSegments }, ...prev.options.slice(1)],
+          };
+        });
+      }
+    } else if (lead.packageDetail) {
       const p = lead.packageDetail;
       if (p.packageName) setTitle(p.packageName);
       if (p.packageSlug) {
@@ -367,6 +429,29 @@ function CreateQuotationContent() {
       return;
     }
 
+    if (quotationType === 'FLIGHT') {
+      if (!flightDetails.options || flightDetails.options.length === 0) {
+        setErrorMsg('Please add at least one flight option.');
+        return;
+      }
+      for (let i = 0; i < flightDetails.options.length; i++) {
+        const opt = flightDetails.options[i];
+        if (!opt.segments || opt.segments.length === 0) {
+          setErrorMsg(`${opt.optionLabel || `Option ${i + 1}`} must have at least one flight segment.`);
+          return;
+        }
+        for (let s = 0; s < opt.segments.length; s++) {
+          const seg = opt.segments[s];
+          if (!seg.airlineName.trim() || !seg.flightNumber.trim() || !seg.origin.trim() || !seg.destination.trim() || !seg.departureDate) {
+            setErrorMsg(
+              `${opt.optionLabel || `Option ${i + 1}`} • Segment #${s + 1}: Airline, Flight No., Origin, Destination, and Departure Date are required.`
+            );
+            return;
+          }
+        }
+      }
+    }
+
     setSubmitting(true);
     try {
       const payload = {
@@ -381,13 +466,16 @@ function CreateQuotationContent() {
 
         title: title.trim(),
         destination: destination.trim(),
-        durationNights,
-        durationDays,
-        travelStartDate: travelStartDate || undefined,
-        travelEndDate: travelEndDate || undefined,
-        adultsCount,
-        childrenCount,
+        durationNights: quotationType === 'FLIGHT' ? undefined : durationNights,
+        durationDays: quotationType === 'FLIGHT' ? undefined : durationDays,
+        travelStartDate: quotationType === 'FLIGHT' ? undefined : travelStartDate || undefined,
+        travelEndDate: quotationType === 'FLIGHT' ? undefined : travelEndDate || undefined,
+        adultsCount: quotationType === 'FLIGHT' ? flightDetails.adultsCount : adultsCount,
+        childrenCount: quotationType === 'FLIGHT' ? flightDetails.childrenCount : childrenCount,
+        infantsCount: quotationType === 'FLIGHT' ? flightDetails.infantsCount : 0,
         roomsCount,
+        currency: quotationType === 'FLIGHT' ? flightDetails.currency : 'INR',
+        quotationDate: quotationType === 'FLIGHT' ? flightDetails.quotationDate : undefined,
         hotelCategory,
         mealPlan,
         transportType,
@@ -407,8 +495,8 @@ function CreateQuotationContent() {
           taxPercent,
         },
 
-        inclusions,
-        exclusions,
+        inclusions: quotationType === 'FLIGHT' ? [] : inclusions,
+        exclusions: quotationType === 'FLIGHT' ? [] : exclusions,
         itineraryDays: quotationType === 'PACKAGE' ? itineraryDays : undefined,
         hotelDetails:
           quotationType === 'HOTEL'
@@ -422,6 +510,7 @@ function CreateQuotationContent() {
                 perks: hotelPerks,
               }
             : undefined,
+        flightDetails: quotationType === 'FLIGHT' ? flightDetails : undefined,
         terms,
         internalNotes,
         customerNotes,
@@ -430,6 +519,16 @@ function CreateQuotationContent() {
 
       const res = await createQuotationAction(payload);
       if (res.success && res.quotation) {
+        if (quotationType === 'FLIGHT' && pendingFlightFiles.length > 0) {
+          const fd = new FormData();
+          for (const file of pendingFlightFiles) {
+            fd.append('files', file);
+          }
+          await fetch(`/api/quotations/${res.quotation.id}/attachments`, {
+            method: 'POST',
+            body: fd,
+          }).catch((err) => console.warn('Attachment upload warning:', err));
+        }
         router.push(`/admin/quotations/${res.quotation.id}`);
       } else {
         setErrorMsg(res.error || 'Failed to create quotation');
@@ -470,7 +569,7 @@ function CreateQuotationContent() {
             <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#718096] block mb-2">
               STEP 1 • QUOTATION TYPE
             </span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <label
                 onClick={() => {
                   setQuotationType('PACKAGE');
@@ -491,6 +590,30 @@ function CreateQuotationContent() {
                   <span className="font-bold text-sm text-[#153650] block">Tour Package Quotation</span>
                   <p className="text-xs text-[#718096] mt-0.5">
                     Multi-day itineraries, sightseeing transfers, hotel tiers, inclusions & exclusions.
+                  </p>
+                </div>
+              </label>
+
+              <label
+                onClick={() => {
+                  setQuotationType('FLIGHT');
+                  if (!title.trim() || packages.some((p) => p.title === title)) {
+                    setTitle('');
+                  }
+                }}
+                className={`p-4 border cursor-pointer transition-all flex items-start gap-3.5 ${
+                  quotationType === 'FLIGHT'
+                    ? 'border-[#002037] bg-[#F0F5FA] ring-1 ring-[#002037]'
+                    : 'border-[#E5E8ED] bg-[#FFFFFF] hover:bg-[#F8FAFC]'
+                }`}
+              >
+                <div className="p-2 bg-[#24689B] text-white">
+                  <Plane size={20} className="text-white" />
+                </div>
+                <div>
+                  <span className="font-bold text-sm text-[#153650] block">Flight Quotation</span>
+                  <p className="text-xs text-[#718096] mt-0.5">
+                    Manual flight options, multi-segment routes, baggage, fare comparison & PDF uploads.
                   </p>
                 </div>
               </label>
@@ -681,6 +804,23 @@ function CreateQuotationContent() {
             </div>
           </div>
 
+          {quotationType === 'FLIGHT' ? (
+            <FlightQuotationBuilder
+              value={flightDetails}
+              onChange={setFlightDetails}
+              title={title}
+              onTitleChange={setTitle}
+              validUntil={validUntil}
+              onValidUntilChange={setValidUntil}
+              terms={terms}
+              onTermsChange={setTerms}
+              internalNotes={internalNotes}
+              onInternalNotesChange={setInternalNotes}
+              pendingFiles={pendingFlightFiles}
+              onPendingFilesChange={setPendingFlightFiles}
+            />
+          ) : (
+            <>
           {/* ========================================= */}
           {/* STEP 3: TOUR PACKAGE OR HOTEL SELECTION */}
           {/* ========================================= */}
@@ -1155,6 +1295,8 @@ function CreateQuotationContent() {
               </div>
             </div>
           </div>
+            </>
+          )}
 
           {/* Action Buttons */}
           <div className="flex items-center justify-between pt-4 border-t border-[#E5E8ED]">

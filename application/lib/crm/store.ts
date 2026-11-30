@@ -736,7 +736,7 @@ class CrmRepository {
   }
 
   public createQuotation(data: {
-    quotationType?: 'PACKAGE' | 'HOTEL' | 'CUSTOM';
+    quotationType?: 'PACKAGE' | 'HOTEL' | 'CUSTOM' | 'FLIGHT';
     leadId?: string;
     leadReferenceId?: string;
     customerId: string;
@@ -753,7 +753,10 @@ class CrmRepository {
     travelEndDate?: string | null;
     adultsCount?: number;
     childrenCount?: number;
+    infantsCount?: number;
     roomsCount?: number;
+    currency?: string;
+    quotationDate?: string;
     hotelCategory?: string | null;
     mealPlan?: string | null;
     transportType?: string | null;
@@ -792,6 +795,7 @@ class CrmRepository {
       checkOutTime?: string;
       perks?: string[];
     };
+    flightDetails?: any;
     internalNotes?: string;
     customerNotes?: string;
     lineItems: Array<{

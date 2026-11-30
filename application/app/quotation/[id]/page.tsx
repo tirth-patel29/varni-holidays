@@ -230,7 +230,126 @@ export default function PublicQuotationViewPage() {
           </div>
         </div>
 
-        {/* Itemized Services Breakdown Table */}
+        {/* Flight Options OR Itemized Services Breakdown */}
+        {q.quotationType === 'FLIGHT' && q.flightDetails ? (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs uppercase font-bold tracking-wider text-slate-700">
+                Flight Options ({q.flightDetails.options?.length || 0}) •{' '}
+                {String(q.flightDetails.tripType || 'ONE_WAY').replace(/_/g, ' ')}
+              </h3>
+              <span className="text-xs text-slate-600 font-medium">
+                Passengers: {q.flightDetails.adultsCount} Adult(s)
+                {q.flightDetails.childrenCount > 0 ? `, ${q.flightDetails.childrenCount} Child(ren)` : ''}
+                {q.flightDetails.infantsCount > 0 ? `, ${q.flightDetails.infantsCount} Infant(s)` : ''}
+              </span>
+            </div>
+
+            {(q.flightDetails.options || []).map((opt: any, optIdx: number) => {
+              const isRec = Boolean(opt.isRecommended || q.flightDetails.recommendedOptionId === opt.id);
+              const curr = q.flightDetails.currency || q.currency || 'INR';
+              return (
+                <div
+                  key={opt.id || optIdx}
+                  className={`rounded-lg border p-4 space-y-3 ${
+                    isRec ? 'border-amber-400 bg-amber-50/30' : 'border-slate-200 bg-white'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-sm text-slate-950">
+                        {opt.optionLabel || `Option ${optIdx + 1}`}
+                      </span>
+                      {opt.airlineSummary && (
+                        <span className="text-xs text-slate-500">• {opt.airlineSummary}</span>
+                      )}
+                      {isRec && (
+                        <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-amber-100 text-amber-900 border border-amber-300">
+                          Recommended
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-mono text-base font-extrabold text-emerald-700">
+                      {curr} {Number(opt.pricing?.totalAmountInr || 0).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead>
+                        <tr className="bg-slate-100 text-slate-700 text-[10px] uppercase">
+                          <th className="py-2 px-2.5">Airline & Flight</th>
+                          <th className="py-2 px-2.5">Route</th>
+                          <th className="py-2 px-2.5">Departure</th>
+                          <th className="py-2 px-2.5">Arrival</th>
+                          <th className="py-2 px-2.5">Class & Stops</th>
+                          <th className="py-2 px-2.5">Baggage</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {(opt.segments || []).map((seg: any, sIdx: number) => (
+                          <tr key={seg.id || sIdx}>
+                            <td className="py-2 px-2.5">
+                              <div className="font-semibold text-slate-900">{seg.airlineName}</div>
+                              <div className="font-mono text-[11px] text-slate-500">{seg.flightNumber}</div>
+                            </td>
+                            <td className="py-2 px-2.5">
+                              <div className="font-medium text-slate-900">
+                                {seg.origin} → {seg.destination}
+                              </div>
+                              {(seg.transitInfo || seg.remarks) && (
+                                <div className="text-[11px] text-slate-500">
+                                  {[seg.transitInfo, seg.remarks].filter(Boolean).join(' • ')}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-2 px-2.5 font-mono">
+                              <div>{seg.departureDate}</div>
+                              <div className="text-[11px] text-slate-500">{seg.departureTime || '--:--'}</div>
+                            </td>
+                            <td className="py-2 px-2.5 font-mono">
+                              <div>{seg.arrivalDate}</div>
+                              <div className="text-[11px] text-slate-500">{seg.arrivalTime || '--:--'}</div>
+                            </td>
+                            <td className="py-2 px-2.5">
+                              <div>{String(seg.cabinClass || 'ECONOMY').replace(/_/g, ' ')}</div>
+                              <div className="text-[11px] text-slate-500">
+                                {Number(seg.stops || 0) === 0 ? 'Non-stop' : `${seg.stops} Stop(s)`}
+                              </div>
+                            </td>
+                            <td className="py-2 px-2.5 text-[11px]">
+                              <div>Chk: {seg.checkInBaggage || 'N/A'}</div>
+                              <div className="text-slate-500">Cab: {seg.cabinBaggage || 'N/A'}</div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })}
+
+            {q.attachments && q.attachments.length > 0 && (
+              <div className="no-print bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-2">
+                <span className="text-[10px] uppercase font-bold tracking-wider text-slate-600 block">
+                  Attached Airline / Supplier Documents
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {q.attachments.map((att: any) => (
+                    <a
+                      key={att.id}
+                      href={`/api/quotations/attachments/${att.downloadToken}?download=1`}
+                      className="px-3 py-1.5 bg-white border border-slate-300 rounded text-xs font-medium text-slate-800 hover:bg-slate-100"
+                    >
+                      Download {att.fileName}
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
         <div>
           <h3 className="text-xs uppercase font-bold tracking-wider text-slate-700 mb-2">Service Inclusions & Accommodation</h3>
           <div className="overflow-x-auto rounded border border-slate-200">
@@ -264,6 +383,7 @@ export default function PublicQuotationViewPage() {
             </table>
           </div>
         </div>
+        )}
 
         {/* Financial Totals Breakdown */}
         <div className="bg-slate-50 rounded-lg p-5 border border-slate-200 flex flex-col md:flex-row items-center justify-between gap-4">

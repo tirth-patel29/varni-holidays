@@ -4,6 +4,14 @@ import { crmRepo } from '@/lib/crm/store';
 import { prisma } from '@/lib/prisma';
 import { QuotationRecord } from '@/lib/crm/types';
 import { calculateQuotationPricing, QuotationPricingInput } from '@/lib/quotations/pricing';
+import type { FlightQuotationDetails } from '@/lib/crm/types';
+import {
+  listQuotationsFromDbAndRepo,
+  loadQuotationFull,
+  normalizeFlightQuotationDetails,
+  searchCustomersAndLeadsFromDbAndRepo,
+} from '@/lib/quotations/flight-quotation-server';
+import { getQuotationAttachmentBuffersByIds } from '@/lib/quotations/attachment-service';
 import { generateQuotationPdf, QuotationPdfData } from '@/lib/quotations/pdf-generator';
 import { sendCustomerEmail, buildQuotationProposalEmailHtml } from '@/lib/integrations/email-service';
 import { TOUR_PACKAGES_CATALOGUE, HOTELS_CATALOGUE, findPackageBySlug, findHotelById } from '@/lib/quotations/catalogue';
@@ -51,9 +59,12 @@ export async function getQuotationsDashboardAction(filters?: {
         durationDays: q.durationDays,
         travelStartDate: q.travelStartDate?.toISOString(),
         travelEndDate: q.travelEndDate?.toISOString(),
-        adultsCount: q.adultsCount,
-        childrenCount: q.childrenCount,
+        adultsCount: (q.flightDetailsJson as any)?.adultsCount || q.adultsCount,
+        childrenCount: (q.flightDetailsJson as any)?.childrenCount ?? q.childrenCount,
+        infantsCount: (q.flightDetailsJson as any)?.infantsCount ?? 0,
         roomsCount: q.roomsCount,
+        currency: (q.flightDetailsJson as any)?.currency || 'INR',
+        flightDetails: (q.flightDetailsJson as any) || undefined,
         totalAmountInr: Number(q.totalAmountInr),
         subtotalInr: Number(q.subtotalAmountInr),
         validUntil: q.validUntil.toISOString(),
@@ -154,40 +165,14 @@ export async function getQuotationsDashboardAction(filters?: {
  * Retrieve comprehensive details for a single quotation
  */
 export async function getQuotationDetailsAction(id: string) {
-  try {
-    const quotation = crmRepo.getQuotationById(id);
-    if (!quotation) {
-      return { success: false, error: `Quotation not found: ${id}` };
-    }
-
-    const customer = crmRepo.getCustomerById(quotation.customerId);
-    const lead = quotation.leadId ? crmRepo.getLeadById(quotation.leadId) : null;
-    const snapshots = crmRepo.getQuotationSnapshots(quotation.id);
-    const emailLogs = crmRepo.getQuotationEmailLogs(quotation.id);
-
-    return {
-      success: true,
-      quotation,
-      customer: customer || {
-        fullName: quotation.customerName || 'Valued Client',
-        phoneNumber: quotation.customerPhone || '',
-        email: quotation.customerEmail || null,
-      },
-      lead,
-      snapshots,
-      emailLogs,
-    };
-  } catch (err: any) {
-    console.error('getQuotationDetailsAction error:', err);
-    return { success: false, error: err.message || 'Failed to load quotation details' };
-  }
+  return loadQuotationFull(id);
 }
 
 /**
  * Create a brand new quotation with server-calculated pricing
  */
 export async function createQuotationAction(payload: {
-  quotationType: 'PACKAGE' | 'HOTEL' | 'CUSTOM';
+  quotationType: 'PACKAGE' | 'HOTEL' | 'CUSTOM' | 'FLIGHT';
   leadId?: string;
   customerId?: string;
   customerName: string;
@@ -204,7 +189,10 @@ export async function createQuotationAction(payload: {
   travelEndDate?: string;
   adultsCount: number;
   childrenCount: number;
+  infantsCount?: number;
   roomsCount: number;
+  currency?: string;
+  quotationDate?: string;
   hotelCategory?: string;
   mealPlan?: string;
   transportType?: string;
@@ -212,6 +200,7 @@ export async function createQuotationAction(payload: {
   sourceHotelId?: string;
 
   pricing: QuotationPricingInput;
+  flightDetails?: FlightQuotationDetails;
 
   inclusions?: string[];
   exclusions?: string[];
@@ -262,7 +251,17 @@ export async function createQuotationAction(payload: {
     }
 
     // Accurate server-side calculation
+    const isFlightQuote = payload.quotationType === 'FLIGHT' && Boolean(payload.flightDetails);
+    const normalizedFlight = isFlightQuote && payload.flightDetails
+      ? normalizeFlightQuotationDetails(payload.flightDetails)
+      : null;
+
     const calc = calculateQuotationPricing(payload.pricing);
+    const finalTotalInr = normalizedFlight ? normalizedFlight.primaryTotalAmountInr : calc.totalPayableAmountInr;
+    const finalSubtotalInr = normalizedFlight ? normalizedFlight.primarySubtotalInr : calc.taxableSubtotalInr;
+    const finalDiscountInr = normalizedFlight ? normalizedFlight.primaryDiscountInr : calc.discountAmountInr;
+    const finalTaxesInr = normalizedFlight ? normalizedFlight.primaryTaxesInr : calc.taxAmountInr;
+    const finalDestination = payload.destination || (normalizedFlight ? normalizedFlight.routeSummary : undefined);
 
     // Default validity: 7 days from now
     const validUntilDate = payload.validUntil
@@ -279,14 +278,17 @@ export async function createQuotationAction(payload: {
       createdByUserId: actor.id,
       createdByName: actor.fullName,
       title: payload.title,
-      destination: payload.destination,
+      destination: finalDestination,
       durationNights: payload.durationNights,
       durationDays: payload.durationDays,
       travelStartDate: payload.travelStartDate,
       travelEndDate: payload.travelEndDate,
-      adultsCount: calc.adultsCount,
-      childrenCount: calc.childrenCount,
+      adultsCount: normalizedFlight ? normalizedFlight.flightDetails.adultsCount : calc.adultsCount,
+      childrenCount: normalizedFlight ? normalizedFlight.flightDetails.childrenCount : calc.childrenCount,
+      infantsCount: normalizedFlight ? normalizedFlight.flightDetails.infantsCount : (payload.infantsCount || 0),
       roomsCount: calc.roomsCount,
+      currency: normalizedFlight ? normalizedFlight.flightDetails.currency : (payload.currency || 'INR'),
+      quotationDate: normalizedFlight ? normalizedFlight.flightDetails.quotationDate : (payload.quotationDate || new Date().toISOString().split('T')[0]),
       hotelCategory: payload.hotelCategory,
       mealPlan: payload.mealPlan,
       transportType: payload.transportType,
@@ -299,20 +301,23 @@ export async function createQuotationAction(payload: {
       extraChargesInr: calc.extraChargesInr,
       discountType: calc.discountType,
       discountValue: calc.discountValue,
-      discountInr: calc.discountAmountInr,
+      discountInr: finalDiscountInr,
       taxPercent: calc.taxPercent,
-      taxesInr: calc.taxAmountInr,
-      subtotalInr: calc.taxableSubtotalInr,
-      totalAmountInr: calc.totalPayableAmountInr,
+      taxesInr: finalTaxesInr,
+      subtotalInr: finalSubtotalInr,
+      totalAmountInr: finalTotalInr,
 
       validUntil: validUntilDate,
       terms:
         payload.terms ||
-        'Standard Varni Holidays Terms: 25% booking advance, 50% upon voucher issuance, balance 7 days prior to travel. Cancellation penalties apply as per hotel & airline policies.',
+        (isFlightQuote
+          ? 'Flight Quotation Terms: Airfares & seat availability are dynamic until ticket issuance. 100% payment required prior to PNR ticketing.'
+          : 'Standard Varni Holidays Terms: 25% booking advance, 50% upon voucher issuance, balance 7 days prior to travel. Cancellation penalties apply as per hotel & airline policies.'),
       inclusions: payload.inclusions || [],
       exclusions: payload.exclusions || [],
       itineraryDays: payload.itineraryDays || [],
       hotelDetails: payload.hotelDetails,
+      flightDetails: normalizedFlight ? normalizedFlight.flightDetails : undefined,
       internalNotes: payload.internalNotes,
       customerNotes: payload.customerNotes,
       lineItems: calc.lineItems,
@@ -401,6 +406,7 @@ export async function createQuotationAction(payload: {
             exclusions: quote.exclusions || [],
             itineraryJson: (quote.itineraryDays as any) || undefined,
             hotelDetailsJson: (quote.hotelDetails as any) || undefined,
+            flightDetailsJson: (quote.flightDetails as any) || undefined,
             pricingSnapshotJson: calc as any,
           },
         });
@@ -706,20 +712,28 @@ export async function sendQuotationEmailAction(payload: {
   recipientEmail: string;
   subject?: string;
   customMessage?: string;
+  selectedAttachmentIds?: string[];
   actorId: string;
 }) {
   try {
-    const quote = crmRepo.getQuotationById(payload.quotationId);
-    if (!quote) return { success: false, error: 'Quotation not found' };
+    const loaded = await loadQuotationFull(payload.quotationId);
+    if (!loaded.success || !loaded.quotation) {
+      return { success: false, error: 'Quotation not found' };
+    }
+    const quote = loaded.quotation;
+    const customer = loaded.customer;
 
     const actor = DEFAULT_USERS.find((u) => u.id === payload.actorId) || DEFAULT_USERS[0];
-    const customer = crmRepo.getCustomerById(quote.customerId);
     const recipientName = customer?.fullName || quote.customerName || 'Valued Guest';
+
+    const selectedUploadedPdfs = payload.selectedAttachmentIds?.length
+      ? await getQuotationAttachmentBuffersByIds(quote.id, payload.selectedAttachmentIds)
+      : [];
 
     // 1. Prepare PDF Data
     const pdfData: QuotationPdfData = {
       quotationNumber: quote.quotationNumber,
-      quotationType: quote.quotationType || 'PACKAGE',
+      quotationType: (quote.quotationType || 'PACKAGE') as any,
       version: quote.version || 1,
       revisionNumber: quote.revisionNumber,
       title: quote.title,
@@ -739,19 +753,27 @@ export async function sendQuotationEmailAction(payload: {
       travelEndDate: quote.travelEndDate,
       adultsCount: quote.adultsCount || 2,
       childrenCount: quote.childrenCount || 0,
+      infantsCount: quote.infantsCount || 0,
       roomsCount: quote.roomsCount || 1,
+      currency: quote.currency || 'INR',
       hotelCategory: quote.hotelCategory,
       mealPlan: quote.mealPlan,
       transportType: quote.transportType,
       itineraryDays: quote.itineraryDays,
       hotelDetails: quote.hotelDetails,
+      flightDetails: quote.flightDetails,
+      attachmentFilenames: selectedUploadedPdfs.map((a) => a.filename),
       inclusions: quote.inclusions || [],
       exclusions: quote.exclusions || [],
       basePriceInr: quote.basePriceInr || quote.subtotalInr,
       transportChargesInr: quote.transportChargesInr,
       additionalServicesTotalInr: quote.additionalServicesInr,
       extraChargesInr: quote.extraChargesInr,
-      grossSubtotalInr: (quote.basePriceInr || quote.subtotalInr) + (quote.transportChargesInr || 0) + (quote.additionalServicesInr || 0) + (quote.extraChargesInr || 0),
+      grossSubtotalInr:
+        (quote.basePriceInr || quote.subtotalInr) +
+        (quote.transportChargesInr || 0) +
+        (quote.additionalServicesInr || 0) +
+        (quote.extraChargesInr || 0),
       discountType: quote.discountType,
       discountValue: quote.discountValue,
       discountAmountInr: quote.discountInr || 0,
@@ -769,13 +791,15 @@ export async function sendQuotationEmailAction(payload: {
     const pdfBase64 = pdfBuffer.toString('base64');
     const attachmentFilename = `${quote.quotationNumber}.pdf`;
 
-    // 3. Create Immutable Sent Snapshot
+    // 3. Create Immutable Sent Snapshot (in repo + Prisma)
     const snapshot = crmRepo.createQuotationSnapshot(quote.id, pdfBase64, payload.recipientEmail, actor.id);
 
     // 4. Build Email Content
     const emailSubject =
       payload.subject ||
-      `Official Travel Proposal (${quote.quotationNumber}) – ${quote.title} | Varni Holidays`;
+      (quote.quotationType === 'FLIGHT'
+        ? `Flight Quotation (${quote.quotationNumber}) – ${quote.title} | Varni Holidays`
+        : `Official Travel Proposal (${quote.quotationNumber}) – ${quote.title} | Varni Holidays`);
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://varni-holidays.vercel.app';
     const proposalUrl = `${appUrl}/quotation/${quote.id}`;
@@ -791,22 +815,29 @@ export async function sendQuotationEmailAction(payload: {
       proposalUrl,
     });
 
-    // 5. Send via Resend with PDF Attachment
+    // 5. Send via Resend with Generated PDF + Selected Uploaded Supplier PDFs
+    const allAttachments = [
+      {
+        filename: attachmentFilename,
+        content: pdfBase64,
+      },
+      ...selectedUploadedPdfs.map((att) => ({
+        filename: att.filename,
+        content: att.content,
+      })),
+    ];
+
     const sendResult = await sendCustomerEmail({
       to: payload.recipientEmail,
       toName: recipientName,
       subject: emailSubject,
       customHtml: emailHtml,
       quotationRef: quote.quotationNumber,
-      attachments: [
-        {
-          filename: attachmentFilename,
-          content: pdfBase64,
-        },
-      ],
+      attachments: allAttachments,
     });
 
-    // 6. Record Email Log in Database
+    // 6. Record Email Log in Database + Repo
+    const allAttachmentNames = allAttachments.map((a) => a.filename).join(', ');
     const log = crmRepo.recordQuotationEmailLog({
       quotationId: quote.id,
       snapshotId: snapshot.id,
@@ -817,14 +848,38 @@ export async function sendQuotationEmailAction(payload: {
       status: sendResult.success ? (sendResult.providerStatus === 'SIMULATED' ? 'SIMULATED' : 'SENT') : 'FAILED',
       providerMessageId: sendResult.messageId,
       errorMessage: sendResult.error,
-      attachmentFilename,
+      attachmentFilename: allAttachmentNames,
       sentByUserId: actor.id,
       sentByName: actor.fullName,
     });
 
-    // 7. Transition status to SENT if current is DRAFT
+    try {
+      await prisma.quotationEmailLog.create({
+        data: {
+          quotationId: quote.id,
+          recipientEmail: payload.recipientEmail,
+          recipientName,
+          subject: emailSubject,
+          messageBody: payload.customMessage || 'Standard Proposal Email with PDF Attachment',
+          status: sendResult.success ? (sendResult.providerStatus === 'SIMULATED' ? 'SIMULATED' : 'SENT') : 'FAILED',
+          providerMessageId: sendResult.messageId || null,
+          errorMessage: sendResult.error || null,
+          attachmentFilename: allAttachmentNames,
+        },
+      });
+    } catch (logErr) {
+      console.warn('[Prisma quotationEmailLog Notice]:', logErr);
+    }
+
+    // 7. Transition status to SENT ONLY if email send succeeded
     if (quote.status === 'DRAFT' && sendResult.success) {
       crmRepo.updateQuotationStatus(quote.id, 'SENT', actor.id, `Dispatched via email to ${payload.recipientEmail}`);
+      try {
+        await prisma.quotation.updateMany({
+          where: { OR: [{ id: quote.id }, { quotationReference: quote.quotationNumber }] },
+          data: { status: 'SENT', sentAt: new Date() },
+        });
+      } catch {}
     }
 
     return {
@@ -848,49 +903,11 @@ export async function sendQuotationEmailAction(payload: {
  */
 export async function searchCrmCustomersAndLeadsAction(query: string) {
   try {
-    const qLower = (query || '').toLowerCase().trim();
-    const allCustomers = crmRepo.getCustomers();
-    const allLeads = crmRepo.getLeads();
-
-    const matchedCustomers = allCustomers
-      .filter((c) => {
-        if (!qLower) return true;
-        return (
-          c.fullName.toLowerCase().includes(qLower) ||
-          c.phoneNumber.includes(qLower) ||
-          (c.email && c.email.toLowerCase().includes(qLower))
-        );
-      })
-      .slice(0, 10);
-
-    const matchedLeads = allLeads
-      .filter((l) => {
-        if (!qLower) return true;
-        const ref = (l.referenceId || '').toLowerCase();
-        const cust = crmRepo.getCustomerById(l.customerId);
-        const name = (cust?.fullName || '').toLowerCase();
-        return ref.includes(qLower) || name.includes(qLower);
-      })
-      .map((l) => {
-        const cust = crmRepo.getCustomerById(l.customerId);
-        return {
-          id: l.id,
-          referenceId: l.referenceId,
-          serviceType: l.serviceType,
-          stage: l.stage,
-          customerName: cust?.fullName || 'Unknown Customer',
-          customerPhone: cust?.phoneNumber || '',
-          customerEmail: cust?.email || null,
-          packageDetail: l.packageDetail,
-          customHolidayDetail: l.customHolidayDetail,
-        };
-      })
-      .slice(0, 10);
-
+    const res = await searchCustomersAndLeadsFromDbAndRepo(query);
     return {
       success: true,
-      customers: matchedCustomers,
-      leads: matchedLeads,
+      customers: res.customers,
+      leads: res.leads,
     };
   } catch (err: any) {
     console.error('searchCrmCustomersAndLeadsAction error:', err);

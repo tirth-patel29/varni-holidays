@@ -369,11 +369,24 @@ export async function getQuotationDetailsAction(quotationId: string) {
           lead: true,
           lineItems: true,
           createdByUser: true,
+          attachments: {
+            select: {
+              id: true,
+              quotationId: true,
+              fileName: true,
+              fileSize: true,
+              mimeType: true,
+              downloadToken: true,
+              createdAt: true,
+            },
+            orderBy: { createdAt: 'asc' },
+          },
         },
       });
 
       if (dbQuo) {
         const snap = dbQuo.pricingSnapshotJson as any;
+        const flightDetails = (dbQuo.flightDetailsJson as any) || undefined;
         const lineItems = dbQuo.lineItems.map((li) => ({
           itemOrder: li.itemOrder,
           description: li.title || li.description || 'Travel Service',
@@ -388,12 +401,23 @@ export async function getQuotationDetailsAction(quotationId: string) {
           quotation: {
             id: dbQuo.id,
             quotationNumber: dbQuo.quotationReference,
+            quotationType: dbQuo.quotationType || 'PACKAGE',
             leadId: dbQuo.leadId,
             customerId: dbQuo.customerId,
             createdByUserId: dbQuo.createdByUserId,
             createdByName: dbQuo.createdByUser?.fullName || 'Neel Patel',
             status: dbQuo.status,
-            title: snap?.title || dbQuo.customerNotes || 'Customized Travel Quotation',
+            title: dbQuo.title || snap?.title || dbQuo.customerNotes || 'Customized Travel Quotation',
+            destination: dbQuo.destination,
+            adultsCount: flightDetails?.adultsCount || dbQuo.adultsCount || 2,
+            childrenCount: flightDetails?.childrenCount ?? dbQuo.childrenCount ?? 0,
+            infantsCount: flightDetails?.infantsCount ?? 0,
+            currency: flightDetails?.currency || 'INR',
+            flightDetails,
+            attachments: dbQuo.attachments.map((a) => ({
+              ...a,
+              createdAt: a.createdAt.toISOString(),
+            })),
             subtotalInr: Number(dbQuo.subtotalAmountInr || dbQuo.totalAmountInr),
             taxesInr: Number(dbQuo.taxAmountInr || 0),
             discountInr: Number(dbQuo.discountAmountInr || 0),

@@ -869,6 +869,7 @@ model Quotation {
   exclusions         String[] @default([])
   itineraryJson      Json?
   hotelDetailsJson   Json?
+  flightDetailsJson  Json?
 
   customerAcceptedAt  DateTime?
   customerRejectedAt  DateTime?
@@ -882,16 +883,34 @@ model Quotation {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
-  lineItems QuotationLineItem[]
-  snapshots QuotationSnapshot[]
-  emailLogs QuotationEmailLog[]
-  booking   Booking?
-  staffTasks StaffTask[]
+  lineItems   QuotationLineItem[]
+  snapshots   QuotationSnapshot[]
+  emailLogs   QuotationEmailLog[]
+  attachments QuotationAttachment[]
+  booking     Booking?
+  staffTasks  StaffTask[]
 
   @@index([leadId])
   @@index([customerId])
   @@index([parentQuotationId])
   @@map("quotations")
+}
+
+model QuotationAttachment {
+  id          String    @id @default(uuid())
+  quotationId String
+  quotation   Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+
+  fileName         String
+  fileSize         Int
+  mimeType         String    @default("application/pdf")
+  fileData         String    @db.Text // Base64 encoded PDF
+  downloadToken    String    @unique
+  uploadedByUserId String?
+  createdAt        DateTime  @default(now())
+
+  @@index([quotationId])
+  @@map("quotation_attachments")
 }
 
 model QuotationSnapshot {

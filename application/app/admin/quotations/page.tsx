@@ -214,6 +214,7 @@ export default function AdminQuotationsDashboardPage() {
             >
               <option value="ALL">All Quotation Types</option>
               <option value="PACKAGE">Tour Package Quotations</option>
+              <option value="FLIGHT">Flight Quotations</option>
               <option value="HOTEL">Hotel Stay Quotations</option>
               <option value="CUSTOM">Custom Holiday Quotations</option>
             </select>

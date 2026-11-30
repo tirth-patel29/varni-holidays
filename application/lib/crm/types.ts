@@ -226,10 +226,76 @@ export interface QuotationEmailLogRecord {
   sentAt: string;
 }
 
+export interface FlightQuotationSegment {
+  id: string;
+  segmentOrder: number;
+  airlineName: string;
+  flightNumber: string;
+  origin: string; // Airport code & city, e.g. "AMD - Ahmedabad"
+  destination: string; // Airport code & city, e.g. "DXB - Dubai"
+  departureDate: string; // YYYY-MM-DD
+  departureTime: string; // HH:mm
+  arrivalDate: string; // YYYY-MM-DD
+  arrivalTime: string; // HH:mm
+  cabinClass: 'ECONOMY' | 'PREMIUM_ECONOMY' | 'BUSINESS' | 'FIRST' | string;
+  checkInBaggage: string; // e.g. "30 Kg"
+  cabinBaggage: string; // e.g. "7 Kg"
+  stops: number; // 0 = Non-stop
+  transitInfo?: string; // e.g. "2h 15m layover at BOM"
+  remarks?: string;
+}
+
+export interface FlightQuotationPricing {
+  baseFarePerPax: number;
+  adultsCount: number;
+  childrenCount: number;
+  infantsCount: number;
+  taxesAndFees: number;
+  additionalCharges: number;
+  discountType: 'FIXED' | 'PERCENTAGE';
+  discountValue: number;
+  discountInr: number;
+  subtotalInr: number;
+  totalAmountInr: number;
+  fareRemarks?: string;
+}
+
+export interface FlightQuotationOption {
+  id: string;
+  optionLabel: string; // e.g. "Option 1"
+  isRecommended?: boolean;
+  airlineSummary?: string; // e.g. "Emirates • Non-stop"
+  segments: FlightQuotationSegment[];
+  pricing: FlightQuotationPricing;
+}
+
+export interface FlightQuotationDetails {
+  tripType: 'ONE_WAY' | 'ROUND_TRIP' | 'MULTI_CITY';
+  adultsCount: number;
+  childrenCount: number;
+  infantsCount: number;
+  currency: string; // Default "INR"
+  quotationDate: string; // YYYY-MM-DD
+  recommendedOptionId?: string | null;
+  fareRemarks?: string;
+  options: FlightQuotationOption[];
+}
+
+export interface QuotationAttachmentMeta {
+  id: string;
+  quotationId: string;
+  fileName: string;
+  fileSize: number;
+  mimeType: string;
+  downloadToken: string;
+  uploadedByUserId?: string | null;
+  createdAt: string;
+}
+
 export interface QuotationRecord {
   id: string;
   quotationNumber: string; // "VH-QUO-202611-0001"
-  quotationType?: 'PACKAGE' | 'HOTEL' | 'CUSTOM';
+  quotationType?: 'PACKAGE' | 'HOTEL' | 'CUSTOM' | 'FLIGHT';
   version?: number;
   revisionNumber?: number;
   parentQuotationId?: string | null;
@@ -250,7 +316,10 @@ export interface QuotationRecord {
   travelEndDate?: string | null;
   adultsCount?: number;
   childrenCount?: number;
+  infantsCount?: number;
   roomsCount?: number;
+  currency?: string;
+  quotationDate?: string;
   hotelCategory?: string | null;
   mealPlan?: string | null;
   transportType?: string | null;
@@ -289,6 +358,8 @@ export interface QuotationRecord {
     checkOutTime?: string;
     perks?: string[];
   };
+  flightDetails?: FlightQuotationDetails;
+  attachments?: QuotationAttachmentMeta[];
   internalNotes?: string;
   customerNotes?: string;
   immutableSnapshotJson?: string;
