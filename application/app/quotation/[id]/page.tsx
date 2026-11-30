@@ -222,9 +222,12 @@ export default function PublicQuotationViewPage() {
 
           <div className="md:text-right">
             <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block mb-1">
-              Tour Package & Specialist
+              {q.quotationType === 'FLIGHT' ? 'Flight Quotation & Specialist' : 'Tour Package & Specialist'}
             </span>
             <div className="text-sm font-bold text-slate-950">{q.title}</div>
+            {q.quotationType === 'FLIGHT' && q.destination && (
+              <div className="text-slate-600 mt-0.5">Route: <strong className="text-slate-800">{q.destination}</strong></div>
+            )}
             <div className="text-slate-600 mt-0.5">Specialist: <strong className="text-slate-800">{q.createdByName || 'Neel Patel'}</strong></div>
             <div className="text-slate-500">Concierge Desk: Varni Holidays Anand HQ</div>
           </div>
@@ -326,9 +329,53 @@ export default function PublicQuotationViewPage() {
                       </tbody>
                     </table>
                   </div>
+
+                  {/* Per-Option Fare Breakdown */}
+                  <div className="bg-slate-50 border border-slate-200 rounded p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-x-3 text-slate-600">
+                      {(() => {
+                        const p = opt.pricing || {};
+                        const totalPax = Math.max(1, (p.adultsCount || 1) + (p.childrenCount || 0) + (p.infantsCount || 0));
+                        const baseTotal = Math.round((p.baseFarePerPax || 0) * totalPax * 100) / 100;
+                        return (
+                          <>
+                            <span>
+                              Base ({curr} {Number(p.baseFarePerPax || 0).toLocaleString('en-IN')} × {totalPax} Pax):{' '}
+                              <strong className="font-mono text-slate-900">{curr} {baseTotal.toLocaleString('en-IN')}</strong>
+                            </span>
+                            <span>
+                              Taxes & Fees: <strong className="font-mono text-slate-900">{curr} {Number(p.taxesAndFees || 0).toLocaleString('en-IN')}</strong>
+                            </span>
+                            {p.additionalCharges > 0 && (
+                              <span>
+                                Addl: <strong className="font-mono text-slate-900">{curr} {Number(p.additionalCharges).toLocaleString('en-IN')}</strong>
+                              </span>
+                            )}
+                            {p.discountInr > 0 && (
+                              <span className="text-emerald-700">
+                                Discount: <strong className="font-mono">-{curr} {Number(p.discountInr).toLocaleString('en-IN')}</strong>
+                              </span>
+                            )}
+                          </>
+                        );
+                      })()}
+                    </div>
+                    {opt.pricing?.fareRemarks && (
+                      <span className="text-[11px] italic text-slate-500">{opt.pricing.fareRemarks}</span>
+                    )}
+                  </div>
                 </div>
               );
             })}
+
+            {q.flightDetails?.fareRemarks && (
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 text-xs text-slate-700">
+                <span className="font-bold uppercase text-[10px] tracking-wider text-slate-600 block mb-1">
+                  Fare & Baggage Notes
+                </span>
+                <p>{q.flightDetails.fareRemarks}</p>
+              </div>
+            )}
 
             {q.attachments && q.attachments.length > 0 && (
               <div className="no-print bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-2">
@@ -385,7 +432,9 @@ export default function PublicQuotationViewPage() {
         </div>
         )}
 
-        {/* Financial Totals Breakdown */}
+        {/* Financial Totals Breakdown (Non-Flight) */}
+        {q.quotationType !== 'FLIGHT' && (
+        <>
         <div className="bg-slate-50 rounded-lg p-5 border border-slate-200 flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="space-y-1 text-xs">
             <div className="flex items-center gap-1.5 font-semibold text-emerald-800">
@@ -463,6 +512,8 @@ export default function PublicQuotationViewPage() {
             </ul>
           </div>
         </div>
+        </>
+        )}
 
         {/* Bank & Payment Details */}
         <div className="bg-slate-50 p-4 rounded-lg border border-slate-200 text-xs">

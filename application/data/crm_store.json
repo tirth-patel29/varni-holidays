@@ -714,7 +714,58 @@
     }
   ],
   "followUps": [],
-  "quotations": [],
+  "quotations": [
+    {
+      "id": "quo-1796052535868-240",
+      "quotationNumber": "VH-QUO-202611-0002",
+      "quotationType": "FLIGHT",
+      "version": 1,
+      "revisionNumber": 0,
+      "parentQuotationId": null,
+      "leadId": "",
+      "customerId": "1bbd090f-4c4d-44f9-978c-5b01397ecc11",
+      "customerName": "NIKE",
+      "customerEmail": "neel248@gmail.com",
+      "customerPhone": "9033986542",
+      "createdByUserId": "1b7ae673-64bb-4ab8-9755-3c6dc56e67ca",
+      "createdByName": "Neel Patel",
+      "status": "DRAFT",
+      "title": "Ahmedabad to Dubai 3-Option Flight Proposal",
+      "destination": "AMD - Ahmedabad -> DXB - Dubai",
+      "adultsCount": 2,
+      "childrenCount": 0,
+      "roomsCount": 1,
+      "basePriceInr": 52000,
+      "transportChargesInr": 0,
+      "additionalServicesInr": 0,
+      "extraChargesInr": 0,
+      "discountType": "FIXED",
+      "discountValue": 0,
+      "discountInr": 1000,
+      "taxPercent": 0,
+      "taxesInr": 8000,
+      "subtotalInr": 52000,
+      "totalAmountInr": 51000,
+      "validUntil": "2026-12-07T15:28:55.451Z",
+      "terms": "Flight Quotation Terms: Airfares & seat availability are dynamic until ticket issuance. 100% payment required prior to PNR ticketing.",
+      "inclusions": [],
+      "exclusions": [],
+      "itineraryDays": [],
+      "lineItems": [
+        {
+          "itemOrder": 1,
+          "description": "Base Accommodation & Tour Plan (2 Adults, 1 Room)",
+          "serviceCategory": "BASE_SERVICE",
+          "quantity": 1,
+          "unitPriceInr": 0,
+          "totalAmountInr": 0
+        }
+      ],
+      "createdAt": "2026-11-30T15:28:56.119Z",
+      "updatedAt": "2026-11-30T15:28:56.119Z",
+      "immutableSnapshotJson": "{\"id\":\"quo-1796052535868-240\",\"quotationNumber\":\"VH-QUO-202611-0002\",\"quotationType\":\"FLIGHT\",\"version\":1,\"revisionNumber\":0,\"parentQuotationId\":null,\"leadId\":\"\",\"customerId\":\"1bbd090f-4c4d-44f9-978c-5b01397ecc11\",\"customerName\":\"NIKE\",\"customerEmail\":\"neel248@gmail.com\",\"customerPhone\":\"9033986542\",\"createdByUserId\":\"1b7ae673-64bb-4ab8-9755-3c6dc56e67ca\",\"createdByName\":\"Neel Patel\",\"status\":\"DRAFT\",\"title\":\"Ahmedabad to Dubai 3-Option Flight Proposal\",\"destination\":\"AMD - Ahmedabad -> DXB - Dubai\",\"adultsCount\":2,\"childrenCount\":0,\"roomsCount\":1,\"basePriceInr\":52000,\"transportChargesInr\":0,\"additionalServicesInr\":0,\"extraChargesInr\":0,\"discountType\":\"FIXED\",\"discountValue\":0,\"discountInr\":1000,\"taxPercent\":0,\"taxesInr\":8000,\"subtotalInr\":52000,\"totalAmountInr\":51000,\"validUntil\":\"2026-12-07T15:28:55.451Z\",\"terms\":\"Flight Quotation Terms: Airfares & seat availability are dynamic until ticket issuance. 100% payment required prior to PNR ticketing.\",\"inclusions\":[],\"exclusions\":[],\"itineraryDays\":[],\"lineItems\":[{\"itemOrder\":1,\"description\":\"Base Accommodation & Tour Plan (2 Adults, 1 Room)\",\"serviceCategory\":\"BASE_SERVICE\",\"quantity\":1,\"unitPriceInr\":0,\"totalAmountInr\":0}],\"createdAt\":\"2026-11-30T15:28:56.119Z\",\"updatedAt\":\"2026-11-30T15:28:56.119Z\"}"
+    }
+  ],
   "quotationSnapshots": [
     {
       "id": "qsnap-1794546667720-836",
@@ -778,9 +829,55 @@
     }
   ],
   "bookings": [],
-  "auditLogs": [],
+  "auditLogs": [
+    {
+      "userId": "1b7ae673-64bb-4ab8-9755-3c6dc56e67ca",
+      "userEmail": "neel@varniholidays.com",
+      "action": "QUOTATION_CREATED",
+      "entityType": "Quotation",
+      "entityId": "quo-1796052535868-240",
+      "details": "Generated quotation VH-QUO-202611-0002 for NIKE (51,000).",
+      "ipAddress": "127.0.0.1",
+      "id": "aud-1796052536609-287",
+      "createdAt": "2026-11-30T15:28:56.609Z"
+    },
+    {
+      "userId": "1b7ae673-64bb-4ab8-9755-3c6dc56e67ca",
+      "userEmail": "Neel Patel",
+      "action": "QUOTATION_CREATED",
+      "entityType": "QUOTATION",
+      "entityId": "quo-1796052535868-240",
+      "details": "Created quotation VH-QUO-202611-0002 for customer NIKE (Amount: ₹51000)",
+      "ipAddress": "127.0.0.1 (Internal CRM)",
+      "id": "aud-1796052536119-338",
+      "createdAt": "2026-11-30T15:28:56.119Z"
+    }
+  ],
   "packageCosts": [],
   "syncJobs": [
+    {
+      "id": "sync-1796052536132-8854",
+      "eventType": "QUOTATION_CREATED",
+      "targetTab": "QUOTATIONS",
+      "entityId": "quo-1796052535868-240",
+      "payload": {
+        "quotationReference": "VH-QUO-202611-0002",
+        "leadReference": "N/A",
+        "customerName": "NIKE",
+        "customerPhone": "9033986542",
+        "title": "Ahmedabad to Dubai 3-Option Flight Proposal",
+        "totalAmount": 51000,
+        "status": "DRAFT",
+        "validUntil": "7/12/2026",
+        "createdBy": "Neel Patel",
+        "createdAt": "30/11/2026"
+      },
+      "status": "PENDING",
+      "retryCount": 0,
+      "maxRetries": 5,
+      "scheduledAt": "2026-11-30T15:28:56.132Z",
+      "createdAt": "2026-11-30T15:28:56.132Z"
+    },
     {
       "id": "sync-1794546668512-2477",
       "eventType": "QUOTATION_UPDATED",

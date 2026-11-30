@@ -339,14 +339,143 @@ Warm regards,
 
             <div className="md:text-right">
               <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block mb-1">
-                Destination Itinerary & Specialist
+                {q?.quotationType === 'FLIGHT' ? 'Flight Quotation & Specialist' : 'Destination Itinerary & Specialist'}
               </span>
               <div className="text-sm font-bold text-slate-950">{q?.title}</div>
+              {q?.quotationType === 'FLIGHT' && q?.destination && (
+                <div className="text-slate-600 mt-0.5">Route: <strong className="text-slate-800">{q.destination}</strong></div>
+              )}
               <div className="text-slate-600 mt-0.5">Specialist: <strong className="text-slate-800">{q?.createdByName || 'Neel Patel (Super Admin)'}</strong></div>
               <div className="text-slate-500">Service: Varni Premium Leisure Desk</div>
             </div>
           </div>
 
+          {/* Flight Options OR Tour Package Itemized Services */}
+          {q?.quotationType === 'FLIGHT' && q?.flightDetails ? (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs uppercase font-bold tracking-wider text-slate-700">
+                  Flight Options ({q.flightDetails.options?.length || 0}) •{' '}
+                  {String(q.flightDetails.tripType || 'ONE_WAY').replace(/_/g, ' ')}
+                </h3>
+                <span className="text-xs text-slate-600 font-medium">
+                  Passengers: {q.flightDetails.adultsCount} Adult(s)
+                  {q.flightDetails.childrenCount > 0 ? `, ${q.flightDetails.childrenCount} Child(ren)` : ''}
+                  {q.flightDetails.infantsCount > 0 ? `, ${q.flightDetails.infantsCount} Infant(s)` : ''}
+                </span>
+              </div>
+
+              {(q.flightDetails.options || []).map((opt: any, optIdx: number) => {
+                const isRec = Boolean(opt.isRecommended || q.flightDetails.recommendedOptionId === opt.id);
+                const curr = q.flightDetails.currency || q.currency || 'INR';
+                const p = opt.pricing || {};
+                const totalPax = Math.max(1, (p.adultsCount || 1) + (p.childrenCount || 0) + (p.infantsCount || 0));
+                const baseTotal = Math.round((p.baseFarePerPax || 0) * totalPax * 100) / 100;
+                return (
+                  <div
+                    key={opt.id || optIdx}
+                    className={`rounded-lg border p-4 space-y-3 ${
+                      isRec ? 'border-amber-400 bg-amber-50/30' : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-sm text-slate-950">
+                          {opt.optionLabel || `Option ${optIdx + 1}`}
+                        </span>
+                        {opt.airlineSummary && (
+                          <span className="text-xs text-slate-500">• {opt.airlineSummary}</span>
+                        )}
+                        {isRec && (
+                          <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-amber-100 text-amber-900 border border-amber-300">
+                            Recommended
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-mono text-base font-extrabold text-emerald-700">
+                        {curr} {Number(p.totalAmountInr || 0).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="print-table w-full text-xs text-left">
+                        <thead>
+                          <tr className="bg-slate-100 text-slate-700 text-[10px] uppercase">
+                            <th className="py-2 px-2.5">Airline & Flight</th>
+                            <th className="py-2 px-2.5">Route</th>
+                            <th className="py-2 px-2.5">Departure</th>
+                            <th className="py-2 px-2.5">Arrival</th>
+                            <th className="py-2 px-2.5">Class & Stops</th>
+                            <th className="py-2 px-2.5">Baggage</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {(opt.segments || []).map((seg: any, sIdx: number) => (
+                            <tr key={seg.id || sIdx}>
+                              <td className="py-2 px-2.5">
+                                <div className="font-semibold text-slate-900">{seg.airlineName}</div>
+                                <div className="font-mono text-[11px] text-slate-500">{seg.flightNumber}</div>
+                              </td>
+                              <td className="py-2 px-2.5">
+                                <div className="font-medium text-slate-900">{seg.origin} → {seg.destination}</div>
+                                {(seg.transitInfo || seg.remarks) && (
+                                  <div className="text-[11px] text-slate-500">
+                                    {[seg.transitInfo, seg.remarks].filter(Boolean).join(' • ')}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2 px-2.5 font-mono">
+                                <div>{seg.departureDate}</div>
+                                <div className="text-[11px] text-slate-500">{seg.departureTime || '--:--'}</div>
+                              </td>
+                              <td className="py-2 px-2.5 font-mono">
+                                <div>{seg.arrivalDate}</div>
+                                <div className="text-[11px] text-slate-500">{seg.arrivalTime || '--:--'}</div>
+                              </td>
+                              <td className="py-2 px-2.5">
+                                <div>{String(seg.cabinClass || 'ECONOMY').replace(/_/g, ' ')}</div>
+                                <div className="text-[11px] text-slate-500">
+                                  {Number(seg.stops || 0) === 0 ? 'Non-stop' : `${seg.stops} Stop(s)`}
+                                </div>
+                              </td>
+                              <td className="py-2 px-2.5 text-[11px]">
+                                <div>Chk: {seg.checkInBaggage || 'N/A'}</div>
+                                <div className="text-slate-500">Cab: {seg.cabinBaggage || 'N/A'}</div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="bg-slate-50 border border-slate-200 rounded p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-x-3 text-slate-600">
+                        <span>
+                          Base ({curr} {Number(p.baseFarePerPax || 0).toLocaleString('en-IN')} × {totalPax} Pax):{' '}
+                          <strong className="font-mono text-slate-900">{curr} {baseTotal.toLocaleString('en-IN')}</strong>
+                        </span>
+                        <span>
+                          Taxes: <strong className="font-mono text-slate-900">{curr} {Number(p.taxesAndFees || 0).toLocaleString('en-IN')}</strong>
+                        </span>
+                        {p.additionalCharges > 0 && (
+                          <span>
+                            Addl: <strong className="font-mono text-slate-900">{curr} {Number(p.additionalCharges).toLocaleString('en-IN')}</strong>
+                          </span>
+                        )}
+                        {p.discountInr > 0 && (
+                          <span className="text-emerald-700">
+                            Discount: <strong className="font-mono">-{curr} {Number(p.discountInr).toLocaleString('en-IN')}</strong>
+                          </span>
+                        )}
+                      </div>
+                      {p.fareRemarks && <span className="text-[11px] italic text-slate-500">{p.fareRemarks}</span>}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+          <>
           {/* Itemized Line Items Table */}
           <div>
             <h3 className="text-xs uppercase font-bold tracking-wider text-slate-700 mb-2">Itemized Services & Tour Specifications</h3>
@@ -460,6 +589,8 @@ Warm regards,
               </ul>
             </div>
           </div>
+          </>
+          )}
 
           {/* Bank Transfer & Payment Details */}
           <div className="bg-slate-50 p-4 rounded-lg border border-slate-200 text-xs">

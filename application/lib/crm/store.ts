@@ -736,6 +736,8 @@ class CrmRepository {
   }
 
   public createQuotation(data: {
+    id?: string;
+    quotationNumber?: string;
     quotationType?: 'PACKAGE' | 'HOTEL' | 'CUSTOM' | 'FLIGHT';
     leadId?: string;
     leadReferenceId?: string;
@@ -810,7 +812,7 @@ class CrmRepository {
   }): QuotationRecord {
     const yearMonth = new Date().toISOString().slice(0, 7).replace('-', '');
     const seq = (this.state.quotations.length + 1).toString().padStart(4, '0');
-    const quotationNumber = `VH-QUO-${yearMonth}-${seq}`;
+    const quotationNumber = data.quotationNumber || `VH-QUO-${yearMonth}-${seq}`;
 
     // Look up customer if not provided
     const customer = this.getCustomerById(data.customerId);
@@ -819,7 +821,7 @@ class CrmRepository {
     const customerEmail = data.customerEmail !== undefined ? data.customerEmail : (customer?.email || null);
 
     const quote: QuotationRecord = {
-      id: `quo-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      id: data.id || `quo-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       quotationNumber,
       quotationType: data.quotationType || 'PACKAGE',
       version: 1,

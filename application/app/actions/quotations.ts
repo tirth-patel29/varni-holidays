@@ -6,6 +6,7 @@ import { QuotationRecord } from '@/lib/crm/types';
 import { calculateQuotationPricing, QuotationPricingInput } from '@/lib/quotations/pricing';
 import type { FlightQuotationDetails } from '@/lib/crm/types';
 import {
+  generateUniqueQuotationReference,
   listQuotationsFromDbAndRepo,
   loadQuotationFull,
   normalizeFlightQuotationDetails,
@@ -268,14 +269,129 @@ export async function createQuotationAction(payload: {
       ? new Date(payload.validUntil).toISOString()
       : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
+    // Persist to Neon Postgres Prisma FIRST with a DB-unique quotationReference
+    let dbCust = await prisma.customer.findFirst({
+      where: {
+        OR: [
+          { id: customerId },
+          { phoneNumber: payload.customerPhone.trim() },
+          { phoneNumber: { contains: payload.customerPhone.trim().slice(-10) } },
+        ],
+      },
+    });
+    if (!dbCust) {
+      dbCust = await prisma.customer.create({
+        data: {
+          id: customerId.startsWith('cust-') ? undefined : customerId,
+          fullName: payload.customerName.trim(),
+          phoneNumber: payload.customerPhone.trim(),
+          normalizedPhone: payload.customerPhone.trim().replace(/\D/g, ''),
+          email: payload.customerEmail?.trim() || null,
+          city: payload.city?.trim() || null,
+        },
+      });
+    }
+
+    let dbUser = await prisma.user.findFirst({
+      where: {
+        OR: [{ id: payload.actorId }, { email: actor.email }],
+      },
+    });
+    if (!dbUser) {
+      dbUser = await prisma.user.findFirst({ where: { isDeleted: false } });
+    }
+    if (!dbUser) {
+      throw new Error('No active staff user found in database to own this quotation.');
+    }
+
+    let validLeadId: string | null = null;
+    if (payload.leadId) {
+      const dbLead = await prisma.lead.findUnique({ where: { id: payload.leadId } });
+      if (dbLead) validLeadId = dbLead.id;
+    }
+
+    const quoteId = `quo-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    let dbQuo: any = null;
+    let lastDbErr: any = null;
+
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const uniqueRef = await generateUniqueQuotationReference('VH-QUO', attempt);
+      try {
+        dbQuo = await prisma.quotation.create({
+          data: {
+            id: quoteId,
+            quotationReference: uniqueRef,
+            quotationType: payload.quotationType || 'PACKAGE',
+            version: 1,
+            revisionNumber: 0,
+            leadId: validLeadId,
+            customerId: dbCust.id,
+            createdByUserId: dbUser.id,
+            status: 'DRAFT',
+            validUntil: new Date(validUntilDate),
+            currency: normalizedFlight ? normalizedFlight.flightDetails.currency : (payload.currency || 'INR'),
+            title: payload.title,
+            destination: finalDestination,
+            durationNights: payload.durationNights,
+            durationDays: payload.durationDays,
+            travelStartDate: payload.travelStartDate ? new Date(payload.travelStartDate) : null,
+            travelEndDate: payload.travelEndDate ? new Date(payload.travelEndDate) : null,
+            adultsCount: normalizedFlight ? normalizedFlight.flightDetails.adultsCount : calc.adultsCount,
+            childrenCount: normalizedFlight ? normalizedFlight.flightDetails.childrenCount : calc.childrenCount,
+            roomsCount: calc.roomsCount || 1,
+            hotelCategory: payload.hotelCategory,
+            mealPlan: payload.mealPlan,
+            transportType: payload.transportType,
+            sourcePackageSlug: payload.sourcePackageSlug,
+            sourceHotelId: payload.sourceHotelId,
+            basePriceAmountInr: calc.basePriceInr || 0,
+            transportAmountInr: calc.transportChargesInr || 0,
+            extraChargesAmountInr: calc.extraChargesInr || 0,
+            discountType: calc.discountType || 'FIXED',
+            discountValue: calc.discountValue || 0,
+            discountAmountInr: finalDiscountInr || 0,
+            taxPercent: calc.taxPercent !== undefined ? calc.taxPercent : 5,
+            subtotalAmountInr: finalSubtotalInr || 0,
+            taxAmountInr: finalTaxesInr || 0,
+            totalAmountInr: finalTotalInr || 0,
+            termsAndConditions:
+              payload.terms ||
+              (isFlightQuote
+                ? 'Flight Quotation Terms: Airfares & seat availability are dynamic until ticket issuance. 100% payment required prior to PNR ticketing.'
+                : 'Standard Varni Holidays Terms: 25% booking advance, 50% upon voucher issuance, balance 7 days prior to travel. Cancellation penalties apply as per hotel & airline policies.'),
+            customerNotes: payload.customerNotes,
+            internalNotes: payload.internalNotes,
+            inclusions: payload.inclusions || [],
+            exclusions: payload.exclusions || [],
+            itineraryJson: (payload.itineraryDays as any) || undefined,
+            hotelDetailsJson: (payload.hotelDetails as any) || undefined,
+            flightDetailsJson: (normalizedFlight ? normalizedFlight.flightDetails : undefined) as any,
+            pricingSnapshotJson: calc as any,
+          },
+        });
+        break;
+      } catch (err: any) {
+        lastDbErr = err;
+        if (err?.code !== 'P2002') {
+          throw err;
+        }
+      }
+    }
+
+    if (!dbQuo) {
+      throw new Error(lastDbErr?.message || 'Failed to persist quotation in PostgreSQL');
+    }
+
     const quote = crmRepo.createQuotation({
+      id: dbQuo.id,
+      quotationNumber: dbQuo.quotationReference,
       quotationType: payload.quotationType,
       leadId: payload.leadId,
-      customerId,
+      customerId: dbCust.id,
       customerName: payload.customerName,
       customerEmail: payload.customerEmail,
       customerPhone: payload.customerPhone,
-      createdByUserId: actor.id,
+      createdByUserId: dbUser.id,
       createdByName: actor.fullName,
       title: payload.title,
       destination: finalDestination,
@@ -308,11 +424,7 @@ export async function createQuotationAction(payload: {
       totalAmountInr: finalTotalInr,
 
       validUntil: validUntilDate,
-      terms:
-        payload.terms ||
-        (isFlightQuote
-          ? 'Flight Quotation Terms: Airfares & seat availability are dynamic until ticket issuance. 100% payment required prior to PNR ticketing.'
-          : 'Standard Varni Holidays Terms: 25% booking advance, 50% upon voucher issuance, balance 7 days prior to travel. Cancellation penalties apply as per hotel & airline policies.'),
+      terms: dbQuo.termsAndConditions || '',
       inclusions: payload.inclusions || [],
       exclusions: payload.exclusions || [],
       itineraryDays: payload.itineraryDays || [],
@@ -323,98 +435,6 @@ export async function createQuotationAction(payload: {
       lineItems: calc.lineItems,
     });
 
-    // Persist to Neon Postgres Prisma
-    try {
-      let dbCust = await prisma.customer.findFirst({
-        where: {
-          OR: [
-            { id: customerId },
-            { phoneNumber: payload.customerPhone.trim() },
-            { phoneNumber: { contains: payload.customerPhone.trim().slice(-10) } },
-          ],
-        },
-      });
-      if (!dbCust) {
-        dbCust = await prisma.customer.create({
-          data: {
-            id: customerId.startsWith('cust-') ? undefined : customerId,
-            fullName: payload.customerName.trim(),
-            phoneNumber: payload.customerPhone.trim(),
-            normalizedPhone: payload.customerPhone.trim().replace(/\D/g, ''),
-            email: payload.customerEmail?.trim() || null,
-            city: payload.city?.trim() || null,
-          },
-        });
-      }
-
-      let dbUser = await prisma.user.findFirst({
-        where: {
-          OR: [{ id: payload.actorId }, { email: actor.email }],
-        },
-      });
-      if (!dbUser) {
-        dbUser = await prisma.user.findFirst({ where: { isDeleted: false } });
-      }
-
-      let validLeadId: string | null = null;
-      if (payload.leadId) {
-        const dbLead = await prisma.lead.findUnique({ where: { id: payload.leadId } });
-        if (dbLead) validLeadId = dbLead.id;
-      }
-
-      if (dbCust && dbUser) {
-        await prisma.quotation.create({
-          data: {
-            id: quote.id,
-            quotationReference: quote.quotationNumber,
-            quotationType: quote.quotationType || 'PACKAGE',
-            version: quote.version || 1,
-            revisionNumber: quote.revisionNumber || 0,
-            leadId: validLeadId,
-            customerId: dbCust.id,
-            createdByUserId: dbUser.id,
-            status: 'DRAFT',
-            validUntil: new Date(validUntilDate),
-            title: quote.title,
-            destination: quote.destination,
-            durationNights: quote.durationNights,
-            durationDays: quote.durationDays,
-            travelStartDate: quote.travelStartDate ? new Date(quote.travelStartDate) : null,
-            travelEndDate: quote.travelEndDate ? new Date(quote.travelEndDate) : null,
-            adultsCount: quote.adultsCount || 2,
-            childrenCount: quote.childrenCount || 0,
-            roomsCount: quote.roomsCount || 1,
-            hotelCategory: quote.hotelCategory,
-            mealPlan: quote.mealPlan,
-            transportType: quote.transportType,
-            sourcePackageSlug: quote.sourcePackageSlug,
-            sourceHotelId: quote.sourceHotelId,
-            basePriceAmountInr: quote.basePriceInr || 0,
-            transportAmountInr: quote.transportChargesInr || 0,
-            extraChargesAmountInr: quote.extraChargesInr || 0,
-            discountType: quote.discountType || 'FIXED',
-            discountValue: quote.discountValue || 0,
-            discountAmountInr: quote.discountInr || 0,
-            taxPercent: quote.taxPercent !== undefined ? quote.taxPercent : 5,
-            subtotalAmountInr: quote.subtotalInr || 0,
-            taxAmountInr: quote.taxesInr || 0,
-            totalAmountInr: quote.totalAmountInr || 0,
-            termsAndConditions: quote.terms,
-            customerNotes: quote.customerNotes,
-            internalNotes: quote.internalNotes,
-            inclusions: quote.inclusions || [],
-            exclusions: quote.exclusions || [],
-            itineraryJson: (quote.itineraryDays as any) || undefined,
-            hotelDetailsJson: (quote.hotelDetails as any) || undefined,
-            flightDetailsJson: (quote.flightDetails as any) || undefined,
-            pricingSnapshotJson: calc as any,
-          },
-        });
-      }
-    } catch (dbErr: any) {
-      console.warn('[Prisma Quotation Persistence Notice]:', dbErr.message);
-    }
-
     // Immediate Google Sheets Sync
     try {
       googleSheetsSync.appendQuotation({
@@ -423,7 +443,7 @@ export async function createQuotationAction(payload: {
         customerName: payload.customerName,
         customerPhone: payload.customerPhone,
         proposalTitle: payload.title,
-        totalAmount: calc.totalPayableAmountInr,
+        totalAmount: finalTotalInr,
         status: 'DRAFT',
         validUntil: validUntilDate,
         createdBy: actor.fullName,
@@ -439,8 +459,8 @@ export async function createQuotationAction(payload: {
       action: 'QUOTATION_CREATED',
       entityType: 'Quotation',
       entityId: quote.id,
-      details: `Generated quotation ${quote.quotationNumber} for ${payload.customerName} (₹${calc.totalPayableAmountInr.toLocaleString()}).`,
-      afterDataJson: { quotationReference: quote.quotationNumber, totalAmount: calc.totalPayableAmountInr },
+      details: `Generated quotation ${quote.quotationNumber} for ${payload.customerName} (${finalTotalInr.toLocaleString()}).`,
+      afterDataJson: { quotationReference: quote.quotationNumber, totalAmount: finalTotalInr, quotationType: payload.quotationType },
     });
 
     return {
@@ -593,33 +613,97 @@ export async function updateQuotationDraftAction(
  */
 export async function createQuotationRevisionAction(id: string, actorId: string) {
   try {
-    const revision = crmRepo.createQuotationRevision(id, actorId);
+    const loaded = await loadQuotationFull(id);
+    if (!loaded.success || !loaded.quotation) {
+      return { success: false, error: 'Source quotation not found' };
+    }
+    const source = loaded.quotation;
+    const actor = DEFAULT_USERS.find((u) => u.id === actorId) || DEFAULT_USERS[0];
+    let dbUser = await prisma.user.findFirst({
+      where: { OR: [{ id: actorId }, { email: actor.email }] },
+    });
+    if (!dbUser) dbUser = await prisma.user.findFirst({ where: { isDeleted: false } });
+    if (!dbUser) return { success: false, error: 'No active staff user found' };
 
-    // Sync to Google Sheets
-    try {
-      googleSheetsSync.appendQuotation({
-        quotationReference: revision.quotationNumber,
-        leadReference: revision.leadId || revision.leadReferenceId,
-        customerName: revision.customerName || 'Valued Guest',
-        customerPhone: revision.customerPhone || '',
-        proposalTitle: revision.title,
-        totalAmount: revision.totalAmountInr,
-        status: revision.status,
-        validUntil: revision.validUntil,
-        createdBy: revision.createdByName,
-        createdAt: revision.createdAt,
-      }).catch((e: any) => console.warn('[Google Sheets Sync Notice]:', e.message));
-    } catch {}
+    const nextRev = (source.revisionNumber || 0) + 1;
+    const baseRef = source.quotationNumber.split('-R')[0];
+    let revRef = `${baseRef}-R${nextRev}`;
+    const existingRef = await prisma.quotation.findUnique({ where: { quotationReference: revRef } });
+    if (existingRef) {
+      revRef = await generateUniqueQuotationReference('VH-QUO');
+    }
+
+    const revId = `quo-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const dbRev = await prisma.quotation.create({
+      data: {
+        id: revId,
+        quotationReference: revRef,
+        quotationType: source.quotationType || 'PACKAGE',
+        version: (source.version || 1) + 1,
+        revisionNumber: nextRev,
+        parentQuotationId: source.id,
+        leadId: source.leadId || null,
+        customerId: source.customerId,
+        createdByUserId: dbUser.id,
+        status: 'DRAFT',
+        validUntil: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        currency: source.currency || 'INR',
+        title: source.title,
+        destination: source.destination,
+        durationNights: source.durationNights,
+        durationDays: source.durationDays,
+        travelStartDate: source.travelStartDate ? new Date(source.travelStartDate) : null,
+        travelEndDate: source.travelEndDate ? new Date(source.travelEndDate) : null,
+        adultsCount: source.adultsCount || 2,
+        childrenCount: source.childrenCount || 0,
+        roomsCount: source.roomsCount || 1,
+        hotelCategory: source.hotelCategory,
+        mealPlan: source.mealPlan,
+        transportType: source.transportType,
+        sourcePackageSlug: source.sourcePackageSlug,
+        sourceHotelId: source.sourceHotelId,
+        basePriceAmountInr: source.basePriceInr || 0,
+        transportAmountInr: source.transportChargesInr || 0,
+        extraChargesAmountInr: source.extraChargesInr || 0,
+        discountType: source.discountType || 'FIXED',
+        discountValue: source.discountValue || 0,
+        discountAmountInr: source.discountInr || 0,
+        taxPercent: source.taxPercent !== undefined ? source.taxPercent : 5,
+        subtotalAmountInr: source.subtotalInr || 0,
+        taxAmountInr: source.taxesInr || 0,
+        totalAmountInr: source.totalAmountInr || 0,
+        termsAndConditions: source.terms,
+        customerNotes: source.customerNotes,
+        internalNotes: source.internalNotes,
+        inclusions: source.inclusions || [],
+        exclusions: source.exclusions || [],
+        itineraryJson: (source.itineraryDays as any) || undefined,
+        hotelDetailsJson: (source.hotelDetails as any) || undefined,
+        flightDetailsJson: (source.flightDetails as any) || undefined,
+        pricingSnapshotJson: { lineItems: source.lineItems || [] } as any,
+      },
+    });
+
+    const revision = {
+      ...source,
+      id: dbRev.id,
+      quotationNumber: dbRev.quotationReference,
+      version: dbRev.version,
+      revisionNumber: dbRev.revisionNumber,
+      parentQuotationId: source.id,
+      status: 'DRAFT' as const,
+      createdAt: dbRev.createdAt.toISOString(),
+    };
 
     // Audit log
     await recordCrmAuditEvent({
       userId: actorId,
-      userEmail: revision.createdByName,
-      userName: revision.createdByName,
+      userEmail: actor.email,
+      userName: actor.fullName,
       action: 'QUOTATION_CREATED',
       entityType: 'Quotation',
       entityId: revision.id,
-      details: `Created revision ${revision.quotationNumber} from ${id}`,
+      details: `Created revision ${revision.quotationNumber} from ${source.quotationNumber}`,
       afterDataJson: { revisionNumber: revision.revisionNumber, totalAmountInr: revision.totalAmountInr },
     });
 
@@ -635,8 +719,81 @@ export async function createQuotationRevisionAction(id: string, actorId: string)
  */
 export async function duplicateQuotationAction(id: string, actorId: string) {
   try {
-    const duplicate = crmRepo.duplicateQuotation(id, actorId);
-    return { success: true, quotation: duplicate };
+    const loaded = await loadQuotationFull(id);
+    if (!loaded.success || !loaded.quotation) {
+      return { success: false, error: 'Source quotation not found' };
+    }
+    const source = loaded.quotation;
+    const actor = DEFAULT_USERS.find((u) => u.id === actorId) || DEFAULT_USERS[0];
+    let dbUser = await prisma.user.findFirst({
+      where: { OR: [{ id: actorId }, { email: actor.email }] },
+    });
+    if (!dbUser) dbUser = await prisma.user.findFirst({ where: { isDeleted: false } });
+    if (!dbUser) return { success: false, error: 'No active staff user found' };
+
+    const dupRef = await generateUniqueQuotationReference('VH-QUO');
+    const dupId = `quo-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+
+    const dbDup = await prisma.quotation.create({
+      data: {
+        id: dupId,
+        quotationReference: dupRef,
+        quotationType: source.quotationType || 'PACKAGE',
+        version: 1,
+        revisionNumber: 0,
+        leadId: source.leadId || null,
+        customerId: source.customerId,
+        createdByUserId: dbUser.id,
+        status: 'DRAFT',
+        validUntil: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        currency: source.currency || 'INR',
+        title: `${source.title} (Copy)`,
+        destination: source.destination,
+        durationNights: source.durationNights,
+        durationDays: source.durationDays,
+        travelStartDate: source.travelStartDate ? new Date(source.travelStartDate) : null,
+        travelEndDate: source.travelEndDate ? new Date(source.travelEndDate) : null,
+        adultsCount: source.adultsCount || 2,
+        childrenCount: source.childrenCount || 0,
+        roomsCount: source.roomsCount || 1,
+        hotelCategory: source.hotelCategory,
+        mealPlan: source.mealPlan,
+        transportType: source.transportType,
+        sourcePackageSlug: source.sourcePackageSlug,
+        sourceHotelId: source.sourceHotelId,
+        basePriceAmountInr: source.basePriceInr || 0,
+        transportAmountInr: source.transportChargesInr || 0,
+        extraChargesAmountInr: source.extraChargesInr || 0,
+        discountType: source.discountType || 'FIXED',
+        discountValue: source.discountValue || 0,
+        discountAmountInr: source.discountInr || 0,
+        taxPercent: source.taxPercent !== undefined ? source.taxPercent : 5,
+        subtotalAmountInr: source.subtotalInr || 0,
+        taxAmountInr: source.taxesInr || 0,
+        totalAmountInr: source.totalAmountInr || 0,
+        termsAndConditions: source.terms,
+        customerNotes: source.customerNotes,
+        internalNotes: source.internalNotes,
+        inclusions: source.inclusions || [],
+        exclusions: source.exclusions || [],
+        itineraryJson: (source.itineraryDays as any) || undefined,
+        hotelDetailsJson: (source.hotelDetails as any) || undefined,
+        flightDetailsJson: (source.flightDetails as any) || undefined,
+        pricingSnapshotJson: { lineItems: source.lineItems || [] } as any,
+      },
+    });
+
+    return {
+      success: true,
+      quotation: {
+        ...source,
+        id: dbDup.id,
+        quotationNumber: dbDup.quotationReference,
+        title: dbDup.title,
+        status: 'DRAFT' as const,
+        createdAt: dbDup.createdAt.toISOString(),
+      },
+    };
   } catch (err: any) {
     console.error('duplicateQuotationAction error:', err);
     return { success: false, error: err.message || 'Failed to duplicate quotation' };
@@ -653,51 +810,40 @@ export async function updateQuotationStatusAction(
   notes?: string
 ) {
   try {
-    const updated = crmRepo.updateQuotationStatus(id, status, actorId, notes);
+    const loaded = await loadQuotationFull(id);
+    if (!loaded.success || !loaded.quotation) {
+      return { success: false, error: 'Quotation not found' };
+    }
+    const quote = loaded.quotation;
 
-    // Sync to Google Sheets
-    try {
-      googleSheetsSync.appendQuotation({
-        quotationReference: updated.quotationNumber,
-        leadReference: updated.leadId || updated.leadReferenceId,
-        customerName: updated.customerName || 'Valued Guest',
-        customerPhone: updated.customerPhone || '',
-        proposalTitle: updated.title,
-        totalAmount: updated.totalAmountInr,
-        status: updated.status,
-        validUntil: updated.validUntil,
-        createdBy: updated.createdByName,
-        createdAt: updated.createdAt,
-      }).catch((e: any) => console.warn('[Google Sheets Sync Notice]:', e.message));
-    } catch {}
-
-    // Audit log
-    await recordCrmAuditEvent({
-      userId: actorId,
-      userEmail: updated.createdByName,
-      userName: updated.createdByName,
-      action: status === 'SENT' ? 'QUOTATION_SENT' : status === 'ACCEPTED' ? 'QUOTATION_ACCEPTED' : 'QUOTATION_STATUS_CHANGE',
-      entityType: 'Quotation',
-      entityId: updated.id,
-      details: `Status of quotation ${updated.quotationNumber} changed to ${status}${notes ? `: ${notes}` : ''}`,
-      afterDataJson: { status, quotationReference: updated.quotationNumber },
+    await prisma.quotation.update({
+      where: { id: quote.id },
+      data: {
+        status: status as any,
+        sentAt: status === 'SENT' ? new Date() : undefined,
+        customerAcceptedAt: status === 'ACCEPTED' ? new Date() : undefined,
+        customerRejectedAt: status === 'REJECTED' ? new Date() : undefined,
+        rejectionReason: status === 'REJECTED' && notes ? notes : undefined,
+      },
     });
 
-    // Update in Prisma
     try {
-      await prisma.quotation.updateMany({
-        where: { OR: [{ id: updated.id }, { quotationReference: updated.quotationNumber }] },
-        data: {
-          status: status as any,
-          sentAt: status === 'SENT' ? new Date() : undefined,
-          customerAcceptedAt: status === 'ACCEPTED' ? new Date() : undefined,
-          customerRejectedAt: status === 'REJECTED' ? new Date() : undefined,
-          rejectionReason: status === 'REJECTED' && notes ? notes : undefined,
-        },
-      });
+      crmRepo.updateQuotationStatus(quote.id, status, actorId, notes);
     } catch {}
 
-    return { success: true, quotation: updated };
+    const actor = DEFAULT_USERS.find((u) => u.id === actorId) || DEFAULT_USERS[0];
+    await recordCrmAuditEvent({
+      userId: actorId,
+      userEmail: actor.email,
+      userName: actor.fullName,
+      action: status === 'SENT' ? 'QUOTATION_SENT' : status === 'ACCEPTED' ? 'QUOTATION_ACCEPTED' : 'QUOTATION_STATUS_CHANGE',
+      entityType: 'Quotation',
+      entityId: quote.id,
+      details: `Status of quotation ${quote.quotationNumber} changed to ${status}${notes ? `: ${notes}` : ''}`,
+      afterDataJson: { status, quotationReference: quote.quotationNumber },
+    });
+
+    return { success: true, quotation: { ...quote, status } };
   } catch (err: any) {
     console.error('updateQuotationStatusAction error:', err);
     return { success: false, error: err.message || 'Failed to update status' };
@@ -793,6 +939,23 @@ export async function sendQuotationEmailAction(payload: {
 
     // 3. Create Immutable Sent Snapshot (in repo + Prisma)
     const snapshot = crmRepo.createQuotationSnapshot(quote.id, pdfBase64, payload.recipientEmail, actor.id);
+    let dbSnapshotId: string | null = null;
+    try {
+      const dbSnap = await prisma.quotationSnapshot.create({
+        data: {
+          quotationId: quote.id,
+          version: quote.version || 1,
+          revisionNumber: quote.revisionNumber || 0,
+          snapshotDataJson: pdfData as any,
+          totalAmountInr: quote.totalAmountInr || 0,
+          pdfBase64,
+          sentToEmail: payload.recipientEmail,
+        },
+      });
+      dbSnapshotId = dbSnap.id;
+    } catch (snapErr) {
+      console.warn('[Prisma quotationSnapshot Notice]:', snapErr);
+    }
 
     // 4. Build Email Content
     const emailSubject =
@@ -857,6 +1020,7 @@ export async function sendQuotationEmailAction(payload: {
       await prisma.quotationEmailLog.create({
         data: {
           quotationId: quote.id,
+          snapshotId: dbSnapshotId,
           recipientEmail: payload.recipientEmail,
           recipientName,
           subject: emailSubject,
@@ -873,10 +1037,12 @@ export async function sendQuotationEmailAction(payload: {
 
     // 7. Transition status to SENT ONLY if email send succeeded
     if (quote.status === 'DRAFT' && sendResult.success) {
-      crmRepo.updateQuotationStatus(quote.id, 'SENT', actor.id, `Dispatched via email to ${payload.recipientEmail}`);
       try {
-        await prisma.quotation.updateMany({
-          where: { OR: [{ id: quote.id }, { quotationReference: quote.quotationNumber }] },
+        crmRepo.updateQuotationStatus(quote.id, 'SENT', actor.id, `Dispatched via email to ${payload.recipientEmail}`);
+      } catch {}
+      try {
+        await prisma.quotation.update({
+          where: { id: quote.id },
           data: { status: 'SENT', sentAt: new Date() },
         });
       } catch {}

@@ -16,6 +16,33 @@ import type {
 } from '@/lib/crm/types';
 import { calculateFlightOptionPricing } from '@/lib/quotations/pricing';
 
+/**
+ * Generates a guaranteed-unique quotationReference by reading the highest
+ * existing sequence number for the current YYYYMM directly from Neon PostgreSQL.
+ */
+export async function generateUniqueQuotationReference(
+  prefix = 'VH-QUO',
+  offset = 0
+): Promise<string> {
+  const yearMonth = new Date().toISOString().slice(0, 7).replace('-', '');
+  const basePrefix = `${prefix}-${yearMonth}-`;
+  const existing = await prisma.quotation.findMany({
+    where: { quotationReference: { startsWith: basePrefix } },
+    select: { quotationReference: true },
+  });
+
+  let maxSeq = 0;
+  for (const row of existing) {
+    const tail = row.quotationReference.slice(basePrefix.length).split('-')[0];
+    const num = parseInt(tail, 10);
+    if (!Number.isNaN(num) && num > maxSeq) {
+      maxSeq = num;
+    }
+  }
+  const nextSeq = (maxSeq + 1 + offset).toString().padStart(4, '0');
+  return `${basePrefix}${nextSeq}`;
+}
+
 export function normalizeFlightQuotationDetails(
   raw: FlightQuotationDetails
 ): {
