@@ -10,6 +10,12 @@ import { WhatsAppSessionData, BotFlowType } from './types';
 class WhatsAppSessionStore {
   private sessions: Map<string, WhatsAppSessionData> = new Map();
   private readonly SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+  private dbTableMissing = false;
+
+  private isMissingTableError(err: any): boolean {
+    const msg = String(err?.message || '');
+    return err?.code === 'P2021' || msg.includes('does not exist');
+  }
 
   public hydrateSession(
     phone: string,
@@ -42,33 +48,36 @@ class WhatsAppSessionStore {
     const cleanPhone = phone.replace(/\D/g, '') || phone.trim();
     const now = Date.now();
 
-    try {
-      const record = await prisma.whatsAppSession.findUnique({
-        where: { phone: cleanPhone },
-      });
+    if (!this.dbTableMissing) {
+      try {
+        const record = await prisma.whatsAppSession.findUnique({
+          where: { phone: cleanPhone },
+        });
 
-      if (record) {
-        const lastActivityAt = record.lastActivityAt.getTime();
-        if (now - lastActivityAt > this.SESSION_TTL_MS) {
-          return this.resetSession(cleanPhone);
+        if (record) {
+          const lastActivityAt = record.lastActivityAt.getTime();
+          if (now - lastActivityAt > this.SESSION_TTL_MS) {
+            return this.resetSession(cleanPhone);
+          }
+          const loaded: WhatsAppSessionData = {
+            phone: cleanPhone,
+            customerName: record.customerName || undefined,
+            customerEmail: record.customerEmail || undefined,
+            flow: (record.flow as BotFlowType) || 'IDLE',
+            step: record.step || 'START',
+            data:
+              record.dataJson && typeof record.dataJson === 'object' && !Array.isArray(record.dataJson)
+                ? (record.dataJson as Record<string, any>)
+                : {},
+            lastActivityAt: now,
+          };
+          this.sessions.set(cleanPhone, loaded);
+          return loaded;
         }
-        const loaded: WhatsAppSessionData = {
-          phone: cleanPhone,
-          customerName: record.customerName || undefined,
-          customerEmail: record.customerEmail || undefined,
-          flow: (record.flow as BotFlowType) || 'IDLE',
-          step: record.step || 'START',
-          data:
-            record.dataJson && typeof record.dataJson === 'object' && !Array.isArray(record.dataJson)
-              ? (record.dataJson as Record<string, any>)
-              : {},
-          lastActivityAt: now,
-        };
-        this.sessions.set(cleanPhone, loaded);
-        return loaded;
+      } catch (err: any) {
+        if (this.isMissingTableError(err)) this.dbTableMissing = true;
+        console.warn('[WhatsAppSessionStore] DB load fallback to memory:', err?.message);
       }
-    } catch (err: any) {
-      console.warn('[WhatsAppSessionStore] DB load fallback to memory:', err?.message);
     }
 
     return this.getSession(cleanPhone);
@@ -77,6 +86,8 @@ class WhatsAppSessionStore {
   public async saveSession(session: WhatsAppSessionData): Promise<void> {
     const cleanPhone = session.phone.replace(/\D/g, '') || session.phone.trim();
     this.sessions.set(cleanPhone, session);
+
+    if (this.dbTableMissing) return;
 
     try {
       await prisma.whatsAppSession.upsert({
@@ -100,6 +111,7 @@ class WhatsAppSessionStore {
         },
       });
     } catch (err: any) {
+      if (this.isMissingTableError(err)) this.dbTableMissing = true;
       console.warn('[WhatsAppSessionStore] DB save skipped (using memory):', err?.message);
     }
   }
