@@ -36,18 +36,18 @@ export interface WebhookProcessingSummary {
  * Resolves webhook verify token supporting both WHATSAPP_VERIFY_TOKEN and META_WEBHOOK_VERIFY_TOKEN
  */
 export function getWebhookVerifyToken(): string | undefined {
-  return (
+  const token =
     process.env.WHATSAPP_VERIFY_TOKEN ||
-    process.env.META_WEBHOOK_VERIFY_TOKEN ||
-    undefined
-  );
+    process.env.META_WEBHOOK_VERIFY_TOKEN;
+  return token ? token.trim() : undefined;
 }
 
 /**
  * Resolves app secret supporting both WHATSAPP_APP_SECRET and META_APP_SECRET
  */
 export function getWebhookAppSecret(): string | undefined {
-  return process.env.WHATSAPP_APP_SECRET || process.env.META_APP_SECRET || undefined;
+  const secret = process.env.WHATSAPP_APP_SECRET || process.env.META_APP_SECRET;
+  return secret ? secret.trim() : undefined;
 }
 
 /**

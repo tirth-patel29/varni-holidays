@@ -68,13 +68,17 @@ export function buildClickToChatUrl(phone: string, countryCode: string = '+91', 
  * Dispatches via Meta WhatsApp Cloud API if configured; otherwise generates a Click-to-Chat trigger
  */
 export async function sendCustomerWhatsApp(options: WhatsAppSendOptions): Promise<WhatsAppDispatchResult> {
-  const token =
+  const token = (
     process.env.WHATSAPP_API_TOKEN ||
     process.env.WHATSAPP_ACCESS_TOKEN ||
-    process.env.META_ACCESS_TOKEN;
-  const phoneNumberId =
+    process.env.META_ACCESS_TOKEN ||
+    ''
+  ).trim();
+  const phoneNumberId = (
     process.env.WHATSAPP_PHONE_NUMBER_ID ||
-    process.env.META_PHONE_NUMBER_ID;
+    process.env.META_PHONE_NUMBER_ID ||
+    ''
+  ).trim();
   const graphVersion = process.env.WHATSAPP_GRAPH_API_VERSION || 'v21.0';
   const now = new Date().toISOString();
   const isBsuid = /[a-zA-Z]/.test(options.phoneNumber || '');
