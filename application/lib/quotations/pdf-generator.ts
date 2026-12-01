@@ -13,10 +13,12 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { COMPANY_CONTACT } from '../config/contact';
+import type { FlightQuotationDetails } from '../crm/types';
+import { computeFlightDateDayDiff } from './pricing';
 
 export interface QuotationPdfData {
   quotationNumber: string;
-  quotationType: 'PACKAGE' | 'HOTEL' | 'CUSTOM';
+  quotationType: 'PACKAGE' | 'HOTEL' | 'CUSTOM' | 'FLIGHT';
   version: number;
   revisionNumber?: number;
   title: string;
@@ -38,10 +40,15 @@ export interface QuotationPdfData {
   travelEndDate?: string | null;
   adultsCount: number;
   childrenCount: number;
+  infantsCount?: number;
   roomsCount: number;
+  currency?: string;
   hotelCategory?: string | null;
   mealPlan?: string | null;
   transportType?: string | null;
+
+  flightDetails?: FlightQuotationDetails;
+  attachmentFilenames?: string[];
 
   itineraryDays?: Array<{
     dayNumber: number;
@@ -159,7 +166,12 @@ export function generateQuotationPdf(data: QuotationPdfData): Buffer {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.setTextColor(255, 255, 255);
-  doc.text('OFFICIAL TRAVEL QUOTATION', pageWidth - margin, 12, { align: 'right' });
+  doc.text(
+    data.quotationType === 'FLIGHT' ? 'OFFICIAL FLIGHT QUOTATION' : 'OFFICIAL TRAVEL QUOTATION',
+    pageWidth - margin,
+    12,
+    { align: 'right' }
+  );
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
@@ -207,33 +219,56 @@ export function generateQuotationPdf(data: QuotationPdfData): Buffer {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(...navy);
-  doc.text('ITINERARY & RESERVATION SPECS:', rightColX + 4, currentY + 6);
+  doc.text(
+    data.quotationType === 'FLIGHT' ? 'FLIGHT QUOTATION SPECS:' : 'ITINERARY & RESERVATION SPECS:',
+    rightColX + 4,
+    currentY + 6
+  );
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(...charcoal);
-  const typeLabel =
-    data.quotationType === 'HOTEL'
-      ? 'Hotel Stay & Resort Package'
-      : data.quotationType === 'PACKAGE'
-      ? 'Curated Tour Package Itinerary'
-      : 'Custom Holiday Package';
-  doc.text(`Type: ${typeLabel}`, rightColX + 4, currentY + 12);
+  if (data.quotationType === 'FLIGHT' && data.flightDetails) {
+    const tripLabel =
+      data.flightDetails.tripType === 'ONE_WAY'
+        ? 'One-Way Flight'
+        : data.flightDetails.tripType === 'ROUND_TRIP'
+        ? 'Round-Trip Flight'
+        : 'Multi-City Flight';
+    doc.text(`Trip Type: ${tripLabel}`, rightColX + 4, currentY + 12);
+    const infants = data.flightDetails.infantsCount ?? data.infantsCount ?? 0;
+    const paxParts = [
+      `${data.flightDetails.adultsCount} Adult(s)`,
+      data.flightDetails.childrenCount > 0 ? `${data.flightDetails.childrenCount} Child(ren)` : null,
+      infants > 0 ? `${infants} Infant(s)` : null,
+    ].filter(Boolean);
+    doc.text(`Passengers: ${paxParts.join(', ')}`, rightColX + 4, currentY + 17);
+    doc.text(`Currency: ${data.flightDetails.currency || data.currency || 'INR'}`, rightColX + 4, currentY + 22);
+    doc.text(`Quoted Options: ${data.flightDetails.options.length} Flight Option(s)`, rightColX + 4, currentY + 27);
+  } else {
+    const typeLabel =
+      data.quotationType === 'HOTEL'
+        ? 'Hotel Stay & Resort Package'
+        : data.quotationType === 'PACKAGE'
+        ? 'Curated Tour Package Itinerary'
+        : 'Custom Holiday Package';
+    doc.text(`Type: ${typeLabel}`, rightColX + 4, currentY + 12);
 
-  const durationStr =
-    data.durationNights && data.durationDays
-      ? `${data.durationNights} Nights / ${data.durationDays} Days`
-      : 'Custom Duration';
-  doc.text(`Duration: ${durationStr}`, rightColX + 4, currentY + 17);
+    const durationStr =
+      data.durationNights && data.durationDays
+        ? `${data.durationNights} Nights / ${data.durationDays} Days`
+        : 'Custom Duration';
+    doc.text(`Duration: ${durationStr}`, rightColX + 4, currentY + 17);
 
-  const travelDates =
-    data.travelStartDate
-      ? `${formatDate(data.travelStartDate)} to ${formatDate(data.travelEndDate)}`
-      : 'Flexible / As Confirmed';
-  doc.text(`Travel Dates: ${travelDates}`, rightColX + 4, currentY + 22);
+    const travelDates =
+      data.travelStartDate
+        ? `${formatDate(data.travelStartDate)} to ${formatDate(data.travelEndDate)}`
+        : 'Flexible / As Confirmed';
+    doc.text(`Travel Dates: ${travelDates}`, rightColX + 4, currentY + 22);
 
-  const paxText = `${data.adultsCount} Adults${data.childrenCount > 0 ? `, ${data.childrenCount} Children` : ''} • ${data.roomsCount} Room(s)`;
-  doc.text(`Party: ${paxText}`, rightColX + 4, currentY + 27);
+    const paxText = `${data.adultsCount} Adults${data.childrenCount > 0 ? `, ${data.childrenCount} Children` : ''} • ${data.roomsCount} Room(s)`;
+    doc.text(`Party: ${paxText}`, rightColX + 4, currentY + 27);
+  }
 
   currentY += 38;
 
@@ -248,16 +283,234 @@ export function generateQuotationPdf(data: QuotationPdfData): Buffer {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
   doc.setTextColor(...navy);
-  doc.text(`PACKAGE / PROPOSAL: ${data.title.toUpperCase()}`, margin + 4, currentY + 7.5);
+  const bannerPrefix = data.quotationType === 'FLIGHT' ? 'FLIGHT PROPOSAL' : 'PACKAGE / PROPOSAL';
+  doc.text(`${bannerPrefix}: ${data.title.toUpperCase()}`, margin + 4, currentY + 7.5);
 
   if (data.destination) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(...slate);
-    doc.text(`Destination: ${data.destination}`, pageWidth - margin - 4, currentY + 7.5, { align: 'right' });
+    doc.text(
+      data.quotationType === 'FLIGHT' ? `Route: ${data.destination}` : `Destination: ${data.destination}`,
+      pageWidth - margin - 4,
+      currentY + 7.5,
+      { align: 'right' }
+    );
   }
 
   currentY += 16;
+
+  // ==========================================
+  // 3B. FLIGHT QUOTATION BODY (SHORT-CIRCUIT PACKAGE SECTIONS)
+  // ==========================================
+  if (data.quotationType === 'FLIGHT' && data.flightDetails) {
+    const currencyCode = data.flightDetails.currency || data.currency || 'INR';
+    const fmtMoney = (amt: number) =>
+      `${currencyCode} ${Number(amt || 0).toLocaleString('en-IN', {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 2,
+      })}`;
+
+    const options = data.flightDetails.options || [];
+
+    // Option Comparison Summary Table if more than 1 option
+    if (options.length > 1) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(...navy);
+      doc.text('FLIGHT OPTIONS COMPARISON SUMMARY', margin, currentY + 3);
+      currentY += 6;
+
+      autoTable(doc, {
+        startY: currentY,
+        margin: { left: margin, right: margin },
+        head: [['Option', 'Airlines & Route', 'Stops / Class', 'Total Payable', 'Tag']],
+        body: options.map((opt, idx) => {
+          const firstSeg = opt.segments[0];
+          const lastSeg = opt.segments[opt.segments.length - 1];
+          const routeStr =
+            firstSeg && lastSeg
+              ? `${firstSeg.origin} -> ${lastSeg.destination}`
+              : data.destination || 'Flight Route';
+          const airlines = Array.from(new Set(opt.segments.map((s) => s.airlineName).filter(Boolean))).join(', ') || opt.airlineSummary || '-';
+          const maxStops = opt.segments.reduce((m, s) => Math.max(m, Number(s.stops || 0)), 0);
+          const stopStr = maxStops === 0 ? 'Non-stop' : `${maxStops} Stop(s)`;
+          const cabinStr = firstSeg?.cabinClass?.replace(/_/g, ' ') || 'ECONOMY';
+          const isRec = Boolean(opt.isRecommended || data.flightDetails?.recommendedOptionId === opt.id);
+          return [
+            opt.optionLabel || `Option ${idx + 1}`,
+            `${airlines}\n${routeStr}`,
+            `${stopStr}\n${cabinStr}`,
+            fmtMoney(opt.pricing.totalAmountInr),
+            isRec ? 'RECOMMENDED' : 'Alternative',
+          ];
+        }),
+        theme: 'grid',
+        headStyles: { fillColor: navy, textColor: 255, fontSize: 7.5, fontStyle: 'bold' },
+        bodyStyles: { fontSize: 7.5, textColor: charcoal, cellPadding: 2.5 },
+        columnStyles: {
+          0: { fontStyle: 'bold', cellWidth: 26 },
+          3: { halign: 'right', fontStyle: 'bold', cellWidth: 34 },
+          4: { halign: 'center', cellWidth: 28, fontStyle: 'bold' },
+        },
+      });
+      currentY = (doc as any).lastAutoTable.finalY + 8;
+    }
+
+    // Detailed section per Flight Option
+    for (let optIdx = 0; optIdx < options.length; optIdx++) {
+      const opt = options[optIdx];
+      const isRec = Boolean(opt.isRecommended || data.flightDetails.recommendedOptionId === opt.id);
+
+      if (currentY > pageHeight - 75) {
+        doc.addPage();
+        currentY = 20;
+      }
+
+      // Option Header Bar
+      doc.setFillColor(...(isRec ? navy : [51, 65, 85] as [number, number, number]));
+      doc.rect(margin, currentY, contentWidth, 9, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(255, 255, 255);
+      const headerLabel = `${(opt.optionLabel || `Option ${optIdx + 1}`).toUpperCase()}${
+        opt.airlineSummary ? `  •  ${opt.airlineSummary}` : ''
+      }`;
+      doc.text(headerLabel, margin + 4, currentY + 6);
+
+      if (isRec) {
+        doc.setTextColor(233, 185, 94);
+        doc.setFontSize(8);
+        doc.text('RECOMMENDED OPTION', pageWidth - margin - 4, currentY + 6, { align: 'right' });
+      }
+      currentY += 11;
+
+      // Segments Table
+      autoTable(doc, {
+        startY: currentY,
+        margin: { left: margin, right: margin },
+        head: [['Seg', 'Airline & Flight', 'Origin -> Destination', 'Departure', 'Arrival', 'Cabin & Stops', 'Baggage']],
+        body: opt.segments.map((seg, sIdx) => {
+          const dayDiff = computeFlightDateDayDiff(seg.departureDate, seg.arrivalDate);
+          const arrExtra = dayDiff > 0 ? ` (+${dayDiff}d)` : '';
+          const stopLabel = Number(seg.stops || 0) === 0 ? 'Non-stop' : `${seg.stops} Stop(s)`;
+          const cabinLabel = String(seg.cabinClass || 'ECONOMY').replace(/_/g, ' ');
+          const extraNotes = [seg.transitInfo, seg.remarks].filter(Boolean).join(' | ');
+          return [
+            `#${sIdx + 1}`,
+            `${seg.airlineName}\n${seg.flightNumber}`,
+            `${seg.origin}\n-> ${seg.destination}${extraNotes ? `\nNote: ${extraNotes}` : ''}`,
+            `${formatDate(seg.departureDate)}\n${seg.departureTime || '--:--'}`,
+            `${formatDate(seg.arrivalDate)}${arrExtra}\n${seg.arrivalTime || '--:--'}`,
+            `${cabinLabel}\n${stopLabel}`,
+            `Chk: ${seg.checkInBaggage || 'N/A'}\nCab: ${seg.cabinBaggage || 'N/A'}`,
+          ];
+        }),
+        theme: 'striped',
+        headStyles: { fillColor: [240, 244, 248], textColor: navy, fontSize: 7.2, fontStyle: 'bold' },
+        bodyStyles: { fontSize: 7.2, textColor: charcoal, cellPadding: 2.2 },
+        columnStyles: {
+          0: { cellWidth: 10, halign: 'center', fontStyle: 'bold' },
+          1: { cellWidth: 26 },
+          3: { cellWidth: 24 },
+          4: { cellWidth: 26 },
+          5: { cellWidth: 23 },
+          6: { cellWidth: 27 },
+        },
+      });
+      currentY = (doc as any).lastAutoTable.finalY + 3;
+
+      // Option Fare Breakdown Table
+      const p = opt.pricing;
+      const totalPax = Math.max(1, (p.adultsCount || 1) + (p.childrenCount || 0) + (p.infantsCount || 0));
+      const baseTotal = Math.round((p.baseFarePerPax || 0) * totalPax * 100) / 100;
+
+      const fareRows: any[] = [
+        [`Base Airfare (${fmtMoney(p.baseFarePerPax)} x ${totalPax} Pax)`, fmtMoney(baseTotal)],
+        ['Airline Taxes & Airport Fees', fmtMoney(p.taxesAndFees)],
+      ];
+      if ((p.additionalCharges || 0) > 0) {
+        fareRows.push(['Additional / Service Charges', fmtMoney(p.additionalCharges)]);
+      }
+      if ((p.discountInr || 0) > 0) {
+        const discLabel =
+          p.discountType === 'PERCENTAGE'
+            ? `Special Discount (${p.discountValue}%)`
+            : 'Special Discount';
+        fareRows.push([discLabel, `- ${fmtMoney(p.discountInr)}`]);
+      }
+      fareRows.push([
+        {
+          content: `TOTAL PAYABLE FOR ${(opt.optionLabel || `OPTION ${optIdx + 1}`).toUpperCase()}`,
+          styles: { fontStyle: 'bold', fillColor: [240, 244, 248], textColor: navy },
+        },
+        {
+          content: fmtMoney(p.totalAmountInr),
+          styles: { fontStyle: 'bold', fillColor: [240, 244, 248], textColor: navy, halign: 'right' },
+        },
+      ]);
+
+      autoTable(doc, {
+        startY: currentY,
+        margin: { left: margin, right: margin },
+        body: fareRows,
+        theme: 'grid',
+        bodyStyles: { fontSize: 7.5, textColor: charcoal, cellPadding: 2 },
+        columnStyles: {
+          0: { cellWidth: contentWidth - 45 },
+          1: { cellWidth: 45, halign: 'right', fontStyle: 'bold' },
+        },
+      });
+      currentY = (doc as any).lastAutoTable.finalY + 3;
+
+      if (p.fareRemarks) {
+        doc.setFont('helvetica', 'italic');
+        doc.setFontSize(7.2);
+        doc.setTextColor(...slate);
+        doc.text(`Fare Remarks: ${p.fareRemarks}`, margin + 2, currentY + 3);
+        currentY += 6;
+      }
+
+      currentY += 4;
+    }
+
+    if (data.flightDetails.fareRemarks) {
+      if (currentY > pageHeight - 60) {
+        doc.addPage();
+        currentY = 20;
+      }
+      doc.setFillColor(...lightBg);
+      doc.setDrawColor(229, 232, 237);
+      doc.rect(margin, currentY, contentWidth, 12, 'FD');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.5);
+      doc.setTextColor(...navy);
+      doc.text('IMPORTANT FARE & BAGGAGE NOTES:', margin + 3, currentY + 4.5);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.2);
+      doc.setTextColor(...charcoal);
+      doc.text(data.flightDetails.fareRemarks, margin + 3, currentY + 9.5, { maxWidth: contentWidth - 6 });
+      currentY += 16;
+    }
+
+    if (data.attachmentFilenames && data.attachmentFilenames.length > 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(...slate);
+      doc.text(
+        `Attached Airline / Supplier Documents: ${data.attachmentFilenames.join(', ')}`,
+        margin,
+        currentY + 3
+      );
+      currentY += 8;
+    }
+
+    // Jump to Payment Instructions & Terms
+    if (currentY > pageHeight - 80) {
+      doc.addPage();
+      currentY = 20;
+    }
+  } else {
 
   // ==========================================
   // 4. DAY-BY-DAY ITINERARY OR HOTEL DETAILS
@@ -521,6 +774,7 @@ export function generateQuotationPdf(data: QuotationPdfData): Buffer {
     doc.addPage();
     currentY = 20;
   }
+  } // End non-flight quotation body
 
   // ==========================================
   // 7. PAYMENT INSTRUCTIONS & TERMS
@@ -560,12 +814,21 @@ export function generateQuotationPdf(data: QuotationPdfData): Buffer {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7);
   doc.setTextColor(...charcoal);
-  doc.text('• 25% advance token required to initiate reservation vouchers.', rightColX + 4, currentY + 11);
-  doc.text('• 50% payment due upon receipt of hotel & vehicle confirmations.', rightColX + 4, currentY + 16);
-  doc.text('• Balance 25% payable 7 days prior to departure date.', rightColX + 4, currentY + 21);
-  doc.text('• Cancellation: 30+ days: 10% fee | 15-29 days: 25% fee.', rightColX + 4, currentY + 26);
-  doc.text('• Under 15 days or non-refundable hotel block: as per supplier rules.', rightColX + 4, currentY + 31);
-  doc.text('• Quotation valid for 7 days from date of issue.', rightColX + 4, currentY + 36);
+  if (data.quotationType === 'FLIGHT') {
+    doc.text('• Airfares & seat availability are dynamic until ticket issuance.', rightColX + 4, currentY + 11);
+    doc.text('• 100% payment required prior to PNR ticketing & confirmation.', rightColX + 4, currentY + 16);
+    doc.text('• Date change / cancellation penalties apply as per airline fare rules.', rightColX + 4, currentY + 21);
+    doc.text('• Passport must be valid for at least 6 months for international travel.', rightColX + 4, currentY + 26);
+    doc.text('• Baggage allowance is strictly as per airline class & fare family.', rightColX + 4, currentY + 31);
+    doc.text(`• Quotation valid until ${formatDate(data.validUntil)}.`, rightColX + 4, currentY + 36);
+  } else {
+    doc.text('• 25% advance token required to initiate reservation vouchers.', rightColX + 4, currentY + 11);
+    doc.text('• 50% payment due upon receipt of hotel & vehicle confirmations.', rightColX + 4, currentY + 16);
+    doc.text('• Balance 25% payable 7 days prior to departure date.', rightColX + 4, currentY + 21);
+    doc.text('• Cancellation: 30+ days: 10% fee | 15-29 days: 25% fee.', rightColX + 4, currentY + 26);
+    doc.text('• Under 15 days or non-refundable hotel block: as per supplier rules.', rightColX + 4, currentY + 31);
+    doc.text('• Quotation valid for 7 days from date of issue.', rightColX + 4, currentY + 36);
+  }
 
   currentY += 44;
 
@@ -621,7 +884,7 @@ export function generateQuotationPdf(data: QuotationPdfData): Buffer {
     doc.setFontSize(6.5);
     doc.setTextColor(...slate);
     doc.text(
-      'VARNI HOLIDAYS PVT. LTD. • 317 Narayan Empire, Anand, Gujarat • Helpline: +91 63570 50505 • www.varniholidays.com',
+      `VARNI HOLIDAYS PVT. LTD. • 317 Narayan Empire, Anand, Gujarat • Helpline: ${COMPANY_CONTACT.phone.display} • www.varniholidays.com`,
       margin,
       pageHeight - 6
     );

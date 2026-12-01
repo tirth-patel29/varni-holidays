@@ -13,7 +13,7 @@ import {
   CustomHolidayData,
   TravelInsuranceData,
 } from '@/lib/crm/types';
-import { processSyncQueueAction } from '@/app/actions/google-sheets';
+import { runSyncQueueInternal as processSyncQueueAction } from '@/lib/integrations/google-sheets-queue';
 
 // Helper to resolve current user name
 function getUserName(userId: string): string {
@@ -59,18 +59,40 @@ function mapPrismaLeadToCrm(dbLead: any): LeadRecord & { customer: CustomerRecor
       quotedUnitPriceInr: pd.quotedUnitPriceInr ? Number(pd.quotedUnitPriceInr) : null,
       quotedTotalPriceInr: pd.quotedTotalPriceInr ? Number(pd.quotedTotalPriceInr) : null,
       vehicleAssigned: pd.vehicleType || 'AC Sedan (Dzire / Etios)',
+      specialRequests: pd.specialRequests || null,
     };
   }
 
   let flightDetail: FlightEnquiryData | undefined;
   if (dbLead.flightDetail) {
     const fd = dbLead.flightDetail;
+    const rawSegs: any[] = Array.isArray(fd.segments) ? [...fd.segments] : [];
+    rawSegs.sort((a, b) => (a.segmentOrder || 0) - (b.segmentOrder || 0));
+
+    const mappedSegments = rawSegs.map((seg, idx) => ({
+      segmentOrder: seg.segmentOrder || idx + 1,
+      originAirport: seg.originAirport || '',
+      destinationAirport: seg.destinationAirport || '',
+      departureDate: seg.departureDate ? new Date(seg.departureDate).toISOString().split('T')[0] : '',
+    }));
+
+    const firstSeg = mappedSegments[0];
+    const secondSeg = mappedSegments[1];
+
     flightDetail = {
       tripType: fd.tripType || 'ONE_WAY',
-      originAirport: fd.originAirport || '',
-      destinationAirport: fd.destinationAirport || '',
-      departureDate: fd.departureDate ? new Date(fd.departureDate).toISOString().split('T')[0] : '',
-      returnDate: fd.returnDate ? new Date(fd.returnDate).toISOString().split('T')[0] : null,
+      originAirport: fd.originAirport || firstSeg?.originAirport || dbLead.origin || '',
+      destinationAirport:
+        fd.tripType === 'MULTI_CITY' && mappedSegments.length > 1
+          ? mappedSegments[mappedSegments.length - 1]?.destinationAirport || ''
+          : fd.destinationAirport || firstSeg?.destinationAirport || dbLead.destination || '',
+      departureDate: fd.departureDate
+        ? new Date(fd.departureDate).toISOString().split('T')[0]
+        : firstSeg?.departureDate || (dbLead.travelStartDate ? new Date(dbLead.travelStartDate).toISOString().split('T')[0] : ''),
+      returnDate: fd.returnDate
+        ? new Date(fd.returnDate).toISOString().split('T')[0]
+        : (fd.tripType === 'ROUND_TRIP' && secondSeg?.departureDate) ||
+          (dbLead.travelEndDate ? new Date(dbLead.travelEndDate).toISOString().split('T')[0] : null),
       adultsCount: fd.adultsCount || 1,
       childrenCount: fd.childrenCount || 0,
       infantsCount: fd.infantsCount || 0,
@@ -80,6 +102,7 @@ function mapPrismaLeadToCrm(dbLead: any): LeadRecord & { customer: CustomerRecor
       mealPreferenceDescription: fd.mealPreferenceDescription || undefined,
       wheelchairAssistanceCode: fd.wheelchairAssistanceCode || undefined,
       wheelchairAssistanceDescription: fd.wheelchairAssistanceDescription || undefined,
+      segments: mappedSegments,
     };
   }
 
@@ -113,7 +136,7 @@ function mapPrismaLeadToCrm(dbLead: any): LeadRecord & { customer: CustomerRecor
       infantsCount: cd.infantsCount || 0,
       mealPlan: cd.mealPlan || 'CPAI',
       hotelCategory: cd.hotelCategory || 'FOUR_STAR',
-      transferType: cd.transferType || 'PRIVATE',
+      transferType: cd.transferPreference || cd.transferType || 'PRIVATE',
       specialRequirements: cd.specialRequirements || null,
       needVisa: cd.needVisa ?? false,
       needFlights: cd.needFlights ?? false,
@@ -130,7 +153,11 @@ function mapPrismaLeadToCrm(dbLead: any): LeadRecord & { customer: CustomerRecor
   if (dbLead.insuranceDetail) {
     const idData = dbLead.insuranceDetail;
     insuranceDetail = {
-      departureDate: idData.departureDate ? new Date(idData.departureDate).toISOString().split('T')[0] : '',
+      departureDate: idData.travelDate
+        ? new Date(idData.travelDate).toISOString().split('T')[0]
+        : idData.departureDate
+        ? new Date(idData.departureDate).toISOString().split('T')[0]
+        : '',
       destinationCountry: idData.destinationCountry || '',
       dateOfBirth: idData.dateOfBirth ? new Date(idData.dateOfBirth).toISOString().split('T')[0] : '',
       hasPreExistingDisease: idData.hasPreExistingDisease ?? false,
@@ -155,6 +182,45 @@ function mapPrismaLeadToCrm(dbLead: any): LeadRecord & { customer: CustomerRecor
     updatedAt: dbLead.customer?.updatedAt ? new Date(dbLead.customer.updatedAt).toISOString() : new Date().toISOString(),
   };
 
+  const computedOrigin = dbLead.origin || flightDetail?.originAirport || null;
+  const computedDestination =
+    dbLead.destination ||
+    flightDetail?.destinationAirport ||
+    packageDetail?.packageName ||
+    visaDetail?.destinationCountry ||
+    customHolidayDetail?.destinations ||
+    insuranceDetail?.destinationCountry ||
+    null;
+
+  const computedTravelStart =
+    (dbLead.travelStartDate ? new Date(dbLead.travelStartDate).toISOString().split('T')[0] : null) ||
+    flightDetail?.departureDate ||
+    packageDetail?.preferredTravelDate ||
+    visaDetail?.plannedTravelDate ||
+    customHolidayDetail?.departureDate ||
+    insuranceDetail?.departureDate ||
+    null;
+
+  const computedTravelEnd =
+    (dbLead.travelEndDate ? new Date(dbLead.travelEndDate).toISOString().split('T')[0] : null) ||
+    flightDetail?.returnDate ||
+    customHolidayDetail?.returnDate ||
+    null;
+
+  const computedPax =
+    (flightDetail ? (flightDetail.adultsCount || 0) + (flightDetail.childrenCount || 0) + (flightDetail.infantsCount || 0) : 0) ||
+    (packageDetail ? (packageDetail.adultsCount || 0) + (packageDetail.childrenWithBedCount || 0) + (packageDetail.childrenNoBedCount || 0) : 0) ||
+    (customHolidayDetail ? (customHolidayDetail.adultsCount || 0) + (customHolidayDetail.childrenCount || 0) + (customHolidayDetail.infantsCount || 0) : 0) ||
+    (visaDetail ? visaDetail.applicantCount || 1 : 0) ||
+    dbLead.passengerCount ||
+    1;
+
+  const computedTitle =
+    dbLead.title ||
+    (flightDetail?.originAirport && flightDetail?.destinationAirport
+      ? `${flightDetail.originAirport} → ${flightDetail.destinationAirport} (${flightDetail.tripType})`
+      : computedDestination || dbLead.serviceType);
+
   return {
     id: dbLead.id,
     referenceId: dbLead.referenceId,
@@ -165,6 +231,14 @@ function mapPrismaLeadToCrm(dbLead: any): LeadRecord & { customer: CustomerRecor
     customerId: dbLead.customerId,
     assignedUserId: dbLead.assignedUserId || null,
     assigneeName: assignee ? assignee.fullName : 'Unassigned',
+    title: computedTitle,
+    description: dbLead.description || flightDetail?.specialRequirements || packageDetail?.specialRequests || customHolidayDetail?.specialRequirements || visaDetail?.specialCircumstances || null,
+    origin: computedOrigin,
+    destination: computedDestination,
+    travelStartDate: computedTravelStart,
+    travelEndDate: computedTravelEnd,
+    passengerCount: computedPax,
+    passengersCount: computedPax,
     packageDetail,
     flightDetail,
     visaDetail,
@@ -210,7 +284,11 @@ export async function getLeadsAction(filters?: {
         customer: true,
         assignedTo: true,
         packageDetail: { include: { package: true } },
-        flightDetail: true,
+        flightDetail: {
+          include: {
+            segments: { orderBy: { segmentOrder: 'asc' } },
+          },
+        },
         visaDetail: true,
         customHolidayDetail: true,
         insuranceDetail: true,
@@ -254,7 +332,11 @@ export async function getLeadByIdAction(id: string) {
         customer: true,
         assignedTo: true,
         packageDetail: { include: { package: true } },
-        flightDetail: true,
+        flightDetail: {
+          include: {
+            segments: { orderBy: { segmentOrder: 'asc' } },
+          },
+        },
         visaDetail: true,
         customHolidayDetail: true,
         insuranceDetail: true,
@@ -271,7 +353,11 @@ export async function getLeadByIdAction(id: string) {
             customer: true,
             assignedTo: true,
             packageDetail: { include: { package: true } },
-            flightDetail: true,
+            flightDetail: {
+          include: {
+            segments: { orderBy: { segmentOrder: 'asc' } },
+          },
+        },
             visaDetail: true,
             customHolidayDetail: true,
             insuranceDetail: true,
@@ -296,7 +382,11 @@ export async function getLeadByIdAction(id: string) {
               customer: true,
               assignedTo: true,
               packageDetail: { include: { package: true } },
-              flightDetail: true,
+              flightDetail: {
+          include: {
+            segments: { orderBy: { segmentOrder: 'asc' } },
+          },
+        },
               visaDetail: true,
               customHolidayDetail: true,
               insuranceDetail: true,
@@ -680,7 +770,40 @@ export async function addGeneralNoteAction(
 // 3. FOLLOW-UPS
 // ----------------------------------------------------
 export async function getFollowUpsAction(filters?: { userId?: string; status?: string }) {
-  return crmRepo.getFollowUps(filters);
+  try {
+    const where: any = {};
+    if (filters?.userId) where.userId = filters.userId;
+    if (filters?.status && filters.status !== 'ALL') where.status = filters.status;
+
+    const rows = await prisma.followUp.findMany({
+      where,
+      include: {
+        user: { select: { id: true, fullName: true } },
+        customer: { select: { id: true, fullName: true, phoneNumber: true } },
+        lead: { select: { id: true, referenceId: true, title: true } },
+      },
+      orderBy: { dueDate: 'asc' },
+    });
+
+    return rows.map((f) => ({
+      id: f.id,
+      leadId: f.leadId || '',
+      leadReference: f.lead?.referenceId || '',
+      customerId: f.customerId || '',
+      customerName: f.customer?.fullName || 'Client',
+      userId: f.userId,
+      userName: f.user?.fullName || 'Staff',
+      scheduledAt: f.dueDate.toISOString(),
+      dueDate: f.dueDate.toISOString(),
+      note: f.notes || f.title,
+      title: f.title,
+      status: f.status,
+      createdAt: f.createdAt.toISOString(),
+    }));
+  } catch (err) {
+    console.warn('[getFollowUpsAction Prisma fallback]:', err);
+    return crmRepo.getFollowUps(filters);
+  }
 }
 
 export async function createFollowUpAction(
@@ -711,8 +834,16 @@ export async function createFollowUpAction(
 }
 
 export async function completeFollowUpAction(followUpId: string) {
-  const success = crmRepo.completeFollowUp(followUpId);
-  return { success };
+  try {
+    await prisma.followUp.update({
+      where: { id: followUpId },
+      data: { status: 'COMPLETED', completedAt: new Date() },
+    });
+    return { success: true };
+  } catch {
+    const success = crmRepo.completeFollowUp(followUpId);
+    return { success };
+  }
 }
 
 // ----------------------------------------------------
@@ -812,45 +943,58 @@ export async function getQuotationsAction(leadId?: string) {
       },
       orderBy: { createdAt: 'desc' },
     });
-    if (dbQuotations && dbQuotations.length > 0) {
-      return dbQuotations.map((q) => {
-        const snap = q.pricingSnapshotJson as any;
-        return {
-          id: q.id,
-          quotationNumber: q.quotationReference,
-          leadId: q.leadId,
-          customerId: q.customerId,
-          createdByUserId: q.createdByUserId,
-          createdByName: q.createdByUser?.fullName || 'Neel Patel',
-          status: q.status,
-          title: snap?.title || q.customerNotes || 'Travel Proposal',
-          subtotalInr: Number(q.subtotalAmountInr),
-          taxesInr: Number(q.taxAmountInr),
-          discountInr: Number(q.discountAmountInr),
-          totalAmountInr: Number(q.totalAmountInr),
-          validUntil: q.validUntil.toISOString(),
-          terms: q.termsAndConditions || '',
-          inclusions: snap?.inclusions || [],
-          exclusions: snap?.exclusions || [],
-          customerNotes: q.customerNotes || '',
-          internalNotes: q.internalNotes || '',
-          createdAt: q.createdAt.toISOString(),
-          lineItems: q.lineItems.map((li) => ({
-            id: li.id,
-            itemOrder: li.itemOrder,
-            serviceCategory: li.serviceType,
-            description: li.title || li.description || '',
-            quantity: li.quantity,
-            unitPriceInr: Number(li.unitPriceInr),
-            totalPriceInr: Number(li.totalPriceInr),
-          })),
-        };
-      });
+    const mappedDbQuotes = (dbQuotations || []).map((q) => {
+      const snap = q.pricingSnapshotJson as any;
+      return {
+        id: q.id,
+        quotationNumber: q.quotationReference,
+        quotationReference: q.quotationReference,
+        leadId: q.leadId,
+        customerId: q.customerId,
+        createdByUserId: q.createdByUserId,
+        createdByName: q.createdByUser?.fullName || 'Neel Patel',
+        status: q.status,
+        title: q.title || snap?.title || q.customerNotes || 'Travel Proposal',
+        destination: q.destination,
+        subtotalInr: Number(q.subtotalAmountInr),
+        taxesInr: Number(q.taxAmountInr),
+        discountInr: Number(q.discountAmountInr),
+        totalAmountInr: Number(q.totalAmountInr),
+        validUntil: q.validUntil.toISOString(),
+        terms: q.termsAndConditions || '',
+        inclusions: q.inclusions || snap?.inclusions || [],
+        exclusions: q.exclusions || snap?.exclusions || [],
+        customerNotes: q.customerNotes || '',
+        internalNotes: q.internalNotes || '',
+        createdAt: q.createdAt.toISOString(),
+        lineItems: q.lineItems.map((li) => ({
+          id: li.id,
+          itemOrder: li.itemOrder,
+          serviceCategory: li.serviceType,
+          description: li.title || li.description || '',
+          quantity: li.quantity,
+          unitPriceInr: Number(li.unitPriceInr),
+          totalPriceInr: Number(li.totalPriceInr),
+        })),
+      };
+    });
+
+    const repoQuotes = crmRepo.getQuotations(leadId);
+    const quotesMap = new Map<string, any>();
+    for (const q of mappedDbQuotes) {
+      quotesMap.set(q.quotationNumber || q.id, q);
     }
+    for (const rq of repoQuotes) {
+      const key = rq.quotationNumber || rq.id;
+      if (!quotesMap.has(key)) {
+        quotesMap.set(key, rq);
+      }
+    }
+    return Array.from(quotesMap.values());
   } catch (err) {
     console.warn('Prisma getQuotationsAction fallback:', err);
+    return crmRepo.getQuotations(leadId);
   }
-  return crmRepo.getQuotations(leadId);
 }
 
 export async function updateQuotationStatusAction(
@@ -881,7 +1025,37 @@ export async function getDashboardMetricsAction() {
 }
 
 export async function getAuditLogsAction() {
-  return crmRepo.getAuditLogs();
+  try {
+    const logs = await prisma.auditLog.findMany({
+      take: 200,
+      orderBy: { createdAt: 'desc' },
+      include: {
+        user: { select: { id: true, fullName: true, email: true } },
+      },
+    });
+
+    if (logs && logs.length > 0) {
+      return logs.map((l) => ({
+        id: l.id,
+        userId: l.userId || 'system',
+        userEmail: l.user?.email || (l.afterDataJson as any)?.userEmail || 'staff@varniholidays.com',
+        userName: l.user?.fullName || (l.afterDataJson as any)?.userName || 'Staff Member',
+        action: l.action,
+        entityType: l.entityType,
+        entityId: l.entityId || '',
+        details: (l.afterDataJson as any)?.details || `${l.action} on ${l.entityType}`,
+        beforeData: l.beforeDataJson,
+        afterData: l.afterDataJson,
+        ipAddress: l.ipAddress || '127.0.0.1',
+        createdAt: l.createdAt.toISOString(),
+      }));
+    }
+
+    return crmRepo.getAuditLogs();
+  } catch (err: any) {
+    console.warn('[getAuditLogsAction notice]:', err.message);
+    return crmRepo.getAuditLogs();
+  }
 }
 
 export async function getPackageCostsAction() {

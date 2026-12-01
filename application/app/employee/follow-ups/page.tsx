@@ -3,7 +3,13 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import CrmHeader from '@/components/crm/CrmHeader';
-import { getFollowUpsAction, completeFollowUpAction } from '@/app/actions/crm';
+import {
+  getFollowUpsDashboardAction,
+  completeFollowUpAction,
+  rescheduleFollowUpAction,
+  cancelFollowUpAction,
+  createFollowUpAction,
+} from '@/app/actions/crm-unified';
 import { useCrm } from '@/components/crm/CrmContext';
 import {
   Calendar,
@@ -15,33 +21,98 @@ import {
   User,
   Filter,
   Check,
+  Plus,
+  XCircle,
 } from 'lucide-react';
 
 export default function FollowUpsPage() {
   const { currentUser } = useCrm();
   const [followUps, setFollowUps] = useState<any[]>([]);
+  const [overdueCount, setOverdueCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<'PENDING' | 'ALL'>('PENDING');
+  const [showCreate, setShowCreate] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
+  const [newDueDate, setNewDueDate] = useState('');
+  const [newNotes, setNewNotes] = useState('');
 
   const loadData = async () => {
+    if (!currentUser?.id) return;
     setLoading(true);
-    const data = await getFollowUpsAction({ status: statusFilter });
-    setFollowUps(data);
-    setLoading(false);
+    try {
+      const res = await getFollowUpsDashboardAction({ userId: currentUser.id });
+      if (res.success && res.data) {
+        setOverdueCount(res.data.overdue.length);
+        const combined = [
+          ...res.data.overdue,
+          ...res.data.today,
+          ...res.data.upcoming,
+          ...res.data.completed,
+          ...(res.data.cancelled || []),
+        ].map((f: any) => ({
+          ...f,
+          scheduledAt: f.dueDate,
+          note: f.notes || f.title,
+          leadRef: f.lead?.referenceId || '',
+          userName: f.assignedTo?.fullName || currentUser.fullName,
+          customerName: f.customer?.fullName || f.lead?.customer?.fullName || 'Client',
+          customerPhone: f.customer?.phoneNumber || f.lead?.customer?.phoneNumber || '',
+          leadReference: f.lead?.referenceId || '',
+        }));
+
+        const filtered = statusFilter === 'PENDING'
+          ? combined.filter((f) => f.status === 'PENDING' || f.status === 'MISSED')
+          : combined;
+
+        setFollowUps(filtered);
+      }
+    } catch (err) {
+      console.error('Failed to load employee follow-ups:', err);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
-    loadData();
-  }, [statusFilter]);
+    if (currentUser?.id) {
+      loadData();
+    }
+  }, [statusFilter, currentUser?.id]);
 
   const handleComplete = async (id: string) => {
     await completeFollowUpAction(id);
     await loadData();
   };
 
-  const overdueCount = followUps.filter(
-    (f) => f.status === 'PENDING' && new Date(f.scheduledAt).getTime() < Date.now()
-  ).length;
+  const handleReschedule = async (id: string) => {
+    const nextDate = window.prompt('Enter new follow-up date (YYYY-MM-DD):', new Date(Date.now() + 86400000).toISOString().split('T')[0]);
+    if (!nextDate) return;
+    await rescheduleFollowUpAction(id, nextDate, 'Rescheduled by employee');
+    await loadData();
+  };
+
+  const handleCancel = async (id: string) => {
+    const reason = window.prompt('Reason for cancelling this follow-up:');
+    if (!reason) return;
+    await cancelFollowUpAction(id, reason);
+    await loadData();
+  };
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTitle.trim() || !newDueDate) return;
+    await createFollowUpAction({
+      dueDate: newDueDate,
+      title: newTitle.trim(),
+      notes: newNotes.trim() || undefined,
+      assignedUserId: currentUser.id,
+    });
+    setNewTitle('');
+    setNewDueDate('');
+    setNewNotes('');
+    setShowCreate(false);
+    await loadData();
+  };
 
   return (
     <div className="flex-1 flex flex-col min-w-0 bg-[#101113] text-[#F4F4F2]">
@@ -50,6 +121,13 @@ export default function FollowUpsPage() {
         subtitle="Ensure zero lead leakage with scheduled phone consultations and customer check-ins."
         actions={
           <div className="flex items-center gap-2">
+            <button
+              onClick={() => setShowCreate((v) => !v)}
+              className="px-3 py-1.5 rounded-md bg-[#E9B95E] text-[#0B0D0F] text-xs font-semibold flex items-center gap-1"
+            >
+              <Plus size={13} />
+              <span>New Follow-up</span>
+            </button>
             <button
               onClick={() => setStatusFilter(statusFilter === 'PENDING' ? 'ALL' : 'PENDING')}
               className={`px-3 py-1.5 rounded-md border text-xs font-medium transition-colors flex items-center gap-1.5 ${
@@ -74,6 +152,44 @@ export default function FollowUpsPage() {
       />
 
       <main className="p-4 sm:p-6 flex-1 flex flex-col min-w-0 space-y-4">
+        {showCreate && (
+          <form onSubmit={handleCreate} className="bg-[#17191D] rounded-lg p-4 border border-[#2A2E34] grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+            <div>
+              <label className="block text-[10px] uppercase text-[#969CA5] mb-1">Follow-up Title *</label>
+              <input
+                type="text"
+                required
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+                placeholder="e.g. Call client for passport copy"
+                className="w-full h-9 px-2.5 rounded bg-[#101113] border border-[#2A2E34] text-xs text-[#F4F4F2]"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] uppercase text-[#969CA5] mb-1">Due Date *</label>
+              <input
+                type="date"
+                required
+                value={newDueDate}
+                onChange={(e) => setNewDueDate(e.target.value)}
+                className="w-full h-9 px-2.5 rounded bg-[#101113] border border-[#2A2E34] text-xs text-[#F4F4F2]"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] uppercase text-[#969CA5] mb-1">Notes</label>
+              <input
+                type="text"
+                value={newNotes}
+                onChange={(e) => setNewNotes(e.target.value)}
+                placeholder="Optional notes"
+                className="w-full h-9 px-2.5 rounded bg-[#101113] border border-[#2A2E34] text-xs text-[#F4F4F2]"
+              />
+            </div>
+            <button type="submit" className="h-9 px-4 rounded bg-[#E9B95E] text-[#0B0D0F] text-xs font-semibold">
+              Save Follow-up
+            </button>
+          </form>
+        )}
         {/* Status Metrics */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="bg-[#17191D] rounded-lg p-3.5 border border-[#2A2E34] flex items-center justify-between">
@@ -201,24 +317,42 @@ export default function FollowUpsPage() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      {f.status === 'PENDING' && (
-                        <button
-                          onClick={() => handleComplete(f.id)}
-                          className="px-2.5 py-1.5 rounded-md bg-[#55B98A]/15 text-[#55B98A] hover:bg-[#55B98A] hover:text-[#0B0D0F] border border-[#55B98A]/30 text-xs font-medium transition-colors inline-flex items-center gap-1"
-                        >
-                          <Check size={13} />
-                          <span>Mark Done</span>
-                        </button>
+                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                      {(f.status === 'PENDING' || f.status === 'MISSED') && (
+                        <>
+                          <button
+                            onClick={() => handleComplete(f.id)}
+                            className="px-2.5 py-1.5 rounded-md bg-[#55B98A]/15 text-[#55B98A] hover:bg-[#55B98A] hover:text-[#0B0D0F] border border-[#55B98A]/30 text-xs font-medium transition-colors inline-flex items-center gap-1"
+                          >
+                            <Check size={13} />
+                            <span>Mark Done</span>
+                          </button>
+                          <button
+                            onClick={() => handleReschedule(f.id)}
+                            className="px-2.5 py-1.5 rounded-md bg-[#101113] hover:bg-[#1D2025] text-[#E9B95E] border border-[#2A2E34] text-xs font-medium transition-colors inline-flex items-center gap-1"
+                          >
+                            <Calendar size={12} />
+                            <span>Reschedule</span>
+                          </button>
+                          <button
+                            onClick={() => handleCancel(f.id)}
+                            className="px-2.5 py-1.5 rounded-md bg-[#101113] hover:bg-[#DF7373]/10 text-[#DF7373] border border-[#2A2E34] text-xs font-medium transition-colors inline-flex items-center gap-1"
+                          >
+                            <XCircle size={12} />
+                            <span>Cancel</span>
+                          </button>
+                        </>
                       )}
 
-                      <Link
-                        href={`/employee/leads/${f.leadId}`}
-                        className="px-2.5 py-1.5 rounded-md bg-[#101113] hover:bg-[#1D2025] text-[#969CA5] hover:text-[#F4F4F2] border border-[#2A2E34] text-xs font-medium transition-colors inline-flex items-center gap-1"
-                      >
-                        <span>Open Lead</span>
-                        <ArrowRight size={13} />
-                      </Link>
+                      {f.leadId && (
+                        <Link
+                          href={`/employee/leads/${f.leadId}`}
+                          className="px-2.5 py-1.5 rounded-md bg-[#101113] hover:bg-[#1D2025] text-[#969CA5] hover:text-[#F4F4F2] border border-[#2A2E34] text-xs font-medium transition-colors inline-flex items-center gap-1"
+                        >
+                          <span>Open Lead</span>
+                          <ArrowRight size={13} />
+                        </Link>
+                      )}
                     </div>
                   </div>
                 );

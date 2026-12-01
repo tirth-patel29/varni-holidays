@@ -10,7 +10,7 @@ import {
 } from '@/lib/crm/types';
 import { VISA_EMAIL_TEMPLATES, renderVisaEmail } from '@/lib/visa/templates';
 import { sendCustomerEmail } from '@/lib/integrations/email-service';
-import { DEFAULT_USERS } from '@/lib/auth/session';
+import { requirePermission } from '@/lib/auth/rbac';
 
 // Secure Document Vault Root
 const isServerless = Boolean(
@@ -25,6 +25,7 @@ export async function getVisaDashboardAction(filters?: {
   assignedUserId?: string;
 }) {
   try {
+    await requirePermission('visa.view');
     const applications = crmRepo.getVisaApplications(filters);
     const stats = crmRepo.getVisaDashboardStats();
 
@@ -52,6 +53,7 @@ export async function getVisaDashboardAction(filters?: {
 
 export async function getVisaApplicationDetailsAction(id: string) {
   try {
+    await requirePermission('visa.view');
     const application = crmRepo.getVisaApplicationById(id);
     if (!application) {
       return { success: false, error: 'Visa application not found' };
@@ -76,9 +78,10 @@ export async function getVisaApplicationDetailsAction(id: string) {
 
 export async function createVisaApplicationAction(
   payload: Partial<VisaApplicationRecord>,
-  actorId: string = 'usr-ananya-joshi-visa'
+  _actorId?: string
 ) {
   try {
+    const actor = await requirePermission('visa.manage');
     if (!payload.customerName || !payload.destinationCountry || !payload.visaType) {
       return { success: false, error: 'Customer name, destination country, and visa type are required.' };
     }
@@ -108,7 +111,7 @@ export async function createVisaApplicationAction(
         ...payload,
         customerId: customerId || 'cust-direct',
       },
-      actorId
+      actor.id
     );
 
     return {
@@ -126,10 +129,11 @@ export async function updateVisaStatusAction(
   newStatus: VisaApplicationStatusCode,
   notes?: string,
   officialRef?: string,
-  actorId: string = 'usr-ananya-joshi-visa'
+  _actorId?: string
 ) {
   try {
-    const updated = crmRepo.updateVisaApplicationStatus(id, newStatus, actorId, notes, officialRef);
+    const actor = await requirePermission('visa.manage');
+    const updated = crmRepo.updateVisaApplicationStatus(id, newStatus, actor.id, notes, officialRef);
     if (!updated) {
       return { success: false, error: 'Visa application not found' };
     }
@@ -154,6 +158,7 @@ export async function uploadVisaDocumentAction(payload: {
   actorId?: string;
 }) {
   try {
+    const actor = await requirePermission('visa.manage');
     const app = crmRepo.getVisaApplicationById(payload.visaApplicationId);
     if (!app) {
       return { success: false, error: 'Visa application not found' };
@@ -162,11 +167,6 @@ export async function uploadVisaDocumentAction(payload: {
     if (!payload.fileName || !payload.fileDataUrl) {
       return { success: false, error: 'File name and file content are required' };
     }
-
-    const actor =
-      DEFAULT_USERS.find((u) => u.id === payload.actorId) ||
-      DEFAULT_USERS.find((u) => u.id === 'usr-ananya-joshi-visa') ||
-      DEFAULT_USERS[0];
 
     // Compute accurate MIME type and file size
     let mimeType = payload.mimeType;
@@ -232,10 +232,11 @@ export async function uploadVisaDocumentAction(payload: {
 export async function verifyVisaDocumentAction(
   docId: string,
   isVerified: boolean,
-  actorId: string = 'usr-ananya-joshi-visa'
+  _actorId?: string
 ) {
   try {
-    const doc = crmRepo.verifyVisaDocument(docId, isVerified, actorId);
+    const actor = await requirePermission('visa.manage');
+    const doc = crmRepo.verifyVisaDocument(docId, isVerified, actor.id);
     if (!doc) {
       return { success: false, error: 'Document not found' };
     }
@@ -257,15 +258,11 @@ export async function sendVisaEmailAction(payload: {
   actorId?: string;
 }) {
   try {
+    const actor = await requirePermission('visa.manage');
     const app = crmRepo.getVisaApplicationById(payload.applicationId);
     if (!app) {
       return { success: false, error: 'Visa application not found' };
     }
-
-    const actor =
-      DEFAULT_USERS.find((u) => u.id === payload.actorId) ||
-      DEFAULT_USERS.find((u) => u.id === app.assignedUserId) ||
-      DEFAULT_USERS[0];
 
     // Context preparation
     const context = {
@@ -283,7 +280,7 @@ export async function sendVisaEmailAction(payload: {
       decision_date: app.decisionDate || new Date().toISOString(),
       employee_name: actor.fullName,
       employee_email: actor.email,
-      employee_phone: actor.phone,
+      employee_phone: actor.phone || undefined,
     };
 
     const rendered = renderVisaEmail(payload.templateCode, context, payload.customMessage);
@@ -400,6 +397,7 @@ export async function sendVisaEmailAction(payload: {
 }
 
 export async function getVisaTemplatesAction() {
+  await requirePermission('visa.view');
   return {
     success: true,
     templates: Object.values(VISA_EMAIL_TEMPLATES),
@@ -408,6 +406,7 @@ export async function getVisaTemplatesAction() {
 
 export async function searchCustomersForVisaAction(query: string) {
   try {
+    await requirePermission('visa.view');
     if (!query || query.trim().length < 2) return { success: true, customers: [] };
     const q = query.toLowerCase().trim();
     const customers = crmRepo.getCustomers()

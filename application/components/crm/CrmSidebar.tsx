@@ -20,6 +20,7 @@ import {
   DollarSign,
   TrendingUp,
   Inbox,
+  Clock,
   Flame,
   UserCheck,
   BadgePercent,
@@ -37,8 +38,11 @@ export default function CrmSidebar() {
   // Admin Navigation (Permission Guarded)
   const adminNav = [
     { label: 'Overview', href: '/admin', icon: LayoutDashboard },
+    { label: 'WP Leads', href: '/admin/wp-leads', icon: MessageSquare },
+    { label: 'Staff Tasks', href: '/admin/tasks', icon: Calendar },
     { label: 'Leads', href: '/employee/leads', icon: Layers },
     { label: 'Customers', href: '/employee/customers', icon: Users },
+    { label: 'Follow-ups', href: '/admin/follow-ups', icon: Clock },
     { label: 'Employees', href: '/admin/users', icon: UserCheck, requiredPermission: currentUser.canManageUsers },
     { label: 'Packages', href: '/admin/packages', icon: Compass, requiredPermission: currentUser.canApprovePricing },
     { label: 'Destinations', href: '/destinations', icon: MapPin },
@@ -53,11 +57,13 @@ export default function CrmSidebar() {
   // Employee Navigation (Permission Guarded)
   const employeeNav = [
     { label: 'Overview', href: '/employee/dashboard', icon: LayoutDashboard },
+    { label: 'WP Leads', href: '/admin/wp-leads', icon: MessageSquare },
+    { label: 'My Tasks', href: '/admin/tasks', icon: Calendar },
     { label: 'My Requests', href: '/employee/leads?stage=REQUESTS', icon: Inbox, stage: 'REQUESTS' },
     { label: 'General Leads', href: '/employee/leads?stage=GENERAL', icon: Layers, stage: 'GENERAL' },
     { label: 'Priority Leads', href: '/employee/leads?stage=PRIORITY', icon: Flame, stage: 'PRIORITY' },
     { label: 'Customers', href: '/employee/customers', icon: Users },
-    { label: 'Follow-ups', href: '/employee/follow-ups', icon: Calendar },
+    { label: 'Follow-ups', href: '/employee/follow-ups', icon: Clock },
     { label: 'Quotations', href: '/employee/quotations', icon: FileText },
     { label: 'Bookings', href: '/employee/bookings', icon: BookmarkCheck },
     { label: 'Communications', href: '/employee/communications', icon: MessageSquare },

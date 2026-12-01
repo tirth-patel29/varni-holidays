@@ -114,74 +114,228 @@ export interface WhatsAppTemplateRecord {
 // Meta WhatsApp Cloud API Raw Webhook Structures
 // ----------------------------------------------------
 
+export type MetaWebhookField =
+  | 'account_alerts'
+  | 'account_review_update'
+  | 'account_update'
+  | 'automatic_events'
+  | 'business_capability_update'
+  | 'calls'
+  | 'history'
+  | 'message_template_components_update'
+  | 'message_template_quality_update'
+  | 'message_template_status_update'
+  | 'messages'
+  | 'partner_solutions'
+  | 'payment_configuration_update'
+  | 'phone_number_name_update'
+  | 'phone_number_quality_update'
+  | 'security'
+  | 'smb_app_state_sync'
+  | 'smb_message_echoes'
+  | 'template_category_update'
+  | 'user_preferences'
+  | (string & {});
+
+export interface MetaWebhookContact {
+  profile?: {
+    name?: string;
+  };
+  wa_id?: string;
+  /** Business-Scoped User ID (BSUID), e.g. "US.13491208655302741918" */
+  user_id?: string;
+}
+
+export interface MetaWebhookMediaObject {
+  id: string;
+  mime_type?: string;
+  sha256?: string;
+  caption?: string;
+  filename?: string;
+  link?: string;
+  voice?: boolean;
+}
+
+export interface MetaWebhookMessage {
+  from?: string;
+  /** Business-Scoped User ID (BSUID) when provided / when phone is omitted for username users */
+  from_user_id?: string;
+  id: string;
+  timestamp: string;
+  type:
+    | 'text'
+    | 'interactive'
+    | 'image'
+    | 'video'
+    | 'audio'
+    | 'voice'
+    | 'document'
+    | 'sticker'
+    | 'button'
+    | 'location'
+    | 'contacts'
+    | 'reaction'
+    | 'order'
+    | 'system'
+    | 'unsupported'
+    | (string & {});
+  text?: {
+    body: string;
+  };
+  interactive?: {
+    type: 'button_reply' | 'list_reply' | 'nfm_reply' | string;
+    button_reply?: {
+      id: string;
+      title: string;
+    };
+    list_reply?: {
+      id: string;
+      title: string;
+      description?: string;
+    };
+    nfm_reply?: {
+      name?: string;
+      body?: string;
+      response_json?: string;
+    };
+  };
+  image?: MetaWebhookMediaObject;
+  video?: MetaWebhookMediaObject;
+  audio?: MetaWebhookMediaObject;
+  voice?: MetaWebhookMediaObject;
+  document?: MetaWebhookMediaObject;
+  sticker?: MetaWebhookMediaObject;
+  button?: {
+    payload?: string;
+    text?: string;
+  };
+  location?: {
+    latitude: number;
+    longitude: number;
+    name?: string;
+    address?: string;
+    url?: string;
+  };
+  contacts?: Array<{
+    name?: { formatted_name?: string; first_name?: string; last_name?: string };
+    phones?: Array<{ phone?: string; wa_id?: string; type?: string }>;
+  }>;
+  reaction?: {
+    message_id: string;
+    emoji?: string;
+  };
+  order?: {
+    catalog_id?: string;
+    text?: string;
+    product_items?: Array<{
+      product_retailer_id: string;
+      quantity: number;
+      item_price?: number;
+      currency?: string;
+    }>;
+  };
+  system?: {
+    body?: string;
+    type?: string;
+    wa_id?: string;
+    user_id?: string;
+    customer?: string;
+  };
+  context?: {
+    from?: string;
+    id?: string;
+    forwarded?: boolean;
+    frequently_forwarded?: boolean;
+  };
+  referral?: {
+    source_url?: string;
+    source_id?: string;
+    source_type?: string;
+    headline?: string;
+    body?: string;
+    ctwa_clid?: string;
+  };
+  errors?: Array<{
+    code: number;
+    title: string;
+    message?: string;
+    error_data?: { details?: string };
+  }>;
+}
+
+export interface MetaWebhookStatus {
+  id: string;
+  status: 'sent' | 'delivered' | 'read' | 'failed' | string;
+  timestamp: string;
+  recipient_id?: string;
+  recipient_user_id?: string;
+  conversation?: {
+    id: string;
+    origin?: { type?: string };
+    expiration_timestamp?: string;
+  };
+  pricing?: {
+    billable?: boolean;
+    pricing_model?: string;
+    category?: string;
+  };
+  errors?: Array<{
+    code: number;
+    title: string;
+    message?: string;
+    error_data?: { details?: string };
+  }>;
+}
+
+export interface MetaWebhookCall {
+  id: string;
+  from?: string;
+  to?: string;
+  event?: string;
+  status?: string;
+  direction?: string;
+  timestamp?: string;
+  session?: { sdp_type?: string };
+}
+
+export interface MetaWebhookChangeValue {
+  messaging_product?: 'whatsapp' | string;
+  metadata?: {
+    display_phone_number?: string;
+    phone_number_id?: string;
+  };
+  contacts?: MetaWebhookContact[];
+  messages?: MetaWebhookMessage[];
+  message_echoes?: MetaWebhookMessage[];
+  statuses?: MetaWebhookStatus[];
+  calls?: MetaWebhookCall[];
+  errors?: Array<{
+    code: number;
+    title: string;
+    message?: string;
+    error_data?: { details?: string };
+  }>;
+  // Template / Account update fields
+  event?: string;
+  message_template_id?: string | number;
+  message_template_name?: string;
+  message_template_language?: string;
+  reason?: string;
+  new_quality_score?: string;
+  previous_quality_score?: string;
+  new_category?: string;
+  previous_category?: string;
+  [key: string]: any;
+}
+
 export interface MetaWebhookPayload {
   object: string;
   entry: Array<{
     id: string;
+    time?: number;
     changes: Array<{
-      value: {
-        messaging_product: 'whatsapp';
-        metadata: {
-          display_phone_number: string;
-          phone_number_id: string;
-        };
-        contacts?: Array<{
-          profile: {
-            name: string;
-          };
-          wa_id: string;
-        }>;
-        messages?: Array<{
-          from: string;
-          id: string;
-          timestamp: string;
-          type: 'text' | 'interactive' | 'image' | 'document' | 'button' | 'location' | 'unsupported';
-          text?: {
-            body: string;
-          };
-          interactive?: {
-            type: 'button_reply' | 'list_reply';
-            button_reply?: {
-              id: string;
-              title: string;
-            };
-            list_reply?: {
-              id: string;
-              title: string;
-              description?: string;
-            };
-          };
-          image?: {
-            id: string;
-            mime_type: string;
-            sha256?: string;
-            caption?: string;
-          };
-          document?: {
-            id: string;
-            filename: string;
-            mime_type: string;
-            sha256?: string;
-            caption?: string;
-          };
-          button?: {
-            payload: string;
-            text: string;
-          };
-        }>;
-        statuses?: Array<{
-          id: string;
-          status: 'sent' | 'delivered' | 'read' | 'failed';
-          timestamp: string;
-          recipient_id: string;
-          errors?: Array<{
-            code: number;
-            title: string;
-            message?: string;
-          }>;
-        }>;
-      };
-      field: string;
+      value: MetaWebhookChangeValue;
+      field: MetaWebhookField;
     }>;
   }>;
 }

@@ -171,3 +171,89 @@ export function calculateQuotationPricing(input: QuotationPricingInput): Quotati
   };
 }
 
+export interface FlightOptionPricingInput {
+  baseFarePerPax: number;
+  adultsCount: number;
+  childrenCount: number;
+  infantsCount: number;
+  taxesAndFees: number;
+  additionalCharges: number;
+  discountType: 'FIXED' | 'PERCENTAGE';
+  discountValue: number;
+  fareRemarks?: string;
+}
+
+export interface FlightOptionPricingResult {
+  baseFarePerPax: number;
+  adultsCount: number;
+  childrenCount: number;
+  infantsCount: number;
+  totalPaxCount: number;
+  baseFareTotal: number;
+  taxesAndFees: number;
+  additionalCharges: number;
+  discountType: 'FIXED' | 'PERCENTAGE';
+  discountValue: number;
+  discountInr: number;
+  subtotalInr: number;
+  totalAmountInr: number;
+  fareRemarks?: string;
+}
+
+/**
+ * Pure server/client-safe flight fare calculator.
+ * Multiplies baseFarePerPax by total passenger count, adds manual taxes/fees & additional charges,
+ * and applies fixed or percentage discount.
+ */
+export function calculateFlightOptionPricing(input: FlightOptionPricingInput): FlightOptionPricingResult {
+  const baseFarePerPax = Math.max(0, Number(input.baseFarePerPax) || 0);
+  const adultsCount = Math.max(1, Math.floor(Number(input.adultsCount) || 1));
+  const childrenCount = Math.max(0, Math.floor(Number(input.childrenCount) || 0));
+  const infantsCount = Math.max(0, Math.floor(Number(input.infantsCount) || 0));
+  const totalPaxCount = Math.max(1, adultsCount + childrenCount + infantsCount);
+  const taxesAndFees = Math.max(0, Number(input.taxesAndFees) || 0);
+  const additionalCharges = Math.max(0, Number(input.additionalCharges) || 0);
+
+  const baseFareTotal = Math.round(baseFarePerPax * totalPaxCount * 100) / 100;
+  const subtotalInr = Math.round((baseFareTotal + taxesAndFees + additionalCharges) * 100) / 100;
+
+  const rawDiscountVal = Math.max(0, Number(input.discountValue) || 0);
+  let discountInr = 0;
+  if (input.discountType === 'PERCENTAGE') {
+    const pct = Math.min(100, rawDiscountVal);
+    discountInr = Math.round(subtotalInr * (pct / 100) * 100) / 100;
+  } else {
+    discountInr = Math.min(subtotalInr, Math.round(rawDiscountVal * 100) / 100);
+  }
+
+  const totalAmountInr = Math.max(0, Math.round((subtotalInr - discountInr) * 100) / 100);
+
+  return {
+    baseFarePerPax,
+    adultsCount,
+    childrenCount,
+    infantsCount,
+    totalPaxCount,
+    baseFareTotal,
+    taxesAndFees,
+    additionalCharges,
+    discountType: input.discountType,
+    discountValue: rawDiscountVal,
+    discountInr,
+    subtotalInr,
+    totalAmountInr,
+    fareRemarks: input.fareRemarks,
+  };
+}
+
+/**
+ * Computes day difference between two YYYY-MM-DD dates for overnight flight indicators (+1 day, etc.).
+ */
+export function computeFlightDateDayDiff(departureDate?: string, arrivalDate?: string): number {
+  if (!departureDate || !arrivalDate) return 0;
+  const dep = new Date(`${departureDate}T00:00:00Z`);
+  const arr = new Date(`${arrivalDate}T00:00:00Z`);
+  if (Number.isNaN(dep.getTime()) || Number.isNaN(arr.getTime())) return 0;
+  return Math.round((arr.getTime() - dep.getTime()) / (1000 * 60 * 60 * 24));
+}
+

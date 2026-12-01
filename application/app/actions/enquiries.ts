@@ -1,5 +1,6 @@
 "use server";
 
+import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { crmRepo } from "@/lib/crm/store";
 import { validatePhoneNumber } from "@/lib/validation/phone";
@@ -11,13 +12,32 @@ import {
   TravelInsuranceEnquirySchema,
 } from "@/lib/validation/schemas";
 import { calculateKeralaPrice } from "@/lib/pricing/kerala";
+import { findPackageBySlug } from "@/lib/quotations/catalogue";
 import { sendEnquiryConfirmationEmail } from "@/lib/integrations/email-service";
-import { processSyncQueueAction } from "@/app/actions/google-sheets";
+import { runSyncQueueInternal as processSyncQueueAction } from "@/lib/integrations/google-sheets-queue";
+import { googleSheetsSync } from "@/lib/integrations/google-sheets";
+import { createOrUpdateInboxConversationForLead } from "@/lib/crm/unified-crm-service";
 
-function generateReference(prefix: "FLT" | "PKG" | "VIS" | "HOL" | "INS"): string {
+function generateReference(prefix: "FLT" | "PKG" | "VIS" | "HOL" | "INS" | "HTL"): string {
   const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
   const randomSuffix = Math.floor(1000 + Math.random() * 9000);
   return `${prefix}-${dateStr}-${randomSuffix}`;
+}
+
+async function resolveSystemStaffId(preferredEmail?: string): Promise<string | null> {
+  if (preferredEmail) {
+    const preferred = await prisma.user.findFirst({
+      where: { isDeleted: false, status: "ACTIVE", email: preferredEmail },
+      select: { id: true },
+    });
+    if (preferred) return preferred.id;
+  }
+  const fallback = await prisma.user.findFirst({
+    where: { isDeleted: false, status: "ACTIVE" },
+    orderBy: { createdAt: "asc" },
+    select: { id: true },
+  });
+  return fallback?.id || null;
 }
 
 export interface EnquirySubmissionResult {
@@ -67,6 +87,50 @@ export async function submitFlightEnquiry(formData: unknown): Promise<EnquirySub
         });
       }
 
+      const segmentsToCreate =
+        data.tripType === "MULTI_CITY" && data.segments && data.segments.length > 0
+          ? data.segments.map((seg, idx) => ({
+              segmentOrder: seg.segmentOrder || idx + 1,
+              originAirport: seg.originAirport,
+              destinationAirport: seg.destinationAirport,
+              departureDate: new Date(seg.departureDate),
+            }))
+          : [
+              {
+                segmentOrder: 1,
+                originAirport: data.originAirport,
+                destinationAirport: data.destinationAirport,
+                departureDate: new Date(data.departureDate),
+              },
+              ...(data.tripType === "ROUND_TRIP" && data.returnDate
+                ? [
+                    {
+                      segmentOrder: 2,
+                      originAirport: data.destinationAirport,
+                      destinationAirport: data.originAirport,
+                      departureDate: new Date(data.returnDate),
+                    },
+                  ]
+                : []),
+            ];
+
+      const routeSummary =
+        data.tripType === "MULTI_CITY" && segmentsToCreate.length > 1
+          ? segmentsToCreate.map((s, i) => (i === 0 ? `${s.originAirport} → ${s.destinationAirport}` : s.destinationAirport)).join(" → ")
+          : `${data.originAirport} → ${data.destinationAirport}`;
+
+      const totalPax = data.adultsCount + data.childrenCount + data.infantsCount;
+      const lastSegmentDate =
+        segmentsToCreate.length > 1 ? segmentsToCreate[segmentsToCreate.length - 1].departureDate : null;
+      const effectiveEndDate =
+        data.tripType === "ROUND_TRIP" && data.returnDate
+          ? new Date(data.returnDate)
+          : data.tripType === "MULTI_CITY"
+          ? lastSegmentDate
+          : null;
+
+      const activitySummaryDetails = `Route: ${routeSummary} (${data.tripType}, ${data.cabinClass}). Dep: ${data.departureDate}${data.returnDate ? `, Ret: ${data.returnDate}` : ""}. Passengers: ${data.adultsCount} Adults, ${data.childrenCount} Children, ${data.infantsCount} Infants.${data.specialRequirements ? ` Remarks: ${data.specialRequirements}` : ""}`;
+
       dbCreatedLead = await prisma.lead.create({
         data: {
           referenceId,
@@ -75,6 +139,13 @@ export async function submitFlightEnquiry(formData: unknown): Promise<EnquirySub
           priorityLevel: "MEDIUM",
           source: "WEBSITE_FLIGHT_FORM",
           customerId: dbCustomer.id,
+          title: `${routeSummary} (${data.tripType})`,
+          description: activitySummaryDetails,
+          origin: data.originAirport,
+          destination: segmentsToCreate[segmentsToCreate.length - 1]?.destinationAirport || data.destinationAirport,
+          travelStartDate: new Date(data.departureDate),
+          travelEndDate: effectiveEndDate,
+          passengerCount: totalPax,
           flightDetail: {
             create: {
               tripType: data.tripType,
@@ -88,37 +159,46 @@ export async function submitFlightEnquiry(formData: unknown): Promise<EnquirySub
               wheelchairAssistanceDescription: data.wheelchairAssistanceDescription || "No Assistance",
               specialRequirements: data.specialRequirements || null,
               segments: {
-                create: [
-                  {
-                    segmentOrder: 1,
-                    originAirport: data.originAirport,
-                    destinationAirport: data.destinationAirport,
-                    departureDate: new Date(data.departureDate),
-                  },
-                  ...(data.tripType === "ROUND_TRIP" && data.returnDate
-                    ? [
-                        {
-                          segmentOrder: 2,
-                          originAirport: data.destinationAirport,
-                          destinationAirport: data.originAirport,
-                          departureDate: new Date(data.returnDate),
-                        },
-                      ]
-                    : []),
-                ],
+                create: segmentsToCreate,
               },
             },
           },
-          activities: {
-            create: {
-              userId: 'usr-neel-patel-superadmin',
-              activityType: "INTERNAL_NOTE",
-              summary: "Flight Enquiry received via website",
-              details: `Route: ${data.originAirport} → ${data.destinationAirport} (${data.tripType}). Passengers: ${data.adultsCount} Adults, ${data.childrenCount} Children, ${data.infantsCount} Infants.`,
-            },
-          },
+          activities: (await resolveSystemStaffId("priya@varniholidays.com"))
+            ? {
+                create: {
+                  userId: (await resolveSystemStaffId("priya@varniholidays.com"))!,
+                  activityType: "INTERNAL_NOTE",
+                  summary: "Flight Enquiry received via website",
+                  details: activitySummaryDetails,
+                },
+              }
+            : undefined,
         },
       });
+      if (dbCreatedLead && dbCustomer) {
+        createOrUpdateInboxConversationForLead({
+          ...dbCreatedLead,
+          customer: dbCustomer,
+          description: activitySummaryDetails,
+        }).catch(() => {});
+      }
+
+      // Direct non-fatal Google Sheets sync including dates & remarks
+      googleSheetsSync
+        .appendEnquiryLead({
+          referenceId,
+          customerName: data.fullName,
+          phoneNumber: phoneValidation.normalized,
+          email: data.email || null,
+          serviceCategory: "FLIGHT",
+          destinationOrPackage: `${routeSummary} (${data.tripType})`,
+          travelDate: data.returnDate ? `${data.departureDate} to ${data.returnDate}` : data.departureDate,
+          stage: "NEW",
+          priority: "MEDIUM",
+          assignedEmployee: "Unassigned",
+          notes: `Pax: ${data.adultsCount}A/${data.childrenCount}C/${data.infantsCount}I | Class: ${data.cabinClass}${data.specialRequirements ? ` | Remarks: ${data.specialRequirements}` : ""}`,
+        })
+        .catch(() => {});
     } catch (dbError) {
       console.warn("Prisma storage skipped (offline dev fallback):", dbError);
     }
@@ -158,7 +238,10 @@ export async function submitFlightEnquiry(formData: unknown): Promise<EnquirySub
         flightDetail: {
           tripType: data.tripType,
           originAirport: data.originAirport,
-          destinationAirport: data.destinationAirport,
+          destinationAirport:
+            data.tripType === 'MULTI_CITY' && data.segments && data.segments.length > 0
+              ? data.segments[data.segments.length - 1].destinationAirport
+              : data.destinationAirport,
           departureDate: data.departureDate,
           returnDate: data.returnDate || null,
           adultsCount: data.adultsCount,
@@ -170,6 +253,15 @@ export async function submitFlightEnquiry(formData: unknown): Promise<EnquirySub
           wheelchairAssistanceCode: data.wheelchairAssistanceCode || "NO_ASSISTANCE",
           wheelchairAssistanceDescription: data.wheelchairAssistanceDescription || "No Assistance",
           specialRequirements: data.specialRequirements,
+          segments:
+            data.tripType === 'MULTI_CITY' && data.segments
+              ? data.segments.map((s, idx) => ({
+                  segmentOrder: s.segmentOrder || idx + 1,
+                  originAirport: s.originAirport,
+                  destinationAirport: s.destinationAirport,
+                  departureDate: s.departureDate,
+                }))
+              : undefined,
         },
         isDeleted: false,
         createdAt: new Date().toISOString(),
@@ -292,25 +384,39 @@ export async function submitPackageEnquiry(formData: unknown): Promise<EnquirySu
       });
 
       if (!pkg) {
+        const catPkg = findPackageBySlug(data.packageSlug);
+        const rawForm = formData as any;
+        const resolvedTitle =
+          catPkg?.title ||
+          rawForm?.packageTitle ||
+          rawForm?.packageName ||
+          (data.packageSlug.includes("kerala")
+            ? "Kerala 6N/7D Winter CPAI"
+            : data.packageSlug.replace(/-/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase()));
+        const resolvedDest =
+          catPkg?.destination ||
+          rawForm?.destination ||
+          (data.packageSlug.includes("kerala") ? "Kerala, India" : resolvedTitle);
         pkg = await prisma.package.create({
           data: {
             slug: data.packageSlug,
-            title: "Kerala 6N/7D Winter CPAI",
-            destination: "Kerala, India",
-            region: "South India",
-            durationDays: 7,
-            durationNights: 6,
-            pickupLocation: "Cochin (COK)",
-            dropLocation: "Trivandrum (TRV) / Cochin (COK)",
-            overview: "Munnar, Thekkady, Alleppey, Kovalam Winter CPAI",
+            title: resolvedTitle,
+            destination: resolvedDest,
+            region: catPkg?.destination || resolvedDest,
+            durationDays: catPkg?.durationDays || 7,
+            durationNights: catPkg?.durationNights || 6,
+            pickupLocation: "As per itinerary",
+            dropLocation: "As per itinerary",
+            overview: `${resolvedTitle} (${resolvedDest})`,
             heroImageUrl: "https://images.unsplash.com/photo-1602216056096-3b40cc0c9944",
-            inclusions: [],
-            exclusions: [],
+            inclusions: catPkg?.inclusions || [],
+            exclusions: catPkg?.exclusions || [],
             importantNotes: [],
           },
         });
       }
 
+      const pkgPax = data.adultsCount + (data.childrenWithBedCount || 0) + (data.childrenNoBedCount || 0) + (data.infantsCount || 0);
       dbCreatedLead = await prisma.lead.create({
         data: {
           referenceId,
@@ -319,6 +425,11 @@ export async function submitPackageEnquiry(formData: unknown): Promise<EnquirySu
           priorityLevel: "HIGH",
           source: "WEBSITE_PACKAGE_PAGE",
           customerId: dbCustomer.id,
+          title: pkg.title,
+          destination: pkg.destination || pkg.title,
+          travelStartDate: data.preferredTravelDate ? new Date(data.preferredTravelDate) : null,
+          passengerCount: pkgPax,
+          description: `Package: ${pkg.title} (${data.hotelTier})${data.specialRequests ? ` | Remarks: ${data.specialRequests}` : ""}`,
           packageDetail: {
             create: {
               packageId: pkg.id,
@@ -338,16 +449,25 @@ export async function submitPackageEnquiry(formData: unknown): Promise<EnquirySu
               specialRequests: data.specialRequests || null,
             },
           },
-          activities: {
-            create: {
-              userId: 'usr-neel-patel-superadmin',
-              activityType: "INTERNAL_NOTE",
-              summary: "Package Enquiry submitted",
-              details: `Package: ${pkg.title} (${data.hotelTier}). Estimate: ₹${pricingResult.totalEstimate ? pricingResult.totalEstimate.toLocaleString("en-IN") : "Custom Quote Required"}.`,
-            },
-          },
+          activities: (await resolveSystemStaffId("harshil@varniholidays.com"))
+            ? {
+                create: {
+                  userId: (await resolveSystemStaffId("harshil@varniholidays.com"))!,
+                  activityType: "INTERNAL_NOTE",
+                  summary: "Package Enquiry submitted",
+                  details: `Package: ${pkg.title} (${data.hotelTier}). Estimate: ₹${pricingResult.totalEstimate ? pricingResult.totalEstimate.toLocaleString("en-IN") : "Custom Quote Required"}.`,
+                },
+              }
+            : undefined,
         },
       });
+      if (dbCreatedLead && dbCustomer) {
+        createOrUpdateInboxConversationForLead({
+          ...dbCreatedLead,
+          customer: dbCustomer,
+          description: `${(data as any).originAirport ? `Flight: ${(data as any).originAirport} → ${(data as any).destinationAirport}` : (data as any).destinationCountry ? `Destination: ${(data as any).destinationCountry}` : 'Travel Enquiry'}`,
+        }).catch(() => {});
+      }
     } catch (dbError) {
       console.warn("Prisma storage skipped (offline dev fallback):", dbError);
     }
@@ -516,6 +636,11 @@ export async function submitVisaEnquiry(formData: unknown): Promise<EnquirySubmi
           priorityLevel: "MEDIUM",
           source: "WEBSITE_VISA_PAGE",
           customerId: dbCustomer.id,
+          title: `${effectiveCountry} Visa (${data.visaCategory})`,
+          destination: effectiveCountry,
+          travelStartDate: data.plannedTravelDate ? new Date(data.plannedTravelDate) : null,
+          passengerCount: data.applicantCount || 1,
+          description: `Destination: ${effectiveCountry} (${data.visaCategory} Visa${data.visaType ? ` - ${data.visaType}` : ""})${data.specialCircumstances ? ` | Remarks: ${data.specialCircumstances}` : ""}`,
           visaDetail: {
             create: {
               destinationCountry: effectiveCountry,
@@ -531,16 +656,25 @@ export async function submitVisaEnquiry(formData: unknown): Promise<EnquirySubmi
               specialCircumstances: data.specialCircumstances || null,
             },
           },
-          activities: {
-            create: {
-              userId: 'usr-neel-patel-superadmin',
-              activityType: "INTERNAL_NOTE",
-              summary: "Visa Assistance Request received",
-              details: `Destination: ${effectiveCountry} (${data.visaCategory} Visa${data.visaType ? ` - ${data.visaType}` : ''}) for ${data.applicantCount} applicants.`,
-            },
-          },
+          activities: (await resolveSystemStaffId("ananya@varniholidays.com"))
+            ? {
+                create: {
+                  userId: (await resolveSystemStaffId("ananya@varniholidays.com"))!,
+                  activityType: "INTERNAL_NOTE",
+                  summary: "Visa Assistance Request received",
+                  details: `Destination: ${effectiveCountry} (${data.visaCategory} Visa${data.visaType ? ` - ${data.visaType}` : ''}) for ${data.applicantCount} applicants.`,
+                },
+              }
+            : undefined,
         },
       });
+      if (dbCreatedLead && dbCustomer) {
+        createOrUpdateInboxConversationForLead({
+          ...dbCreatedLead,
+          customer: dbCustomer,
+          description: `${(data as any).originAirport ? `Flight: ${(data as any).originAirport} → ${(data as any).destinationAirport}` : (data as any).destinationCountry ? `Destination: ${(data as any).destinationCountry}` : 'Travel Enquiry'}`,
+        }).catch(() => {});
+      }
     } catch (dbError) {
       console.warn("Prisma storage skipped (offline dev fallback):", dbError);
     }
@@ -695,6 +829,8 @@ export async function submitCustomHolidayEnquiryAction(formData: unknown): Promi
         });
       }
 
+      const customStaffId = await resolveSystemStaffId("harshil@varniholidays.com");
+      const customPax = (data.adultsCount || 0) + (data.childrenCount || 0) + (data.infantsCount || 0);
       dbCreatedLead = await prisma.lead.create({
         data: {
           referenceId,
@@ -703,7 +839,13 @@ export async function submitCustomHolidayEnquiryAction(formData: unknown): Promi
           priorityLevel: "HIGH",
           source: "WEBSITE_CUSTOM_PLANNER",
           customerId: dbCustomer.id,
-          assignedUserId: "usr-harshil-desai-packages",
+          assignedUserId: customStaffId,
+          title: `Custom Tour: ${data.destinations}`,
+          destination: data.destinations,
+          travelStartDate: new Date(data.departureDate),
+          travelEndDate: new Date(data.returnDate),
+          passengerCount: customPax || 2,
+          description: `Destination: ${data.destinations} (${data.mealPlan}, ${data.hotelCategory})${data.specialRequirements ? ` | Remarks: ${data.specialRequirements}` : ""}`,
           customHolidayDetail: {
             create: {
               departureDate: new Date(data.departureDate),
@@ -721,16 +863,25 @@ export async function submitCustomHolidayEnquiryAction(formData: unknown): Promi
               travelInsuranceRequired: Boolean(data.needInsurance),
             },
           },
-          activities: {
-            create: {
-              userId: "usr-harshil-desai-packages",
-              activityType: "INTERNAL_NOTE",
-              summary: "Custom Holiday Itinerary Request Received",
-              details: `Destination: ${data.destinations}. Dates: ${data.departureDate} to ${data.returnDate}. Pax: ${data.adultsCount} Adults, ${data.childrenCount} Children, ${data.infantsCount} Infants. Plan: ${data.mealPlan}, ${data.hotelCategory}.`,
-            },
-          },
+          activities: customStaffId
+            ? {
+                create: {
+                  userId: customStaffId,
+                  activityType: "INTERNAL_NOTE",
+                  summary: "Custom Holiday Itinerary Request Received",
+                  details: `Destination: ${data.destinations}. Dates: ${data.departureDate} to ${data.returnDate}. Pax: ${data.adultsCount} Adults, ${data.childrenCount} Children, ${data.infantsCount} Infants. Plan: ${data.mealPlan}, ${data.hotelCategory}.`,
+                },
+              }
+            : undefined,
         },
       });
+      if (dbCreatedLead && dbCustomer) {
+        createOrUpdateInboxConversationForLead({
+          ...dbCreatedLead,
+          customer: dbCustomer,
+          description: `${(data as any).originAirport ? `Flight: ${(data as any).originAirport} → ${(data as any).destinationAirport}` : (data as any).destinationCountry ? `Destination: ${(data as any).destinationCountry}` : 'Travel Enquiry'}`,
+        }).catch(() => {});
+      }
     } catch (dbError) {
       console.warn("Prisma storage skipped (offline dev fallback):", dbError);
     }
@@ -883,6 +1034,7 @@ export async function submitTravelInsuranceEnquiryAction(formData: unknown): Pro
         });
       }
 
+      const insStaffId = await resolveSystemStaffId();
       dbCreatedLead = await prisma.lead.create({
         data: {
           referenceId,
@@ -891,7 +1043,11 @@ export async function submitTravelInsuranceEnquiryAction(formData: unknown): Pro
           priorityLevel: "MEDIUM",
           source: "WEBSITE_TRAVEL_INSURANCE",
           customerId: dbCustomer.id,
-          assignedUserId: "usr-neel-patel-superadmin",
+          assignedUserId: insStaffId,
+          title: `${data.destinationCountry} Travel Insurance`,
+          destination: data.destinationCountry,
+          travelStartDate: new Date(data.travelDate),
+          passengerCount: 1,
           insuranceDetail: {
             create: {
               travelDate: new Date(data.travelDate),
@@ -902,19 +1058,28 @@ export async function submitTravelInsuranceEnquiryAction(formData: unknown): Pro
               consentGiven: Boolean(data.consentGiven),
             },
           },
-          activities: {
-            create: {
-              userId: "usr-neel-patel-superadmin",
-              activityType: "INTERNAL_NOTE",
-              summary: "Travel Insurance Consultation Request Received",
-              // SENSITIVITY SAFEGUARD: Do not log raw medical condition details in generic activity logs
-              details: `Destination: ${data.destinationCountry}. Departure: ${data.travelDate}. Medical Disclosure: ${
-                data.hasPreExistingDisease ? "Pre-existing condition declared with consent (Details restricted to authorized insurance desk)" : "No pre-existing conditions reported"
-              }.`,
-            },
-          },
+          activities: insStaffId
+            ? {
+                create: {
+                  userId: insStaffId,
+                  activityType: "INTERNAL_NOTE",
+                  summary: "Travel Insurance Consultation Request Received",
+                  // SENSITIVITY SAFEGUARD: Do not log raw medical condition details in generic activity logs
+                  details: `Destination: ${data.destinationCountry}. Departure: ${data.travelDate}. Medical Disclosure: ${
+                    data.hasPreExistingDisease ? "Pre-existing condition declared with consent (Details restricted to authorized insurance desk)" : "No pre-existing conditions reported"
+                  }.`,
+                },
+              }
+            : undefined,
         },
       });
+      if (dbCreatedLead && dbCustomer) {
+        createOrUpdateInboxConversationForLead({
+          ...dbCreatedLead,
+          customer: dbCustomer,
+          description: `${(data as any).originAirport ? `Flight: ${(data as any).originAirport} → ${(data as any).destinationAirport}` : (data as any).destinationCountry ? `Destination: ${(data as any).destinationCountry}` : 'Travel Enquiry'}`,
+        }).catch(() => {});
+      }
     } catch (dbError) {
       console.warn("Prisma storage skipped (offline dev fallback):", dbError);
     }
@@ -946,7 +1111,7 @@ export async function submitTravelInsuranceEnquiryAction(formData: unknown): Pro
         priorityLevel: 'HIGH',
         source: 'WEBSITE_TRAVEL_INSURANCE',
         customerId: cust.id,
-        assignedUserId: 'usr-neel-patel-superadmin',
+        assignedUserId: '3fb5cc1b-4278-4d0b-8715-4356fd8e2f2e',
         insuranceDetail: {
           departureDate: data.travelDate,
           destinationCountry: data.destinationCountry,
@@ -962,7 +1127,7 @@ export async function submitTravelInsuranceEnquiryAction(formData: unknown): Pro
 
       crmRepo.addActivity({
         leadId: newLead.id,
-        userId: 'usr-neel-patel-superadmin',
+        userId: '3fb5cc1b-4278-4d0b-8715-4356fd8e2f2e',
         userName: 'Neel Patel',
         type: 'NOTE',
         title: 'Travel Insurance Enquiry Received',
@@ -1004,5 +1169,138 @@ export async function submitTravelInsuranceEnquiryAction(formData: unknown): Pro
     };
   } catch (error: any) {
     return { success: false, error: error.message || "Failed to submit travel insurance enquiry." };
+  }
+}
+
+// ----------------------------------------------------
+// 6. HOTEL ENQUIRY SUBMISSION
+// ----------------------------------------------------
+const HotelEnquirySchema = z.object({
+  fullName: z.string().min(2, "Full name is required"),
+  email: z.string().email("Valid email address is required").optional().or(z.literal("")),
+  phoneCountryCode: z.string().default("+91"),
+  phoneNumber: z.string().min(6, "Valid mobile number is required"),
+  destination: z.string().min(2, "Destination or hotel name is required"),
+  checkIn: z.string().min(1, "Check-in date is required"),
+  checkOut: z.string().min(1, "Check-out date is required"),
+  roomsCount: z.coerce.number().int().min(1).default(1),
+  adultsCount: z.coerce.number().int().min(1).default(2),
+  childrenCount: z.coerce.number().int().min(0).default(0),
+  hotelTier: z.string().optional().default("4-Star / Luxury Resort"),
+  mealPlan: z.string().optional().default("CPAI (Breakfast Included)"),
+  specialRequests: z.string().optional(),
+});
+
+export async function submitHotelEnquiry(formData: unknown): Promise<EnquirySubmissionResult> {
+  try {
+    const parsed = HotelEnquirySchema.safeParse(formData);
+    if (!parsed.success) {
+      return { success: false, error: parsed.error.errors[0]?.message || "Invalid hotel enquiry details." };
+    }
+
+    const data = parsed.data;
+    const phoneValidation = validatePhoneNumber(data.phoneCountryCode, data.phoneNumber);
+    if (!phoneValidation.isValid || !phoneValidation.normalized) {
+      return { success: false, error: phoneValidation.error || "Invalid phone number." };
+    }
+
+    const referenceId = generateReference("HTL");
+    const staffId = await resolveSystemStaffId("harshil@varniholidays.com");
+
+    let dbCustomer = await prisma.customer.findFirst({
+      where: { normalizedPhone: phoneValidation.normalized, isDeleted: false },
+    });
+    if (!dbCustomer) {
+      dbCustomer = await prisma.customer.create({
+        data: {
+          fullName: data.fullName.trim(),
+          email: data.email?.trim() || null,
+          phoneCountryCode: data.phoneCountryCode,
+          phoneNumber: data.phoneNumber.trim(),
+          normalizedPhone: phoneValidation.normalized,
+          normalizedEmail: data.email ? data.email.toLowerCase().trim() : null,
+        },
+      });
+    }
+
+    const paxCount = Math.max(1, data.adultsCount + data.childrenCount);
+    const description = `Hotel Stay: ${data.destination} | ${data.roomsCount} Room(s) | ${data.hotelTier} | ${data.mealPlan}${data.specialRequests ? ` | Remarks: ${data.specialRequests}` : ""}`;
+
+    const dbLead = await prisma.lead.create({
+      data: {
+        referenceId,
+        serviceType: "CUSTOM_HOLIDAY",
+        stage: "NEW",
+        priorityLevel: "HIGH",
+        source: "WEBSITE_HOTEL_FORM",
+        customerId: dbCustomer.id,
+        assignedUserId: staffId,
+        title: `Hotel Stay: ${data.destination}`,
+        destination: data.destination,
+        travelStartDate: new Date(data.checkIn),
+        travelEndDate: new Date(data.checkOut),
+        passengerCount: paxCount,
+        description,
+        activities: staffId
+          ? {
+              create: {
+                userId: staffId,
+                activityType: "INTERNAL_NOTE",
+                summary: "Hotel Enquiry submitted via website",
+                details: `${description} | Check-in: ${data.checkIn}, Check-out: ${data.checkOut}`,
+              },
+            }
+          : undefined,
+      },
+    });
+
+    createOrUpdateInboxConversationForLead({
+      ...dbLead,
+      customer: dbCustomer,
+      description,
+    }).catch(() => {});
+
+    try {
+      googleSheetsSync
+        .appendEnquiryLead({
+          referenceId,
+          customerName: data.fullName,
+          phoneNumber: `${data.phoneCountryCode} ${data.phoneNumber}`,
+          email: data.email || "",
+          serviceCategory: "HOTEL",
+          destinationOrPackage: data.destination,
+          travelDate: data.checkIn,
+          stage: "NEW",
+          priority: "HIGH",
+          submittedAt: dbLead.createdAt.toISOString(),
+        })
+        .catch(() => {});
+    } catch {}
+
+    if (data.email) {
+      try {
+        await sendEnquiryConfirmationEmail({
+          to: data.email,
+          customerName: data.fullName,
+          referenceId,
+          serviceType: "CUSTOM_HOLIDAY",
+          details: {
+            destinationCountry: data.destination,
+            travelDates: `${data.checkIn} to ${data.checkOut}`,
+            adultsCount: data.adultsCount,
+            childrenCount: data.childrenCount,
+          },
+        });
+      } catch {}
+    }
+
+    return {
+      success: true,
+      referenceId,
+      message: `Your hotel reservation enquiry (${referenceId}) has been received!`,
+    };
+  } catch (error: any) {
+    console.error("submitHotelEnquiry error:", error);
+    return { success: false, error: error.message || "Failed to save hotel enquiry." };
   }
 }

@@ -54,7 +54,7 @@ const STORE_PATH = path.join(STORE_DIR, 'crm_store.json');
 
 // Initial seed data adhering strictly to the SRS and Phase 0/1 verified rules
 function generateInitialState(): CrmDatabaseState {
-  const defaultSpreadsheetId = process.env.GOOGLE_SHEETS_SPREADSHEET_ID || '1fVwhzsYrZ5c8xmLSobxTXP8M1JNeqL5-ZSbnq3gZY3A';
+  const defaultSpreadsheetId = process.env.GOOGLE_SHEETS_SPREADSHEET_ID || '1tgaAWXlJ6QEw-RTrF02N7h_vhr1bTNwb68-WxOA1N0U';
   const sheetsConfig: GoogleSheetsConfig = {
     spreadsheetId: defaultSpreadsheetId,
     spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/' + defaultSpreadsheetId + '/edit',
@@ -618,16 +618,26 @@ class CrmRepository {
 
     let destinationOrPackage = 'General Enquiry';
     let travelDate = 'TBD';
+    let notes = '';
 
     if (lead.serviceType === 'PACKAGE' && lead.packageDetail) {
       destinationOrPackage = lead.packageDetail.packageName;
       travelDate = lead.packageDetail.preferredTravelDate || 'Winter 2026';
+      notes = lead.packageDetail.specialRequests || '';
     } else if (lead.serviceType === 'FLIGHT' && lead.flightDetail) {
       destinationOrPackage = `${lead.flightDetail.originAirport} → ${lead.flightDetail.destinationAirport} (${lead.flightDetail.tripType})`;
-      travelDate = lead.flightDetail.departureDate;
+      travelDate = lead.flightDetail.returnDate
+        ? `${lead.flightDetail.departureDate} to ${lead.flightDetail.returnDate}`
+        : lead.flightDetail.departureDate;
+      notes = `Pax: ${lead.flightDetail.adultsCount}A/${lead.flightDetail.childrenCount}C/${lead.flightDetail.infantsCount}I | ${lead.flightDetail.cabinClass}${lead.flightDetail.specialRequirements ? ` | Remarks: ${lead.flightDetail.specialRequirements}` : ''}`;
     } else if (lead.serviceType === 'VISA' && lead.visaDetail) {
       destinationOrPackage = `${lead.visaDetail.destinationCountry} (${lead.visaDetail.visaCategory})`;
       travelDate = lead.visaDetail.plannedTravelDate || 'TBD';
+      notes = lead.visaDetail.specialCircumstances || '';
+    } else if (lead.serviceType === 'CUSTOM_HOLIDAY' && lead.customHolidayDetail) {
+      destinationOrPackage = lead.customHolidayDetail.destinations;
+      travelDate = `${lead.customHolidayDetail.departureDate} to ${lead.customHolidayDetail.returnDate}`;
+      notes = lead.customHolidayDetail.specialRequirements || '';
     }
 
     return {
@@ -639,6 +649,7 @@ class CrmRepository {
       serviceCategory: lead.serviceType,
       destinationOrPackage,
       travelDate,
+      notes,
       stage: lead.stage,
       priority: lead.priorityLevel,
       assignedEmployee: assignee ? assignee.fullName : 'Unassigned',
@@ -725,7 +736,9 @@ class CrmRepository {
   }
 
   public createQuotation(data: {
-    quotationType?: 'PACKAGE' | 'HOTEL' | 'CUSTOM';
+    id?: string;
+    quotationNumber?: string;
+    quotationType?: 'PACKAGE' | 'HOTEL' | 'CUSTOM' | 'FLIGHT';
     leadId?: string;
     leadReferenceId?: string;
     customerId: string;
@@ -742,7 +755,10 @@ class CrmRepository {
     travelEndDate?: string | null;
     adultsCount?: number;
     childrenCount?: number;
+    infantsCount?: number;
     roomsCount?: number;
+    currency?: string;
+    quotationDate?: string;
     hotelCategory?: string | null;
     mealPlan?: string | null;
     transportType?: string | null;
@@ -781,6 +797,7 @@ class CrmRepository {
       checkOutTime?: string;
       perks?: string[];
     };
+    flightDetails?: any;
     internalNotes?: string;
     customerNotes?: string;
     lineItems: Array<{
@@ -795,7 +812,7 @@ class CrmRepository {
   }): QuotationRecord {
     const yearMonth = new Date().toISOString().slice(0, 7).replace('-', '');
     const seq = (this.state.quotations.length + 1).toString().padStart(4, '0');
-    const quotationNumber = `VH-QUO-${yearMonth}-${seq}`;
+    const quotationNumber = data.quotationNumber || `VH-QUO-${yearMonth}-${seq}`;
 
     // Look up customer if not provided
     const customer = this.getCustomerById(data.customerId);
@@ -804,7 +821,7 @@ class CrmRepository {
     const customerEmail = data.customerEmail !== undefined ? data.customerEmail : (customer?.email || null);
 
     const quote: QuotationRecord = {
-      id: `quo-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      id: data.id || `quo-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       quotationNumber,
       quotationType: data.quotationType || 'PACKAGE',
       version: 1,

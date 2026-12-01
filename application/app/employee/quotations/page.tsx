@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import CrmHeader from '@/components/crm/CrmHeader';
 import { getQuotationsAction, getLeadsAction, getCustomersAction } from '@/app/actions/crm';
-import { createQuotationAction, convertQuotationToBookingAction, updateQuotationStatusAction } from '@/app/actions/phase3';
+import { createQuotationAction, convertQuotationToBookingAction } from '@/app/actions/phase3';
+import { updateQuotationStatusAction } from '@/app/actions/quotations';
 import { useCrm } from '@/components/crm/CrmContext';
 import { COMPANY_CONTACT } from '@/lib/config/contact';
 import {

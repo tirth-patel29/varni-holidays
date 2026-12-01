@@ -7,17 +7,17 @@ import { useCrm } from '@/components/crm/CrmContext';
 import {
   getLeadByIdAction,
   updateLeadStageAction,
-  assignLeadAction,
   updateLeadPriorityAction,
   logCallActivityAction,
   recordWhatsAppClickAction,
   addGeneralNoteAction,
-  createFollowUpAction,
   getQuotationsAction,
   getLeadActivitiesAction,
 } from '@/app/actions/crm';
+import { assignLeadAction, createFollowUpAction } from '@/app/actions/crm-unified';
 import { PipelineStageCode, PriorityLevelCode } from '@/lib/auth/types';
 import { Breadcrumbs } from '@/components/admin/Breadcrumbs';
+import { resolveLeadDisplayDetails } from '@/lib/crm/lead-display';
 import {
   ArrowLeft,
   MessageSquare,
@@ -33,6 +33,7 @@ import {
   ExternalLink,
   Clock,
   Send,
+  Plus,
   PlusCircle,
   CheckCircle2,
   ShieldCheck,
@@ -111,7 +112,7 @@ export default function AdminLeadDetailPage() {
 
   const handleAssigneeChange = async (newUserId: string) => {
     setActionLoading(true);
-    await assignLeadAction(leadId, newUserId, currentUser.id);
+    await assignLeadAction(leadId, newUserId === 'UNASSIGNED' ? null : newUserId);
     await loadData();
     setActionLoading(false);
   };
@@ -146,10 +147,22 @@ export default function AdminLeadDetailPage() {
     e.preventDefault();
     if (!followUpDate) return;
     setActionLoading(true);
-    await createFollowUpAction(leadId, followUpDate, followUpNote || 'Scheduled client contact checkpoint.', currentUser.id);
-    setFollowUpNote('');
-    setFollowUpDate('');
-    await loadData();
+    const res = await createFollowUpAction({
+      leadId: lead?.id || leadId,
+      customerId: lead?.customer?.id,
+      dueDate: followUpDate,
+      title: followUpNote || 'Scheduled client contact checkpoint.',
+      notes: followUpNote,
+      priority: 'MEDIUM',
+      assignedUserId: currentUser.id,
+    });
+    if (res.success) {
+      setFollowUpNote('');
+      setFollowUpDate('');
+      await loadData();
+    } else {
+      alert(res.error || 'Failed to schedule follow-up');
+    }
     setActionLoading(false);
   };
 
@@ -344,7 +357,26 @@ export default function AdminLeadDetailPage() {
                     <p className="font-bold text-[#153650]">{lead.packageDetail.packageName}</p>
                     <p className="text-[11px] text-[#718096]">
                       {lead.packageDetail.duration || '6N/7D'} • {lead.packageDetail.adultsCount} Adults
+                      {(lead.packageDetail.childrenWithBedCount || 0) + (lead.packageDetail.childrenNoBedCount || 0) > 0
+                        ? `, ${(lead.packageDetail.childrenWithBedCount || 0) + (lead.packageDetail.childrenNoBedCount || 0)} Children`
+                        : ''}
+                      {' • '}
+                      {lead.packageDetail.hotelTier}
                     </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                    <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
+                      <span className="text-[10px] uppercase font-bold text-[#718096] block">Preferred Date</span>
+                      <span className="font-bold text-[#153650] mt-0.5 block">
+                        {lead.packageDetail.preferredTravelDate || 'Flexible'}
+                      </span>
+                    </div>
+                    <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
+                      <span className="text-[10px] uppercase font-bold text-[#718096] block">Rooms & Vehicle</span>
+                      <span className="font-bold text-[#153650] mt-0.5 block truncate">
+                        {lead.packageDetail.roomsCount || 1} Room(s)
+                      </span>
+                    </div>
                   </div>
                   {lead.packageDetail.quotedTotalPriceInr && (
                     <div className="p-3 bg-[#F0FDF4] border border-[#D1F0E0] rounded-none flex items-center justify-between">
@@ -354,40 +386,126 @@ export default function AdminLeadDetailPage() {
                       </span>
                     </div>
                   )}
+                  {(lead.packageDetail.specialRequests || lead.description) && (
+                    <div className="p-2.5 bg-[#FFFBEB] border border-[#FDE68A] rounded-none text-[11px]">
+                      <span className="text-[10px] uppercase font-bold text-[#92400E] block">Customer Remarks</span>
+                      <p className="text-[#172B45] mt-0.5 whitespace-pre-wrap">
+                        {lead.packageDetail.specialRequests || lead.description}
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
 
               {/* Flight Details */}
-              {lead.serviceType === 'FLIGHT' && lead.flightDetail && (
-                <div className="space-y-3 text-xs">
-                  <div className="p-3 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none space-y-2">
-                    <div className="flex items-center justify-between font-bold text-[#153650]">
-                      <span>{lead.flightDetail.originAirport}</span>
-                      <Plane size={14} className="text-[#24689B]" />
-                      <span>{lead.flightDetail.destinationAirport}</span>
-                    </div>
-                    <div className="text-[11px] text-[#718096] flex items-center justify-between">
-                      <span>Trip: {lead.flightDetail.tripType}</span>
-                      <span>Class: {lead.flightDetail.cabinClass}</span>
-                    </div>
-                  </div>
+              {lead.serviceType === 'FLIGHT' && (() => {
+                const details = resolveLeadDisplayDetails(lead);
+                const fd = lead.flightDetail || {};
+                const adults = fd.adultsCount ?? 1;
+                const children = fd.childrenCount ?? 0;
+                const infants = fd.infantsCount ?? 0;
+                const mealLabel =
+                  fd.mealPreferenceCode && fd.mealPreferenceCode !== 'NO_PREFERENCE'
+                    ? `${fd.mealPreferenceCode}${fd.mealPreferenceDescription ? ` — ${fd.mealPreferenceDescription}` : ''}`
+                    : 'No Preference';
+                const assistLabel =
+                  fd.wheelchairAssistanceCode &&
+                  fd.wheelchairAssistanceCode !== 'NO_ASSISTANCE' &&
+                  fd.wheelchairAssistanceCode !== 'NONE'
+                    ? `${fd.wheelchairAssistanceCode}${fd.wheelchairAssistanceDescription ? ` — ${fd.wheelchairAssistanceDescription}` : ''}`
+                    : 'None Required';
 
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
-                      <span className="text-[10px] uppercase font-bold text-[#718096] block">In-flight Meal</span>
-                      <span className="font-bold text-[#153650] mt-0.5 block truncate">
-                        {lead.flightDetail.mealPreferenceCode || 'NO_PREFERENCE'}
-                      </span>
+                return (
+                  <div className="space-y-3 text-xs">
+                    <div className="p-3 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none space-y-2">
+                      <div className="flex items-center justify-between gap-2 font-bold text-[#153650]">
+                        <span className="truncate">{details.origin || 'Origin'}</span>
+                        <Plane size={14} className="text-[#24689B] shrink-0" />
+                        <span className="truncate text-right">{details.destination || 'Destination'}</span>
+                      </div>
+                      <div className="text-[11px] text-[#718096] flex items-center justify-between">
+                        <span>Trip: <strong className="text-[#153650]">{fd.tripType || 'ONE_WAY'}</strong></span>
+                        <span>Class: <strong className="text-[#153650]">{fd.cabinClass || 'ECONOMY'}</strong></span>
+                      </div>
                     </div>
-                    <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
-                      <span className="text-[10px] uppercase font-bold text-[#718096] block">Assistance</span>
-                      <span className="font-bold text-[#153650] mt-0.5 block truncate">
-                        {lead.flightDetail.wheelchairAssistanceCode || 'NONE'}
+
+                    {/* Multi-city segments if any */}
+                    {details.flightSegments.length > 1 && fd.tripType === 'MULTI_CITY' && (
+                      <div className="p-2.5 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none space-y-1.5">
+                        <span className="text-[10px] uppercase font-bold text-[#718096] block">Multi-City Legs</span>
+                        {details.flightSegments.map((seg) => (
+                          <div key={seg.segmentOrder} className="flex items-center justify-between text-[11px] text-[#153650]">
+                            <span className="font-semibold">
+                              Leg {seg.segmentOrder}: {seg.originAirport} → {seg.destinationAirport}
+                            </span>
+                            <span className="font-mono text-[#718096]">{seg.departureDate}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Dates & Passengers */}
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                      <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
+                        <span className="text-[10px] uppercase font-bold text-[#718096] block">Departure Date</span>
+                        <span className="font-bold text-[#153650] mt-0.5 block font-mono">
+                          {details.departureDate || 'Flexible'}
+                        </span>
+                      </div>
+                      <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
+                        <span className="text-[10px] uppercase font-bold text-[#718096] block">Return Date</span>
+                        <span className="font-bold text-[#153650] mt-0.5 block font-mono">
+                          {fd.tripType === 'ONE_WAY' ? 'One Way' : details.returnDate || 'Flexible'}
+                        </span>
+                      </div>
+                      <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
+                        <span className="text-[10px] uppercase font-bold text-[#718096] block">Total Travellers</span>
+                        <span className="font-bold text-[#153650] mt-0.5 block">
+                          {details.totalPassengers} Pax
+                        </span>
+                      </div>
+                      <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
+                        <span className="text-[10px] uppercase font-bold text-[#718096] block">Pax Breakdown</span>
+                        <span className="font-bold text-[#153650] mt-0.5 block">
+                          {adults}A / {children}C / {infants}I
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Meal & Assistance */}
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                      <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
+                        <span className="text-[10px] uppercase font-bold text-[#718096] block">In-flight Meal</span>
+                        <span className="font-bold text-[#153650] mt-0.5 block" title={mealLabel}>
+                          {mealLabel}
+                        </span>
+                      </div>
+                      <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
+                        <span className="text-[10px] uppercase font-bold text-[#718096] block">Assistance</span>
+                        <span className="font-bold text-[#153650] mt-0.5 block" title={assistLabel}>
+                          {assistLabel}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Passenger Remarks / Special Requirements */}
+                    <div className={`p-2.5 border rounded-none text-[11px] ${
+                      details.specialRemarks
+                        ? 'bg-[#FFFBEB] border-[#FDE68A]'
+                        : 'bg-[#F8FAFC] border-[#E5E8ED]'
+                    }`}>
+                      <span className={`text-[10px] uppercase font-bold block ${
+                        details.specialRemarks ? 'text-[#92400E]' : 'text-[#718096]'
+                      }`}>
+                        Passenger Remarks / Travel Notes
                       </span>
+                      <p className="text-[#172B45] mt-0.5 whitespace-pre-wrap">
+                        {details.specialRemarks || 'No special remarks submitted.'}
+                      </p>
                     </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* Visa Details */}
               {lead.serviceType === 'VISA' && lead.visaDetail && (
@@ -403,10 +521,55 @@ export default function AdminLeadDetailPage() {
                       </p>
                     )}
                   </div>
-                  <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none text-[11px] flex justify-between">
-                    <span className="text-[#718096]">Applicants:</span>
-                    <span className="font-bold text-[#153650]">{lead.visaDetail.applicantCount || 1} Persons</span>
+                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                    <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
+                      <span className="text-[10px] uppercase font-bold text-[#718096] block">Travel Date</span>
+                      <span className="font-bold text-[#153650] font-mono">{lead.visaDetail.plannedTravelDate || 'Tentative'}</span>
+                    </div>
+                    <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
+                      <span className="text-[10px] uppercase font-bold text-[#718096] block">Applicants</span>
+                      <span className="font-bold text-[#153650]">{lead.visaDetail.applicantCount || 1} Persons</span>
+                    </div>
                   </div>
+                  {(lead.visaDetail.specialCircumstances || lead.visaDetail.travelPurpose) && (
+                    <div className="p-2.5 bg-[#FFFBEB] border border-[#FDE68A] rounded-none text-[11px]">
+                      <span className="text-[10px] uppercase font-bold text-[#92400E] block">Visa Remarks</span>
+                      <p className="text-[#172B45] mt-0.5 whitespace-pre-wrap">
+                        {lead.visaDetail.specialCircumstances || lead.visaDetail.travelPurpose}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Custom Holiday Details */}
+              {lead.serviceType === 'CUSTOM_HOLIDAY' && lead.customHolidayDetail && (
+                <div className="space-y-3 text-xs">
+                  <div className="p-3 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-[#718096]">Destinations</span>
+                    <p className="font-bold text-[#153650] text-sm">{lead.customHolidayDetail.destinations}</p>
+                    <p className="text-[11px] text-[#718096]">
+                      {lead.customHolidayDetail.adultsCount}A / {lead.customHolidayDetail.childrenCount}C / {lead.customHolidayDetail.infantsCount}I • {lead.customHolidayDetail.hotelCategory?.replace('_', ' ')} • {lead.customHolidayDetail.mealPlan}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                    <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
+                      <span className="text-[10px] uppercase font-bold text-[#718096] block">Departure</span>
+                      <span className="font-bold text-[#153650] font-mono">{lead.customHolidayDetail.departureDate || 'Flexible'}</span>
+                    </div>
+                    <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
+                      <span className="text-[10px] uppercase font-bold text-[#718096] block">Return</span>
+                      <span className="font-bold text-[#153650] font-mono">{lead.customHolidayDetail.returnDate || 'Flexible'}</span>
+                    </div>
+                  </div>
+                  {lead.customHolidayDetail.specialRequirements && (
+                    <div className="p-2.5 bg-[#FFFBEB] border border-[#FDE68A] rounded-none text-[11px]">
+                      <span className="text-[10px] uppercase font-bold text-[#92400E] block">Special Remarks</span>
+                      <p className="text-[#172B45] mt-0.5 whitespace-pre-wrap">
+                        {lead.customHolidayDetail.specialRequirements}
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -657,15 +820,21 @@ export default function AdminLeadDetailPage() {
                 <span className="text-xs font-bold uppercase tracking-wider font-mono text-[#153650]">
                   Quotations & Proposals
                 </span>
-                <FileText size={15} className="text-[#24689B]" />
+                <Link
+                  href={`/admin/quotations/create?leadId=${lead.id}&customerId=${lead.customerId || ''}&customerName=${encodeURIComponent(lead.customerName || '')}&customerPhone=${encodeURIComponent(lead.customerPhone || '')}&destination=${encodeURIComponent(lead.destination || '')}`}
+                  className="text-[11px] font-bold text-[#168653] hover:underline inline-flex items-center gap-1"
+                >
+                  <Plus size={12} />
+                  <span>Draft Quote</span>
+                </Link>
               </div>
 
               {quotations.length === 0 ? (
                 <div className="p-4 border border-dashed border-[#E5E8ED] text-center space-y-2 rounded-none">
                   <p className="text-xs text-[#718096]">No formal PDF quotes generated for this enquiry.</p>
                   <Link
-                    href={`/employee/quotations?leadId=${lead.id}`}
-                    className="inline-block px-3 py-1 bg-[#153650] text-[#FFFFFF] text-xs font-bold rounded-none hover:bg-[#24689B] transition-colors"
+                    href={`/admin/quotations/create?leadId=${lead.id}&customerId=${lead.customerId || ''}&customerName=${encodeURIComponent(lead.customerName || '')}&customerPhone=${encodeURIComponent(lead.customerPhone || '')}&destination=${encodeURIComponent(lead.destination || '')}`}
+                    className="inline-block px-3 py-1 bg-[#168653] text-[#FFFFFF] text-xs font-bold rounded-none hover:bg-[#126b42] transition-colors"
                   >
                     Draft Quotation
                   </Link>

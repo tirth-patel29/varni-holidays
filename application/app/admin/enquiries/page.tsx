@@ -7,6 +7,7 @@ import PageHeader from '@/components/admin/PageHeader';
 import StatusBadge from '@/components/admin/StatusBadge';
 import { getLeadsAction, assignLeadAction, updateLeadPriorityAction } from '@/app/actions/crm';
 import { useCrm } from '@/components/crm/CrmContext';
+import { resolveLeadDisplayDetails } from '@/lib/crm/lead-display';
 import {
   Inbox,
   Search,
@@ -60,7 +61,7 @@ function AllEnquiriesContent() {
   const filteredLeads = leads.filter((lead) => {
     // Type filter
     if (selectedType !== 'ALL') {
-      if (selectedType === 'PACKAGE' && lead.serviceType !== 'PACKAGE') return false;
+      if (selectedType === 'PACKAGE' && lead.serviceType !== 'PACKAGE' && lead.serviceType !== 'CUSTOM_HOLIDAY') return false;
       if (selectedType === 'FLIGHT' && lead.serviceType !== 'FLIGHT') return false;
       if (selectedType === 'VISA' && lead.serviceType !== 'VISA') return false;
       if (selectedType === 'INSURANCE' && lead.serviceType !== 'TRAVEL_INSURANCE') return false;
@@ -77,12 +78,13 @@ function AllEnquiriesContent() {
     // Search filter
     if (search.trim()) {
       const q = search.toLowerCase();
+      const details = resolveLeadDisplayDetails(lead);
       const name = lead.customer?.fullName?.toLowerCase() || '';
-      const phone = lead.customer?.phone || '';
+      const phone = lead.customer?.phoneNumber || lead.customer?.phone || '';
       const email = lead.customer?.email?.toLowerCase() || '';
       const ref = lead.referenceId?.toLowerCase() || '';
-      const dest = (lead.destination || lead.packageDetail?.packageName || lead.flightDetail?.destinationAirport || '').toLowerCase();
-      return name.includes(q) || phone.includes(q) || email.includes(q) || ref.includes(q) || dest.includes(q);
+      const routeText = `${details.routeOrDestination} ${details.origin || ''} ${details.destination || ''} ${details.specialRemarks || ''}`.toLowerCase();
+      return name.includes(q) || phone.includes(q) || email.includes(q) || ref.includes(q) || routeText.includes(q);
     }
 
     return true;
@@ -266,6 +268,7 @@ function AllEnquiriesContent() {
                 ) : (
                   filteredLeads.map((lead) => {
                     const assignedUser = allUsers.find((u) => u.id === lead.assignedUserId);
+                    const details = resolveLeadDisplayDetails(lead);
                     return (
                       <tr key={lead.id} className="hover:bg-[#F8FAFC] transition-colors">
                         <td className="px-4 py-3.5 whitespace-nowrap">
@@ -276,7 +279,7 @@ function AllEnquiriesContent() {
                             {lead.customer?.fullName || 'Guest Traveler'}
                           </Link>
                           <span className="text-[10px] text-[#718096] font-mono mt-0.5 block">
-                            {lead.referenceId} • {lead.customer?.phone}
+                            {lead.referenceId} • {lead.customer?.phoneCountryCode || '+91'} {lead.customer?.phoneNumber || lead.customer?.phone || ''}
                           </span>
                         </td>
 
@@ -284,22 +287,29 @@ function AllEnquiriesContent() {
                           <StatusBadge status={lead.serviceType} type="service" size="sm" />
                         </td>
 
-                        <td className="px-4 py-3.5 whitespace-nowrap max-w-[200px] truncate font-medium text-[#4A5568]">
-                          {lead.serviceType === 'PACKAGE' && (lead.packageDetail?.packageName || lead.destination || 'Tour Package')}
-                          {lead.serviceType === 'FLIGHT' && `${lead.flightDetail?.originAirport?.split('-')[0] || 'AMD'} → ${lead.flightDetail?.destinationAirport?.split('-')[0] || 'DXB'}`}
-                          {lead.serviceType === 'VISA' && `${lead.visaDetail?.destinationCountry || lead.destination || 'International'} Visa`}
-                          {lead.serviceType === 'TRAVEL_INSURANCE' && `${lead.insuranceDetail?.destinationCountry || 'Global'} Insurance`}
-                          {lead.serviceType === 'GENERAL' && (lead.destination || 'General Enquiry')}
+                        <td className="px-4 py-3.5 max-w-[260px] font-medium text-[#4A5568]">
+                          <div className="truncate font-semibold text-[#153650]" title={details.routeOrDestination}>
+                            {details.routeOrDestination}
+                          </div>
+                          {lead.serviceType === 'FLIGHT' && lead.flightDetail && (
+                            <span className="text-[10px] text-[#718096] block mt-0.5">
+                              {lead.flightDetail.tripType.replace('_', ' ')} • {lead.flightDetail.cabinClass}
+                              {details.mealPreference ? ` • ${details.mealPreference}` : ''}
+                            </span>
+                          )}
+                          {details.specialRemarks && (
+                            <span className="text-[10px] text-[#B45309] block mt-0.5 truncate" title={details.specialRemarks}>
+                              Remark: {details.specialRemarks}
+                            </span>
+                          )}
                         </td>
 
                         <td className="px-4 py-3.5 whitespace-nowrap text-[#718096] font-mono">
-                          <div>
-                            {lead.travelStartDate
-                              ? new Date(lead.travelStartDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-                              : 'Flexible'}
+                          <div className="text-[#153650] font-semibold">
+                            {details.formattedDateRange}
                           </div>
-                          <span className="text-[10px] text-[#A0AEC0]">
-                            {lead.passengersCount || 1} Traveler(s)
+                          <span className="text-[10px] text-[#718096]">
+                            {details.paxBreakdown}
                           </span>
                         </td>
 

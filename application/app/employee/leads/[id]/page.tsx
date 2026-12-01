@@ -8,16 +8,15 @@ import { useCrm } from '@/components/crm/CrmContext';
 import {
   getLeadByIdAction,
   updateLeadStageAction,
-  assignLeadAction,
   updateLeadPriorityAction,
   logCallActivityAction,
   logEmailActivityAction,
   recordWhatsAppClickAction,
   addGeneralNoteAction,
-  createFollowUpAction,
   getQuotationsAction,
   getLeadActivitiesAction,
 } from '@/app/actions/crm';
+import { assignLeadAction, createFollowUpAction } from '@/app/actions/crm-unified';
 import { PipelineStageCode, PriorityLevelCode } from '@/lib/auth/types';
 import {
   ArrowLeft,
@@ -92,7 +91,7 @@ export default function LeadDetailPage() {
 
   const handleAssigneeChange = async (newUserId: string) => {
     setActionLoading(true);
-    await assignLeadAction(leadId, newUserId, currentUser.id);
+    await assignLeadAction(leadId, newUserId === 'UNASSIGNED' ? null : newUserId);
     await loadData();
     setActionLoading(false);
   };
@@ -137,10 +136,22 @@ export default function LeadDetailPage() {
     e.preventDefault();
     if (!followUpDate) return;
     setActionLoading(true);
-    await createFollowUpAction(leadId, followUpDate, followUpNote || 'Follow up with customer regarding travel requirements.', currentUser.id);
-    setFollowUpDate('');
-    setFollowUpNote('');
-    await loadData();
+    const res = await createFollowUpAction({
+      leadId: lead?.id || leadId,
+      customerId: lead?.customer?.id,
+      dueDate: followUpDate,
+      title: followUpNote || 'Follow up with customer regarding travel requirements.',
+      notes: followUpNote,
+      priority: 'MEDIUM',
+      assignedUserId: currentUser.id,
+    });
+    if (res.success) {
+      setFollowUpDate('');
+      setFollowUpNote('');
+      await loadData();
+    } else {
+      alert(res.error || 'Failed to schedule follow-up');
+    }
     setActionLoading(false);
   };
 
@@ -294,7 +305,7 @@ export default function LeadDetailPage() {
               <span>WhatsApp Traveler</span>
             </button>
             <Link
-              href={`/employee/quotations?newLeadId=${lead.id}`}
+              href={`/admin/quotations/create?leadId=${lead.id}&customerId=${lead.customerId || ''}&customerName=${encodeURIComponent(lead.customer?.fullName || '')}&customerPhone=${encodeURIComponent(lead.customer?.phoneNumber || '')}&destination=${encodeURIComponent(lead.destination || '')}`}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#E9B95E] text-[#101113] text-xs font-semibold hover:bg-[#F0C878] transition-colors"
             >
               <PlusCircle size={14} />
@@ -494,6 +505,25 @@ export default function LeadDetailPage() {
                             : 'No Assistance Required'}
                         </span>
                       </span>
+                    </div>
+
+                    {Array.isArray(lead.flightDetail.segments) && lead.flightDetail.segments.length > 1 && lead.flightDetail.tripType === 'MULTI_CITY' && (
+                      <div className="pt-1.5 border-t border-[#2A2E34] space-y-1">
+                        <span className="text-[#666E79] block text-[10px] uppercase">Multi-City Segments</span>
+                        {lead.flightDetail.segments.map((seg: any, idx: number) => (
+                          <div key={idx} className="flex items-center justify-between text-[11px] text-[#F4F4F2]">
+                            <span>#{seg.segmentOrder || idx + 1}: {seg.originAirport} → {seg.destinationAirport}</span>
+                            <span className="text-[#969CA5] font-mono">{seg.departureDate}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="pt-1.5 border-t border-[#2A2E34]">
+                      <span className="text-[#666E79] block text-[10px] uppercase">Passenger Remarks</span>
+                      <p className="text-[#F4F4F2] mt-0.5 whitespace-pre-wrap">
+                        {lead.flightDetail.specialRequirements || 'No special remarks'}
+                      </p>
                     </div>
                   </div>
                 </div>

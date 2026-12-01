@@ -14,6 +14,16 @@
 import { UpdateCategory } from '../crm/types';
 import { COMPANY_CONTACT } from '../config/contact';
 
+export function escapeHtml(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export interface EmailSendOptions {
   to: string;
   toName: string;
@@ -124,21 +134,21 @@ export function buildVarniEmailHtml(options: EmailSendOptions): string {
       <table class="content-table" cellpadding="0" cellspacing="0" style="width: 100%; padding: 32px 32px 24px 32px;">
         <tr>
           <td style="font-size: 14px; line-height: 1.65; color: #35475C;">
-            <div style="font-size: 15px; font-weight: 600; color: #153650; margin-bottom: 14px;">Dear ${toName},</div>
+            <div style="font-size: 15px; font-weight: 600; color: #153650; margin-bottom: 14px;">Dear ${escapeHtml(toName)},</div>
             
-            ${headline ? `<h1 style="font-family: Georgia, serif; font-size: 20px; font-weight: 700; color: #153650; margin: 0 0 16px 0; line-height: 1.35;">${headline}</h1>` : ''}
+            ${headline ? `<h1 style="font-family: Georgia, serif; font-size: 20px; font-weight: 700; color: #153650; margin: 0 0 16px 0; line-height: 1.35;">${escapeHtml(headline)}</h1>` : ''}
 
             ${bookingRef ? `
               <div style="background-color: #F1EEE5; border-left: 4px solid #E9B95E; border-radius: 0 8px 8px 0; padding: 12px 18px; margin-bottom: 20px;">
                 <span style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #C28B2B;">Booking Reference</span>
-                <div style="font-family: monospace; font-size: 17px; font-weight: 800; color: #153650; margin-top: 2px;">${bookingRef}</div>
+                <div style="font-family: monospace; font-size: 17px; font-weight: 800; color: #153650; margin-top: 2px;">${escapeHtml(bookingRef)}</div>
               </div>
             ` : ''}
 
             ${quotationRef ? `
               <div style="background-color: #F1EEE5; border-left: 4px solid #E9B95E; border-radius: 0 8px 8px 0; padding: 12px 18px; margin-bottom: 20px;">
                 <span style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #C28B2B;">Official Proposal Reference</span>
-                <div style="font-family: monospace; font-size: 17px; font-weight: 800; color: #153650; margin-top: 2px;">${quotationRef}</div>
+                <div style="font-family: monospace; font-size: 17px; font-weight: 800; color: #153650; margin-top: 2px;">${escapeHtml(quotationRef)}</div>
               </div>
             ` : ''}
 
@@ -148,8 +158,8 @@ export function buildVarniEmailHtml(options: EmailSendOptions): string {
 
             ${ctaText && ctaUrl ? `
               <div style="text-align: center; margin: 28px 0 16px 0;">
-                <a href="${ctaUrl}" target="_blank" style="display: inline-block; background-color: #153650; color: #FFFFFF !important; font-size: 13px; font-weight: 700; padding: 13px 28px; border-radius: 8px; text-decoration: none; box-shadow: 0 4px 12px rgba(21, 54, 80, 0.15);">
-                  ${ctaText}
+                <a href="${escapeHtml(ctaUrl)}" target="_blank" style="display: inline-block; background-color: #153650; color: #FFFFFF !important; font-size: 13px; font-weight: 700; padding: 13px 28px; border-radius: 8px; text-decoration: none; box-shadow: 0 4px 12px rgba(21, 54, 80, 0.15);">
+                  ${escapeHtml(ctaText)}
                 </a>
               </div>
             ` : ''}
@@ -192,49 +202,49 @@ export function buildEnquiryConfirmationEmailHtml(params: EnquiryConfirmationPar
   if (serviceType === 'PACKAGE') {
     serviceTitle = 'Kerala Holiday Package Enquiry';
     detailsRowsHtml = `
-      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8; width: 38%;">Package</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.packageName || 'Kerala Winter Tour'}</td></tr>
-      ${details.duration ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Duration</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.duration}</td></tr>` : ''}
-      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Hotel Tier</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.hotelTier || 'Deluxe'}</td></tr>
-      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Travelers</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.adultsCount || 2} Adults${details.childrenCount ? `, ${details.childrenCount} Children` : ''}</td></tr>
-      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Rooms</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.roomsCount || 1} Room(s)</td></tr>
-      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Dedicated Vehicle</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.vehicleType || 'AC Sedan (Dzire / Etios)'}</td></tr>
-      ${details.travelDates ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Travel Date</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.travelDates}</td></tr>` : ''}
-      ${details.totalEstimate ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Initial Estimate</td><td style="padding: 9px 12px; color: #16A34A; font-weight: 700; font-size: 14px; border-bottom: 1px solid #E8E3D8;">₹${details.totalEstimate.toLocaleString('en-IN')} (All Taxes Incl.)</td></tr>` : ''}
+      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8; width: 38%;">Package</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.packageName || 'Holiday Package')}</td></tr>
+      ${details.duration ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Duration</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.duration)}</td></tr>` : ''}
+      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Hotel Tier</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.hotelTier || 'Deluxe')}</td></tr>
+      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Travelers</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.adultsCount || 2)} Adults${details.childrenCount ? `, ${escapeHtml(details.childrenCount)} Children` : ''}</td></tr>
+      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Rooms</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.roomsCount || 1)} Room(s)</td></tr>
+      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Dedicated Vehicle</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.vehicleType || 'AC Sedan (Dzire / Etios)')}</td></tr>
+      ${details.travelDates ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Travel Date</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.travelDates)}</td></tr>` : ''}
+      ${details.totalEstimate ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Initial Estimate</td><td style="padding: 9px 12px; color: #16A34A; font-weight: 700; font-size: 14px; border-bottom: 1px solid #E8E3D8;">₹${Number(details.totalEstimate).toLocaleString('en-IN')} (All Taxes Incl.)</td></tr>` : ''}
     `;
   } else if (serviceType === 'FLIGHT') {
     serviceTitle = 'Flight Booking Enquiry';
     detailsRowsHtml = `
-      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8; width: 38%;">Routing</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.originAirport} ✈ ${details.destinationAirport}</td></tr>
-      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Trip Type</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.tripType || 'One Way'}</td></tr>
-      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Departure Date</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.departureDate}</td></tr>
-      ${details.returnDate ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Return Date</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.returnDate}</td></tr>` : ''}
-      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Passengers</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.adultsCount || 1} Adult(s)${details.childrenCount ? `, ${details.childrenCount} Child` : ''}${details.infantsCount ? `, ${details.infantsCount} Infant` : ''}</td></tr>
-      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Cabin Class</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.cabinClass || 'Economy'}</td></tr>
-      ${details.mealPreference ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Meal Preference</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.mealPreference}</td></tr>` : ''}
-      ${details.wheelchairAssistance ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Wheelchair Assistance</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.wheelchairAssistance}</td></tr>` : ''}
+      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8; width: 38%;">Routing</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.originAirport)} ✈ ${escapeHtml(details.destinationAirport)}</td></tr>
+      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Trip Type</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.tripType || 'One Way')}</td></tr>
+      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Departure Date</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.departureDate)}</td></tr>
+      ${details.returnDate ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Return Date</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.returnDate)}</td></tr>` : ''}
+      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Passengers</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.adultsCount || 1)} Adult(s)${details.childrenCount ? `, ${escapeHtml(details.childrenCount)} Child` : ''}${details.infantsCount ? `, ${escapeHtml(details.infantsCount)} Infant` : ''}</td></tr>
+      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Cabin Class</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.cabinClass || 'Economy')}</td></tr>
+      ${details.mealPreference ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Meal Preference</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.mealPreference)}</td></tr>` : ''}
+      ${details.wheelchairAssistance ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Wheelchair Assistance</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.wheelchairAssistance)}</td></tr>` : ''}
     `;
   } else if (serviceType === 'VISA') {
     serviceTitle = 'Visa Assistance Enquiry';
     detailsRowsHtml = `
-      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8; width: 38%;">Country</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.destinationCountry}</td></tr>
-      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Visa Category</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.visaCategory || 'Tourist'} Visa</td></tr>
-      ${details.packageName ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Visa Subtype</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.packageName}</td></tr>` : ''}
-      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Applicants</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.applicantCount || 1} Person(s)</td></tr>
-      ${details.departureDate ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Planned Travel</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.departureDate}</td></tr>` : ''}
-      ${details.stayDurationDays ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Duration</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.stayDurationDays} Days</td></tr>` : ''}
+      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8; width: 38%;">Country</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.destinationCountry)}</td></tr>
+      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Visa Category</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.visaCategory || 'Tourist')} Visa</td></tr>
+      ${details.packageName ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Visa Subtype</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.packageName)}</td></tr>` : ''}
+      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Applicants</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.applicantCount || 1)} Person(s)</td></tr>
+      ${details.departureDate ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Planned Travel</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.departureDate)}</td></tr>` : ''}
+      ${details.stayDurationDays ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Duration</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.stayDurationDays)} Days</td></tr>` : ''}
     `;
   } else if (serviceType === 'TRAVEL_INSURANCE') {
     serviceTitle = 'Travel Insurance Consultation Enquiry';
     detailsRowsHtml = `
-      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8; width: 38%;">Destination Country</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.destinationCountry || 'International Travel'}</td></tr>
-      ${details.travelDates ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Travel Date</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.travelDates}</td></tr>` : ''}
+      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8; width: 38%;">Destination Country</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.destinationCountry || 'International Travel')}</td></tr>
+      ${details.travelDates ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Travel Date</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.travelDates)}</td></tr>` : ''}
       <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Notice</td><td style="padding: 9px 12px; color: #153650; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Our travel insurance team will connect with you to review suitable policy plans. Please note this acknowledgement confirms an enquiry and does not issue an insurance policy.</td></tr>
     `;
   } else if (serviceType === 'CONTACT') {
     serviceTitle = 'General Enquiry / Office Consultation';
     detailsRowsHtml = `
-      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8; width: 38%;">Subject</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.subject || 'Travel Enquiry'}</td></tr>
-      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Message</td><td style="padding: 9px 12px; color: #153650; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${details.message || 'Consultation request'}</td></tr>
+      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8; width: 38%;">Subject</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.subject || 'Travel Enquiry')}</td></tr>
+      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Message</td><td style="padding: 9px 12px; color: #153650; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.message || 'Consultation request')}</td></tr>
     `;
   }
 
@@ -281,20 +291,20 @@ export function buildEnquiryConfirmationEmailHtml(params: EnquiryConfirmationPar
       <table class="content-table" cellpadding="0" cellspacing="0" style="width: 100%; padding: 32px 32px 24px 32px;">
         <tr>
           <td style="font-size: 14px; line-height: 1.65; color: #35475C;">
-            <div style="font-size: 15px; font-weight: 600; color: #153650; margin-bottom: 12px;">Dear ${customerName},</div>
+            <div style="font-size: 15px; font-weight: 600; color: #153650; margin-bottom: 12px;">Dear ${escapeHtml(customerName)},</div>
 
             <h1 style="font-family: Georgia, serif; font-size: 21px; font-weight: 700; color: #153650; margin: 0 0 14px 0; line-height: 1.35;">
               Thank You for Choosing Varni Holidays!
             </h1>
 
             <p style="margin: 0 0 20px 0; font-size: 14px; color: #35475C; line-height: 1.65;">
-              We have received your enquiry for <strong>${serviceTitle}</strong>. Our dedicated travel desk in Anand is already reviewing your details to ensure the highest standards of comfort, transparency, and value.
+              We have received your enquiry for <strong>${escapeHtml(serviceTitle)}</strong>. Our dedicated travel desk in Anand is already reviewing your details to ensure the highest standards of comfort, transparency, and value.
             </p>
 
             <!-- Reference ID Highlight Pill -->
             <div style="background-color: #F1EEE5; border: 1px solid #E8E3D8; border-left: 4px solid #E9B95E; border-radius: 8px; padding: 14px 18px; margin-bottom: 24px;">
               <span style="display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #C28B2B;">Your Official Reference ID</span>
-              <div style="font-family: monospace; font-size: 18px; font-weight: 800; color: #153650; margin-top: 4px; letter-spacing: 0.5px;">${referenceId}</div>
+              <div style="font-family: monospace; font-size: 18px; font-weight: 800; color: #153650; margin-top: 4px; letter-spacing: 0.5px;">${escapeHtml(referenceId)}</div>
               <p style="margin: 4px 0 0 0; font-size: 11px; color: #666E79;">Please quote this reference ID for all upcoming inquiries or communication.</p>
             </div>
 
@@ -521,16 +531,16 @@ export function buildQuotationProposalEmailHtml(params: {
         <tr>
           <td>
             <div style="font-size: 14px; font-weight: 600; color: #153650; margin-bottom: 12px;">
-              Namaste ${customerName || 'Valued Guest'} Ji 🙏
+              Namaste ${escapeHtml(customerName || 'Valued Guest')} Ji 🙏
             </div>
 
             <h1 style="font-family: Georgia, serif; font-size: 20px; font-weight: 700; color: #153650; margin: 0 0 16px 0; line-height: 1.35;">
               Official Travel Proposal & Quotation
             </h1>
 
-            ${customMessage ? `<p style="font-size: 13.5px; color: #35475C; line-height: 1.6; margin: 0 0 18px 0; background-color: #F8FAFC; padding: 14px 16px; border-left: 3px solid #153650;">${customMessage.replace(/\n/g, '<br/>')}</p>` : `
+            ${customMessage ? `<p style="font-size: 13.5px; color: #35475C; line-height: 1.6; margin: 0 0 18px 0; background-color: #F8FAFC; padding: 14px 16px; border-left: 3px solid #153650;">${escapeHtml(customMessage).replace(/\n/g, '<br/>')}</p>` : `
             <p style="font-size: 13.5px; color: #35475C; line-height: 1.6; margin: 0 0 18px 0;">
-              Thank you for choosing <strong>Varni Holidays</strong>. We are delighted to present your tailor-made travel proposal for <strong>${title}</strong>. An official itemized PDF document has been attached to this email for your review and records.
+              Thank you for choosing <strong>Varni Holidays</strong>. We are delighted to present your tailor-made travel proposal for <strong>${escapeHtml(title)}</strong>. An official itemized PDF document has been attached to this email for your review and records.
             </p>`}
 
             <!-- Proposal Highlights Card -->
@@ -540,11 +550,11 @@ export function buildQuotationProposalEmailHtml(params: {
                   <table cellpadding="0" cellspacing="0" style="width: 100%; font-size: 13px; line-height: 1.8;">
                     <tr>
                       <td style="color: #718096; width: 140px;">Quotation Ref:</td>
-                      <td style="font-weight: 700; color: #153650; font-family: monospace;">${quotationNumber}</td>
+                      <td style="font-weight: 700; color: #153650; font-family: monospace;">${escapeHtml(quotationNumber)}</td>
                     </tr>
                     <tr>
                       <td style="color: #718096;">Itinerary / Tour:</td>
-                      <td style="font-weight: 600; color: #153650;">${title}${destination ? ` (${destination})` : ''}</td>
+                      <td style="font-weight: 600; color: #153650;">${escapeHtml(title)}${destination ? ` (${escapeHtml(destination)})` : ''}</td>
                     </tr>
                     <tr>
                       <td style="color: #718096;">Total Investment:</td>
@@ -585,7 +595,7 @@ export function buildQuotationProposalEmailHtml(params: {
             <div style="font-weight: 700; color: #153650; margin-bottom: 4px;">VARNI HOLIDAYS PVT. LTD. • ANAND</div>
             <div>${COMPANY_CONTACT.address.full}</div>
             <div style="margin-top: 4px;">
-              Phone: ${COMPANY_CONTACT.phone.display} | WhatsApp: +91 63570 50505 | Email: ${COMPANY_CONTACT.email.primary}
+              Phone: ${COMPANY_CONTACT.phone.display} | WhatsApp: ${COMPANY_CONTACT.whatsapp.display} | Email: ${COMPANY_CONTACT.email.primary}
             </div>
           </td>
         </tr>
@@ -642,7 +652,7 @@ export async function sendCustomerEmail(options: EmailSendOptions): Promise<Emai
 
       // If domain verification error (403), automatically fallback to verified noreply@varnitours.com
       if (!response.ok) {
-        const errText = await response.text();
+        let errText = await response.text();
         console.warn(`[Resend Error with ${fromEmail}]:`, response.status, errText);
 
         if (response.status === 403 && (errText.includes('Domain not verified') || errText.includes('domain'))) {
@@ -656,11 +666,13 @@ export async function sendCustomerEmail(options: EmailSendOptions): Promise<Emai
             },
             body: JSON.stringify(emailPayload),
           });
+          if (!response.ok) {
+            errText = await response.text();
+          }
         }
 
         if (!response.ok) {
-          const finalErr = await response.text();
-          console.error('[Resend Final Error]', response.status, finalErr);
+          console.error('[Resend Final Error]', response.status, errText);
           return {
             success: false,
             messageId: `err-${Date.now()}`,
@@ -668,7 +680,7 @@ export async function sendCustomerEmail(options: EmailSendOptions): Promise<Emai
             recipient: options.to,
             subject: options.subject,
             dispatchedAt: now,
-            error: `Resend error: ${response.statusText} (${finalErr})`,
+            error: `Resend error: ${response.statusText} (${errText})`,
           };
         }
       }

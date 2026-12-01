@@ -1,22 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { runFlightHoldSchedulerAction } from '@/app/actions/flight-holds';
+import { verifyCronRequest } from '@/lib/auth/cron';
+import { executeFlightHoldScheduler } from '@/lib/flights/hold-scheduler';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
-  // Optional cron authorization token check
-  const authHeader = request.headers.get('authorization');
-  const cronSecret = process.env.CRON_SECRET;
-
-  if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
-    // If CRON_SECRET is configured, enforce it
-    const searchSecret = request.nextUrl.searchParams.get('secret');
-    if (searchSecret !== cronSecret) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+  const auth = verifyCronRequest(request);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error || 'Unauthorized' }, { status: auth.status });
   }
 
-  const result = await runFlightHoldSchedulerAction();
+  const result = await executeFlightHoldScheduler();
 
   if (!result.success) {
     return NextResponse.json(result, { status: 500 });

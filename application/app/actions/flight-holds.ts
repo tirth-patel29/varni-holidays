@@ -1,10 +1,21 @@
 'use server';
 
 import { prisma } from '@/lib/prisma';
-import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
+import { requireAuth, requirePermission, type PermissionCode } from '@/lib/auth/rbac';
+import { executeFlightHoldScheduler } from '@/lib/flights/hold-scheduler';
 import { FlightHoldPlatform, FlightHoldStatus, FlightHoldPaymentMode } from '@prisma/client';
-import { calculateRemainingTime, formatIST24 } from '@/lib/flights/timing';
+import { calculateRemainingTime, formatIST24, isValidEmail } from '@/lib/flights/timing';
+import { storeFlightTicketPdf, buildTicketDownloadUrl } from '@/lib/flights/ticket-document-service';
+import {
+  dispatchTicketConfirmation,
+  schedule24HourDepartureReminder,
+  buildDepartureReminderEmailHtml,
+  buildDepartureReminderWhatsAppText,
+  TicketFlightDetails,
+} from '@/lib/flights/passenger-care';
+import { sendCustomerEmail } from '@/lib/integrations/email-service';
+import { sendCustomerWhatsApp } from '@/lib/integrations/whatsapp-service';
 
 export interface StaffUserContext {
   id: string | null;
@@ -14,72 +25,31 @@ export interface StaffUserContext {
 }
 
 /**
- * Resolve authenticated staff user from cookies/DB
+ * Ensures Prisma records returned across the Server Action boundary are plain objects
+ * with safe primitives (converts Decimal to number to prevent Next.js RSC serialization crash).
  */
-export async function getStaffUser(): Promise<StaffUserContext> {
-  // 1. Try reading cookies if in Next.js request context
-  try {
-    const cookieStore = cookies();
-    const token =
-      cookieStore.get('varni.session_token')?.value ||
-      cookieStore.get('better-auth.session_token')?.value;
-
-    if (token) {
-      const session = await prisma.session.findUnique({
-        where: { token },
-        include: {
-          user: {
-            include: {
-              userRoles: {
-                include: { role: true },
-              },
-            },
-          },
-        },
-      });
-
-      if (session?.user) {
-        const primaryRole = session.user.userRoles?.[0]?.role?.code || 'STAFF';
-        return {
-          id: session.user.id,
-          fullName: session.user.fullName || session.user.name || 'Staff User',
-          email: session.user.email,
-          role: primaryRole,
-        };
-      }
-    }
-  } catch {
-    // cookies() called outside request context (e.g. test or cron)
+function serializeFlightHoldRecord<T extends Record<string, any>>(record: T): T {
+  if (!record) return record;
+  const copy: any = { ...record };
+  if (copy.issuanceAmountInr != null) {
+    copy.issuanceAmountInr = Number(copy.issuanceAmountInr);
   }
+  return copy;
+}
 
-  // 2. Query real database user
-  try {
-    const dbUser = await prisma.user.findFirst({
-      where: { isDeleted: false },
-      include: {
-        userRoles: {
-          include: { role: true },
-        },
-      },
-    });
-
-    if (dbUser) {
-      return {
-        id: dbUser.id,
-        fullName: dbUser.fullName || dbUser.name || 'System Admin',
-        email: dbUser.email,
-        role: dbUser.userRoles?.[0]?.role?.code || 'SUPER_ADMIN',
-      };
-    }
-  } catch (err) {
-    console.error('[getStaffUser DB Error]:', err);
-  }
+/**
+ * Resolve authenticated staff user from verified server session (strictly fail-closed, no fallback).
+ */
+export async function getStaffUser(requiredPermission?: PermissionCode): Promise<StaffUserContext> {
+  const user = requiredPermission
+    ? await requirePermission(requiredPermission)
+    : await requireAuth();
 
   return {
-    id: null,
-    fullName: 'Operations Desk',
-    email: 'ops@varniholidays.com',
-    role: 'OPERATIONS',
+    id: user.id,
+    fullName: user.fullName,
+    email: user.email,
+    role: user.role,
   };
 }
 
@@ -88,6 +58,7 @@ export async function getStaffUser(): Promise<StaffUserContext> {
 // ==========================================
 export async function getFlightHoldStatsAction() {
   try {
+    await getStaffUser('bookings.view');
     const now = new Date();
     const tenHoursFromNow = new Date(now.getTime() + 10 * 60 * 60 * 1000);
 
@@ -177,6 +148,7 @@ export interface FlightHoldFilters {
 
 export async function getFlightHoldsAction(filters: FlightHoldFilters = {}) {
   try {
+    await getStaffUser('bookings.view');
     const {
       status,
       urgentOnly = false,
@@ -253,6 +225,13 @@ export async function getFlightHoldsAction(filters: FlightHoldFilters = {}) {
           reminders: {
             orderBy: { scheduledFor: 'desc' },
           },
+          ticketDocuments: {
+            select: { id: true, fileName: true, fileSize: true, downloadToken: true, createdAt: true },
+          },
+          passengerNotifications: {
+            orderBy: { createdAt: 'desc' },
+            take: 5,
+          },
           actionHistory: {
             orderBy: { createdAt: 'desc' },
             take: 10,
@@ -303,6 +282,7 @@ export async function getFlightHoldsAction(filters: FlightHoldFilters = {}) {
 // ==========================================
 export async function getFlightHoldDetailAction(id: string) {
   try {
+    await getStaffUser('bookings.view');
     const record = await prisma.flightHoldPNR.findUnique({
       where: { id },
       include: {
@@ -325,6 +305,12 @@ export async function getFlightHoldDetailAction(id: string) {
         },
         reminders: {
           orderBy: { scheduledFor: 'desc' },
+        },
+        ticketDocuments: {
+          select: { id: true, fileName: true, fileSize: true, downloadToken: true, createdAt: true },
+        },
+        passengerNotifications: {
+          orderBy: { createdAt: 'desc' },
         },
         actionHistory: {
           orderBy: { createdAt: 'desc' },
@@ -359,6 +345,7 @@ export interface CreateFlightHoldInput {
   pnr: string;
   passengerName?: string;
   passengerPhone: string; // Mandatory Passenger / Guest Contact Number
+  passengerEmail?: string; // Optional Passenger Email Address
   travelRoute?: string;
   travelDate: string; // ISO date
   platform: FlightHoldPlatform;
@@ -386,6 +373,14 @@ export async function createFlightHoldAction(input: CreateFlightHoldInput) {
       return {
         success: false,
         error: 'Passenger / Guest Contact Number is mandatory (minimum 7 digits)',
+      };
+    }
+
+    const cleanEmail = input.passengerEmail?.trim().toLowerCase();
+    if (cleanEmail && !isValidEmail(cleanEmail)) {
+      return {
+        success: false,
+        error: 'Please enter a valid email address (e.g. passenger@example.com)',
       };
     }
 
@@ -418,18 +413,21 @@ export async function createFlightHoldAction(input: CreateFlightHoldInput) {
     let linkedCustomerId = input.customerId || null;
     if (!linkedCustomerId) {
       const cleanDigits = cleanPhone.replace(/\D/g, '');
-      if (cleanDigits.length >= 7) {
-        const existingCustomer = await prisma.customer.findFirst({
-          where: {
-            OR: [
-              { phoneNumber: { contains: cleanDigits.slice(-10) } },
-              { normalizedPhone: { contains: cleanDigits.slice(-10) } },
-            ],
-          },
-        });
-        if (existingCustomer) {
-          linkedCustomerId = existingCustomer.id;
-        }
+      const existingCustomer = await prisma.customer.findFirst({
+        where: {
+          OR: [
+            ...(cleanDigits.length >= 7
+              ? [
+                  { phoneNumber: { contains: cleanDigits.slice(-10) } },
+                  { normalizedPhone: { contains: cleanDigits.slice(-10) } },
+                ]
+              : []),
+            ...(cleanEmail ? [{ normalizedEmail: cleanEmail }, { email: cleanEmail }] : []),
+          ],
+        },
+      });
+      if (existingCustomer) {
+        linkedCustomerId = existingCustomer.id;
       }
     }
 
@@ -439,6 +437,7 @@ export async function createFlightHoldAction(input: CreateFlightHoldInput) {
         pnr: cleanPNR,
         passengerName: input.passengerName?.trim() || null,
         passengerPhone: cleanPhone,
+        passengerEmail: cleanEmail || null,
         travelRoute: input.travelRoute?.trim() || null,
         travelDate: travelDateParsed,
         platform: input.platform,
@@ -458,13 +457,14 @@ export async function createFlightHoldAction(input: CreateFlightHoldInput) {
       data: {
         flightHoldId: flightHold.id,
         actionType: 'CREATED',
-        details: `Hold created for PNR ${cleanPNR} on ${input.platform} by ${staff.fullName}. Guest Contact: ${cleanPhone}. Deadline: ${formatIST24(holdTillDate)} IST.`,
+        details: `Hold created for PNR ${cleanPNR} on ${input.platform} by ${staff.fullName}. Guest Contact: ${cleanPhone}${cleanEmail ? `, Email: ${cleanEmail}` : ''}. Deadline: ${formatIST24(holdTillDate)} IST.`,
         performedByUserId: staff.id || null,
         performedByName: staff.fullName,
         performedByRole: staff.role,
         metadata: {
           pnr: cleanPNR,
           passengerPhone: cleanPhone,
+          passengerEmail: cleanEmail || null,
           platform: input.platform,
           holdTill: holdTillDate.toISOString(),
           assignedStaffId: input.assignedStaffId || staff.id || null,
@@ -504,7 +504,7 @@ export async function createFlightHoldAction(input: CreateFlightHoldInput) {
     try {
       revalidatePath('/admin/bookings/flights');
     } catch {}
-    return { success: true, data: flightHold };
+    return { success: true, data: serializeFlightHoldRecord(flightHold) };
   } catch (error: any) {
     console.error('[createFlightHoldAction error]:', error);
     return { success: false, error: error.message || 'Failed to create flight hold' };
@@ -627,7 +627,7 @@ export async function extendFlightHoldAction(input: ExtendFlightHoldInput) {
     try {
       revalidatePath('/admin/bookings/flights');
     } catch {}
-    return { success: true, data: updated };
+    return { success: true, data: serializeFlightHoldRecord(updated) };
   } catch (error: any) {
     console.error('[extendFlightHoldAction error]:', error);
     return { success: false, error: error.message || 'Failed to extend flight hold' };
@@ -645,6 +645,19 @@ export interface IssueFlightHoldInput {
   issuedFromOther?: string;
   issuanceAmountInr: number;
   airlineTicketNumber?: string;
+  // Passenger Travel Care additions
+  passengerEmail?: string;
+  airline?: string;
+  flightNumber?: string;
+  originAirport?: string;
+  destinationAirport?: string;
+  departureDateTime?: string; // ISO date-time string
+  departureTimezone?: string;
+  pdfBase64?: string;
+  pdfFileName?: string;
+  sendEmailNotification?: boolean;
+  sendWhatsAppNotification?: boolean;
+  scheduleDepartureReminder?: boolean;
 }
 
 export async function issueFlightHoldAction(input: IssueFlightHoldInput) {
@@ -653,6 +666,12 @@ export async function issueFlightHoldAction(input: IssueFlightHoldInput) {
 
     const existing = await prisma.flightHoldPNR.findUnique({
       where: { id: input.id },
+      include: {
+        ticketDocuments: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
+      },
     });
 
     if (!existing) {
@@ -694,9 +713,30 @@ export async function issueFlightHoldAction(input: IssueFlightHoldInput) {
       return { success: false, error: 'Issuance Amount must be a positive number greater than ₹0' };
     }
 
-    const now = new Date();
+    // Validate email if provided
+    const cleanEmail = input.passengerEmail?.trim().toLowerCase();
+    if (cleanEmail && !isValidEmail(cleanEmail)) {
+      return { success: false, error: 'Please enter a valid passenger email address' };
+    }
 
-    // 1. Update Hold to ISSUED
+    // Parse departure date/time if provided
+    let parsedDepartureDateTime: Date | null = existing.departureDateTime;
+    if (input.departureDateTime) {
+      const parsed = new Date(input.departureDateTime);
+      if (!isNaN(parsed.getTime())) {
+        parsedDepartureDateTime = parsed;
+      }
+    }
+
+    const now = new Date();
+    const effectivePassengerEmail = cleanEmail || existing.passengerEmail || null;
+    const effectiveAirline = input.airline?.trim() || existing.airline || null;
+    const effectiveFlightNumber = input.flightNumber?.trim() || existing.flightNumber || null;
+    const effectiveOrigin = input.originAirport?.trim() || existing.originAirport || null;
+    const effectiveDestination = input.destinationAirport?.trim() || existing.destinationAirport || null;
+    const effectiveDepartureTz = input.departureTimezone?.trim() || existing.departureTimezone || 'Asia/Kolkata';
+
+    // 1. Update Hold to ISSUED (Core Issuance is strictly atomic and independent)
     const updated = await prisma.flightHoldPNR.update({
       where: { id: existing.id },
       data: {
@@ -707,12 +747,19 @@ export async function issueFlightHoldAction(input: IssueFlightHoldInput) {
         issuedFromOther: input.issuedFrom === 'Other' ? input.issuedFromOther?.trim() || null : null,
         issuanceAmountInr: amount,
         airlineTicketNumber: input.airlineTicketNumber?.trim() || null,
+        passengerEmail: effectivePassengerEmail,
+        airline: effectiveAirline,
+        flightNumber: effectiveFlightNumber,
+        originAirport: effectiveOrigin,
+        destinationAirport: effectiveDestination,
+        departureDateTime: parsedDepartureDateTime,
+        departureTimezone: effectiveDepartureTz,
         issuedByUserId: staff.id || null,
         issuedAt: now,
       },
     });
 
-    // 2. Dismiss any pending reminders
+    // 2. Dismiss any pending hold expiry reminders
     await prisma.flightHoldReminder.updateMany({
       where: {
         flightHoldId: existing.id,
@@ -733,7 +780,7 @@ export async function issueFlightHoldAction(input: IssueFlightHoldInput) {
       data: {
         flightHoldId: existing.id,
         actionType: 'ISSUED',
-        details: `PNR ${existing.pnr} confirmed ISSUED by ${staff.fullName} at ${formatIST24(now)} IST. Amount: ₹${amount.toLocaleString('en-IN')}, Mode: ${input.paymentMode}, Issued From: ${issuedFromDisplay}${input.airlineTicketNumber ? `, Ticket: ${input.airlineTicketNumber}` : ''}.`,
+        details: `PNR ${existing.pnr} confirmed ISSUED by ${staff.fullName} at ${formatIST24(now)} IST. Amount: ₹${amount.toLocaleString('en-IN')}, Mode: ${input.paymentMode}, Issued From: ${issuedFromDisplay}${input.airlineTicketNumber ? `, Ticket: ${input.airlineTicketNumber}` : ''}.${effectivePassengerEmail ? ` Passenger Email: ${effectivePassengerEmail}.` : ''}`,
         performedByUserId: staff.id || null,
         performedByName: staff.fullName,
         performedByRole: staff.role,
@@ -743,15 +790,136 @@ export async function issueFlightHoldAction(input: IssueFlightHoldInput) {
           issuedFrom: input.issuedFrom,
           issuedFromOther: input.issuedFrom === 'Other' ? input.issuedFromOther?.trim() || null : null,
           airlineTicketNumber: input.airlineTicketNumber,
+          passengerEmail: effectivePassengerEmail,
+          airline: effectiveAirline,
+          flightNumber: effectiveFlightNumber,
           originalHoldOn: existing.platform,
         },
       },
     });
 
+    const notificationWarnings: string[] = [];
+
+    // 4. Handle Optional E-Ticket PDF Upload (Isolated try/catch - never rolls back issuance)
+    let ticketPdfBuffer: Buffer | null = null;
+    let ticketDownloadUrl: string | null = null;
+
+    if (input.pdfBase64) {
+      try {
+        const cleanBase64 = input.pdfBase64.replace(/^data:application\/pdf;base64,/, '');
+        ticketPdfBuffer = Buffer.from(cleanBase64, 'base64');
+        const docResult = await storeFlightTicketPdf({
+          flightHoldId: existing.id,
+          fileName: input.pdfFileName || `Ticket-${existing.pnr}.pdf`,
+          fileBuffer: ticketPdfBuffer,
+          uploadedByUserId: staff.id || null,
+        });
+
+        if (docResult.success && docResult.downloadToken) {
+          ticketDownloadUrl = buildTicketDownloadUrl(docResult.downloadToken);
+          await prisma.flightHoldActionHistory.create({
+            data: {
+              flightHoldId: existing.id,
+              actionType: 'DOCUMENT_UPLOADED',
+              details: `E-Ticket PDF "${input.pdfFileName || `Ticket-${existing.pnr}.pdf`}" securely attached to PNR ${existing.pnr} by ${staff.fullName}.`,
+              performedByUserId: staff.id || null,
+              performedByName: staff.fullName,
+              performedByRole: staff.role,
+            },
+          });
+        } else {
+          notificationWarnings.push(`PDF Attachment Error: ${docResult.error || 'Failed to validate PDF'}`);
+        }
+      } catch (pdfErr: any) {
+        console.error('[Ticket PDF Storage Error]:', pdfErr);
+        notificationWarnings.push(`Could not attach PDF document: ${pdfErr.message || 'Storage error'}`);
+      }
+    } else if (existing.ticketDocuments?.length > 0) {
+      ticketDownloadUrl = buildTicketDownloadUrl(existing.ticketDocuments[0].downloadToken);
+    }
+
+    // 5. Build Flight Details Object for Passenger Communications
+    const flightDetails: TicketFlightDetails = {
+      pnr: existing.pnr,
+      airlineTicketNumber: input.airlineTicketNumber?.trim() || existing.airlineTicketNumber || undefined,
+      passengerName: existing.passengerName || 'Valued Guest',
+      passengerEmail: effectivePassengerEmail || undefined,
+      passengerPhone: existing.passengerPhone,
+      airline: effectiveAirline || undefined,
+      flightNumber: effectiveFlightNumber || undefined,
+      travelRoute: existing.travelRoute || undefined,
+      origin: effectiveOrigin || undefined,
+      destination: effectiveDestination || undefined,
+      departureDateTime: parsedDepartureDateTime || undefined,
+      departureTimezone: effectiveDepartureTz,
+      pdfDownloadUrl: ticketDownloadUrl || undefined,
+      pdfAttachmentBase64: ticketPdfBuffer ? ticketPdfBuffer.toString('base64') : undefined,
+      pdfFileName: input.pdfFileName || (ticketPdfBuffer ? `Ticket-${existing.pnr}.pdf` : undefined),
+    };
+
+    // 6. Customer Confirmation Dispatch (Email & WhatsApp, isolated non-blocking)
+    const shouldSendEmail = Boolean(input.sendEmailNotification && effectivePassengerEmail);
+    const shouldSendWhatsApp = Boolean(input.sendWhatsAppNotification && existing.passengerPhone);
+
+    if (shouldSendEmail || shouldSendWhatsApp) {
+      try {
+        const dispatchResult = await dispatchTicketConfirmation({
+          flightHoldId: existing.id,
+          customerId: existing.customerId || undefined,
+          details: flightDetails,
+          sendEmail: shouldSendEmail,
+          sendWhatsApp: shouldSendWhatsApp,
+        });
+
+        if (dispatchResult.emailError) {
+          notificationWarnings.push(`Email Dispatch Warning: ${dispatchResult.emailError}`);
+        }
+        if (dispatchResult.whatsAppError) {
+          notificationWarnings.push(`WhatsApp Dispatch Warning: ${dispatchResult.whatsAppError}`);
+        }
+
+        if (dispatchResult.emailDispatched || dispatchResult.whatsAppDispatched) {
+          await prisma.flightHoldPNR.update({
+            where: { id: existing.id },
+            data: { customerNotificationSent: true },
+          });
+        }
+      } catch (notifErr: any) {
+        console.error('[Customer Notification Dispatch Error]:', notifErr);
+        notificationWarnings.push(`Notification delivery encountered an error: ${notifErr.message}`);
+      }
+    }
+
+    // 7. Schedule 24-Hour Departure Reminder (Isolated non-blocking)
+    if (input.scheduleDepartureReminder && parsedDepartureDateTime) {
+      try {
+        const reminderResult = await schedule24HourDepartureReminder({
+          flightHoldId: existing.id,
+          customerId: existing.customerId || undefined,
+          passengerName: flightDetails.passengerName,
+          passengerEmail: flightDetails.passengerEmail,
+          passengerPhone: flightDetails.passengerPhone,
+          departureDateTime: parsedDepartureDateTime,
+        });
+
+        if (!reminderResult.scheduled) {
+          notificationWarnings.push(`Departure Reminder Notice: ${reminderResult.reason}`);
+        }
+      } catch (remErr: any) {
+        console.error('[Departure Reminder Scheduling Error]:', remErr);
+        notificationWarnings.push(`Departure reminder scheduling notice: ${remErr.message}`);
+      }
+    }
+
     try {
       revalidatePath('/admin/bookings/flights');
     } catch {}
-    return { success: true, data: updated };
+
+    return {
+      success: true,
+      data: serializeFlightHoldRecord(updated),
+      notificationWarnings: notificationWarnings.length > 0 ? notificationWarnings : undefined,
+    };
   } catch (error: any) {
     console.error('[issueFlightHoldAction error]:', error);
     return { success: false, error: error.message || 'Failed to issue PNR' };
@@ -804,7 +972,7 @@ export async function cancelFlightHoldAction(input: CancelFlightHoldInput) {
       },
     });
 
-    // 2. Dismiss any pending reminders
+    // 2. Dismiss any pending hold reminders
     await prisma.flightHoldReminder.updateMany({
       where: {
         flightHoldId: existing.id,
@@ -815,7 +983,19 @@ export async function cancelFlightHoldAction(input: CancelFlightHoldInput) {
       },
     });
 
-    // 3. Log history
+    // 3. Cancel any pending passenger departure reminders
+    await prisma.passengerNotification.updateMany({
+      where: {
+        flightHoldId: existing.id,
+        status: 'PENDING',
+      },
+      data: {
+        status: 'CANCELLED',
+        failureReason: 'Hold cancelled before departure reminder trigger',
+      },
+    });
+
+    // 4. Log history
     await prisma.flightHoldActionHistory.create({
       data: {
         flightHoldId: existing.id,
@@ -833,7 +1013,7 @@ export async function cancelFlightHoldAction(input: CancelFlightHoldInput) {
     try {
       revalidatePath('/admin/bookings/flights');
     } catch {}
-    return { success: true, data: updated };
+    return { success: true, data: serializeFlightHoldRecord(updated) };
   } catch (error: any) {
     console.error('[cancelFlightHoldAction error]:', error);
     return { success: false, error: error.message || 'Failed to cancel flight hold' };
@@ -846,6 +1026,7 @@ export async function cancelFlightHoldAction(input: CancelFlightHoldInput) {
 export interface UpdateFlightHoldContactInput {
   id: string;
   passengerPhone: string;
+  passengerEmail?: string;
   passengerName?: string;
   internalNotes?: string;
 }
@@ -867,28 +1048,41 @@ export async function updateFlightHoldContactAction(input: UpdateFlightHoldConta
       return { success: false, error: 'Passenger Contact Number is mandatory (minimum 7 digits)' };
     }
 
+    const cleanEmail = input.passengerEmail !== undefined ? input.passengerEmail.trim().toLowerCase() : undefined;
+    if (cleanEmail && !isValidEmail(cleanEmail)) {
+      return { success: false, error: 'Please enter a valid passenger email address' };
+    }
+
     const prevPhone = existing.passengerPhone || 'Not set';
+    const prevEmail = existing.passengerEmail || 'Not set';
 
     const updated = await prisma.flightHoldPNR.update({
       where: { id: existing.id },
       data: {
         passengerPhone: cleanPhone,
+        passengerEmail: cleanEmail !== undefined ? (cleanEmail || null) : existing.passengerEmail,
         passengerName: input.passengerName !== undefined ? input.passengerName?.trim() || null : existing.passengerName,
         internalNotes: input.internalNotes !== undefined ? input.internalNotes?.trim() || null : existing.internalNotes,
       },
     });
 
+    const emailChangeMsg = cleanEmail !== undefined && cleanEmail !== existing.passengerEmail
+      ? `, Email: ${prevEmail} → ${cleanEmail || 'None'}`
+      : '';
+
     await prisma.flightHoldActionHistory.create({
       data: {
         flightHoldId: existing.id,
         actionType: 'EDITED',
-        details: `Guest contact details updated by ${staff.fullName} at ${formatIST24(new Date())} IST. Contact: ${prevPhone} → ${cleanPhone}${input.passengerName ? `, Name: ${input.passengerName}` : ''}.`,
+        details: `Passenger contact details updated by ${staff.fullName} at ${formatIST24(new Date())} IST. Contact: ${prevPhone} → ${cleanPhone}${emailChangeMsg}${input.passengerName ? `, Name: ${input.passengerName}` : ''}.`,
         performedByUserId: staff.id || null,
         performedByName: staff.fullName,
         performedByRole: staff.role,
         metadata: {
           previousPhone: prevPhone,
           newPhone: cleanPhone,
+          previousEmail: prevEmail,
+          newEmail: cleanEmail,
         },
       },
     });
@@ -896,7 +1090,7 @@ export async function updateFlightHoldContactAction(input: UpdateFlightHoldConta
     try {
       revalidatePath('/admin/bookings/flights');
     } catch {}
-    return { success: true, data: updated };
+    return { success: true, data: serializeFlightHoldRecord(updated) };
   } catch (error: any) {
     console.error('[updateFlightHoldContactAction error]:', error);
     return { success: false, error: error.message || 'Failed to update contact details' };
@@ -904,101 +1098,12 @@ export async function updateFlightHoldContactAction(input: UpdateFlightHoldConta
 }
 
 // ==========================================
-// 8. AUTO-RELEASE & REMINDER TRIGGER RUNNER
+// 9. AUTO-RELEASE & REMINDER TRIGGER RUNNER
 // ==========================================
 export async function runFlightHoldSchedulerAction() {
   try {
-    const now = new Date();
-    const tenHoursFromNow = new Date(now.getTime() + 10 * 60 * 60 * 1000);
-
-    // A. Auto-Release Expired Holds
-    const expiredHolds = await prisma.flightHoldPNR.findMany({
-      where: {
-        isDeleted: false,
-        status: 'ON_HOLD',
-        holdTillDateTime: { lte: now },
-      },
-    });
-
-    let autoReleasedCount = 0;
-    for (const hold of expiredHolds) {
-      await prisma.flightHoldPNR.update({
-        where: { id: hold.id },
-        data: {
-          status: 'RELEASED_NO_ACTION',
-          releasedAt: now,
-          releaseReason:
-            'Internal hold deadline expired with no issuance or cancellation action.',
-        },
-      });
-
-      await prisma.flightHoldActionHistory.create({
-        data: {
-          flightHoldId: hold.id,
-          actionType: 'RELEASED',
-          details: `Hold automatically marked as RELEASED_NO_ACTION at ${formatIST24(now)} IST because the deadline (${formatIST24(hold.holdTillDateTime)} IST) passed without action. Note: This indicates internal system queue status and does not automatically confirm release on airline/GDS platform.`,
-          performedByName: 'Auto-Release Engine',
-          performedByRole: 'SYSTEM_SCHEDULER',
-        },
-      });
-
-      // Dismiss pending reminders
-      await prisma.flightHoldReminder.updateMany({
-        where: { flightHoldId: hold.id, status: 'PENDING' },
-        data: { status: 'DISMISSED' },
-      });
-
-      autoReleasedCount++;
-    }
-
-    // B. Trigger Pending 10-Hour Reminders
-    const dueReminders = await prisma.flightHoldReminder.findMany({
-      where: {
-        status: 'PENDING',
-        scheduledFor: { lte: now },
-        flightHold: {
-          status: 'ON_HOLD',
-        },
-      },
-      include: {
-        flightHold: true,
-      },
-    });
-
-    let remindersTriggeredCount = 0;
-    for (const reminder of dueReminders) {
-      await prisma.flightHoldReminder.update({
-        where: { id: reminder.id },
-        data: {
-          status: 'TRIGGERED',
-          triggeredAt: now,
-        },
-      });
-
-      await prisma.flightHoldActionHistory.create({
-        data: {
-          flightHoldId: reminder.flightHoldId,
-          actionType: 'REMINDER_SENT',
-          details: `10-hour urgent issuance alert triggered for PNR ${reminder.flightHold.pnr}. Deadline is within 10 hours (${formatIST24(reminder.flightHold.holdTillDateTime)} IST).`,
-          performedByName: 'Issuance Reminder System',
-          performedByRole: 'SYSTEM_SCHEDULER',
-        },
-      });
-
-      remindersTriggeredCount++;
-    }
-
-    try {
-      revalidatePath('/admin/bookings/flights');
-    } catch {}
-    return {
-      success: true,
-      data: {
-        autoReleasedCount,
-        remindersTriggeredCount,
-        processedAt: now.toISOString(),
-      },
-    };
+    await getStaffUser('bookings.edit');
+    return await executeFlightHoldScheduler();
   } catch (error: any) {
     console.error('[runFlightHoldSchedulerAction error]:', error);
     return { success: false, error: error.message || 'Scheduler failed' };

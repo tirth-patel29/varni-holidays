@@ -1,10 +1,10 @@
-﻿'use client';
+'use client';
 import React, { useState, useEffect } from 'react';
 import { Suspense } from 'react';
 import CrmHeader from '@/components/crm/CrmHeader';
 import PipelineKanban from '@/components/crm/PipelineKanban';
 import LeadTableView from '@/components/crm/LeadTableView';
-import { getLeadsAction } from '@/app/actions/crm';
+import { getUnifiedLeadsAction } from '@/app/actions/crm-unified';
 import { useCrm } from '@/components/crm/CrmContext';
 import {
   LayoutGrid,
@@ -32,14 +32,14 @@ export default function LeadsPage() {
   }, []);
   const loadLeads = async () => {
     setLoading(true);
-    const data = await getLeadsAction({
+    const res = await getUnifiedLeadsAction({
       search,
       serviceType: serviceFilter,
       stage: stageFilter,
       priority: priorityFilter,
       assignedUserId: assigneeFilter,
     });
-    setLeads(data || []);
+    setLeads(res.success && Array.isArray(res.data) ? res.data : []);
     setLoading(false);
   };
   useEffect(() => {
@@ -108,11 +108,12 @@ export default function LeadsPage() {
               className="w-full py-1.5 px-2.5 rounded-md border border-[#2A2E34] bg-[#1D2025] text-xs text-[#F4F4F2] focus:outline-none focus:border-[#E9B95E] cursor-pointer"
             >
               <option value="ALL">All Stages</option>
-              <option value="REQUESTS">Fresh Requests</option>
-              <option value="GENERAL">General</option>
-              <option value="PRIORITY">Priority Intent</option>
-              <option value="CONVERTED">Converted</option>
-              <option value="CLOSED">Lost / Closed</option>
+              <option value="NEW">New Requests</option>
+              <option value="CONTACTED">Contacted</option>
+              <option value="QUOTED">Quoted</option>
+              <option value="NEGOTIATION">Negotiation</option>
+              <option value="WON">Won / Converted</option>
+              <option value="LOST">Lost / Closed</option>
             </select>
           </div>
           {/* Priority Dropdown */}

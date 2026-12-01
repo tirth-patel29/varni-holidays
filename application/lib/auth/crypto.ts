@@ -5,20 +5,33 @@ import crypto from 'crypto';
  * Standardizes password hashing, encryption at rest, secure tokens, and rate limits.
  */
 
-// Derive or fallback encryption key (AES-256 requires 32 bytes)
-const ENCRYPTION_SECRET =
-  process.env.TOTP_ENCRYPTION_KEY ||
-  process.env.BETTER_AUTH_SECRET ||
-  'VARNI_HOLIDAYS_ENTERPRISE_KEY_32_BYTES_STRICT_2026';
+// Lazily derive AES-256 encryption key from environment secrets (never hardcoded in production)
+function getDerivedEncryptionKey(): Buffer {
+  const secret =
+    process.env.TOTP_ENCRYPTION_KEY ||
+    process.env.BETTER_AUTH_SECRET ||
+    process.env.AUTH_SECRET;
 
-const DERIVED_KEY = crypto.createHash('sha256').update(ENCRYPTION_SECRET).digest();
+  if (!secret || secret.trim().length < 16) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error(
+        'Security configuration error: TOTP_ENCRYPTION_KEY or BETTER_AUTH_SECRET must be configured in production.'
+      );
+    }
+    throw new Error(
+      'Missing TOTP_ENCRYPTION_KEY / BETTER_AUTH_SECRET environment variable.'
+    );
+  }
+
+  return crypto.createHash('sha256').update(secret).digest();
+}
 
 /**
  * Encrypt sensitive data at rest using AES-256-GCM (Authenticated Encryption)
  */
 export function encryptAtRest(plainText: string): string {
   const iv = crypto.randomBytes(12); // 96-bit IV recommended for GCM
-  const cipher = crypto.createCipheriv('aes-256-gcm', DERIVED_KEY, iv);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getDerivedEncryptionKey(), iv);
 
   let encrypted = cipher.update(plainText, 'utf8', 'hex');
   encrypted += cipher.final('hex');
@@ -40,7 +53,7 @@ export function decryptAtRest(cipherPayload: string): string {
   const [ivHex, authTagHex, encryptedHex] = parts;
   const iv = Buffer.from(ivHex, 'hex');
   const authTag = Buffer.from(authTagHex, 'hex');
-  const decipher = crypto.createDecipheriv('aes-256-gcm', DERIVED_KEY, iv);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', getDerivedEncryptionKey(), iv);
 
   decipher.setAuthTag(authTag);
   let decrypted = decipher.update(encryptedHex, 'hex', 'utf8');
@@ -81,21 +94,21 @@ export async function hashPassword(plainPassword: string): Promise<string> {
  * Verify password against stored scrypt hash using timing-safe comparison
  */
 export async function verifyPassword(plainPassword: string, storedHash: string): Promise<boolean> {
-  if (!storedHash) return false;
+  if (!plainPassword || !storedHash) return false;
 
   const parts = storedHash.split(':');
   if (parts.length !== 3 || parts[0] !== 'scrypt') {
-    // Legacy fallback check if needed
-    const legacyExpected = crypto.createHash('sha256').update(plainPassword + 'VARNI_HOLIDAYS_SALT_2026').digest('hex');
-    return crypto.timingSafeEqual(Buffer.from(storedHash), Buffer.from(legacyExpected));
+    return false;
   }
 
   const [, salt, expectedKeyHex] = parts;
+  if (!salt || !expectedKeyHex) return false;
   const expectedKey = Buffer.from(expectedKeyHex, 'hex');
 
   return new Promise((resolve) => {
     crypto.scrypt(plainPassword, salt, 64, { N: 16384, r: 8, p: 1 }, (err, derivedKey) => {
       if (err) return resolve(false);
+      if (derivedKey.length !== expectedKey.length) return resolve(false);
       try {
         const matches = crypto.timingSafeEqual(derivedKey, expectedKey);
         resolve(matches);

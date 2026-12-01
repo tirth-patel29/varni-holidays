@@ -20,8 +20,16 @@ import { handleFaqFlow } from './flows/faq';
 export async function processIncomingWhatsAppMessage(
   msg: BotIncomingMessage
 ): Promise<BotProcessingResult> {
-  const cleanPhone = msg.fromPhone.replace(/\D/g, '');
-  const session = waSessionStore.getSession(cleanPhone);
+  const result = await routeIncomingWhatsAppMessage(msg);
+  await waSessionStore.saveSession(result.sessionState);
+  return result;
+}
+
+async function routeIncomingWhatsAppMessage(
+  msg: BotIncomingMessage
+): Promise<BotProcessingResult> {
+  const cleanPhone = msg.fromPhone.replace(/\D/g, '') || msg.fromPhone.trim();
+  const session = await waSessionStore.loadSession(cleanPhone);
 
   if (msg.senderName && !session.customerName) {
     session.customerName = msg.senderName;
@@ -134,6 +142,7 @@ export async function processIncomingWhatsAppMessage(
   // Priority E: Tour Packages & Holiday Bookings
   if (
     actionId === 'menu_package' ||
+    Boolean(actionId && actionId.startsWith('pkg_')) ||
     lower === '1' ||
     lower.includes('package') ||
     lower.includes('tour') ||

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { getQuotationDetailsAction } from '@/app/actions/phase3';
+import { getQuotationDetailsAction, acceptQuotationByTokenAction } from '@/app/actions/phase3';
 import { COMPANY_CONTACT } from '@/lib/config/contact';
 import {
   Printer,
@@ -24,12 +24,20 @@ export default function PublicQuotationViewPage() {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
+  const [accessToken, setAccessToken] = useState<string>('');
+  const [accepting, setAccepting] = useState(false);
+  const [acceptNotice, setAcceptNotice] = useState<string | null>(null);
 
   useEffect(() => {
     async function load() {
       if (!quotationId) return;
       setLoading(true);
-      const res = await getQuotationDetailsAction(quotationId);
+      const tokenParam =
+        typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search).get('token') || ''
+          : '';
+      setAccessToken(tokenParam);
+      const res = await getQuotationDetailsAction(quotationId, tokenParam || undefined);
       if (res.success) {
         setData(res);
       } else {
@@ -44,12 +52,18 @@ export default function PublicQuotationViewPage() {
     window.print();
   };
 
-  const handleConfirmWhatsApp = () => {
+  const handleConfirmWhatsApp = async () => {
     if (!data?.quotation) return;
     const q = data.quotation;
-    const msg = encodeURIComponent(
-      `Hello Varni Holidays Anand! I have reviewed quotation ${q.quotationNumber} for "${q.title}" (Total: ₹${(q.totalAmountInr ?? 0).toLocaleString('en-IN')}). I would like to proceed with the booking confirmation. Please guide me with next steps!`
-    );
+    if (accessToken && (q.status === 'DRAFT' || q.status === 'SENT')) {
+      setAccepting(true);
+      const res = await acceptQuotationByTokenAction(quotationId, accessToken);
+      setAccepting(false);
+      if (res.success) {
+        setData((prev: any) => prev ? { ...prev, quotation: { ...prev.quotation, status: 'ACCEPTED' } } : prev);
+        setAcceptNotice('Quotation accepted and recorded!');
+      }
+    }
     window.open(COMPANY_CONTACT.whatsapp.buildUrl(`Hello Varni Holidays Anand! I have reviewed quotation ${q.quotationNumber} for "${q.title}" (Total: ₹${(q.totalAmountInr ?? 0).toLocaleString('en-IN')}). I would like to proceed with the booking confirmation. Please guide me with next steps!`), '_blank');
   };
 
@@ -135,6 +149,11 @@ export default function PublicQuotationViewPage() {
       `}</style>
 
       {/* Floating Action Header for Mobile & Desktop */}
+      {acceptNotice && (
+        <div className="no-print w-full max-w-4xl mb-3 p-3 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-900 text-xs font-semibold">
+          {acceptNotice}
+        </div>
+      )}
       <div className="no-print w-full max-w-4xl mb-4 bg-slate-900 text-white rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-lg">
         <div className="flex items-center gap-2">
           <div className="w-8 h-8 rounded bg-amber-500 text-slate-950 font-bold flex items-center justify-center text-sm font-serif">
@@ -148,7 +167,7 @@ export default function PublicQuotationViewPage() {
 
         <div className="flex items-center gap-2">
           <a
-            href={`/api/quotations/${quotationId}/pdf?download=1`}
+            href={`/api/quotations/${quotationId}/pdf?download=1${accessToken ? `&token=${encodeURIComponent(accessToken)}` : ''}`}
             className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700 inline-flex items-center gap-1.5 transition-colors"
           >
             <Printer size={13} className="text-amber-400" />
@@ -171,9 +190,10 @@ export default function PublicQuotationViewPage() {
           </button>
           <button
             onClick={handleConfirmWhatsApp}
+            disabled={accepting}
             className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-xs font-bold text-slate-950 inline-flex items-center gap-1.5 transition-all shadow-md"
           >
-            <span>Confirm Booking</span>
+            <span>{q.status === 'ACCEPTED' ? 'Proposal Accepted ✓' : accepting ? 'Confirming...' : 'Accept & Confirm Booking'}</span>
           </button>
         </div>
       </div>
@@ -222,15 +242,181 @@ export default function PublicQuotationViewPage() {
 
           <div className="md:text-right">
             <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block mb-1">
-              Tour Package & Specialist
+              {q.quotationType === 'FLIGHT' ? 'Flight Quotation & Specialist' : 'Tour Package & Specialist'}
             </span>
             <div className="text-sm font-bold text-slate-950">{q.title}</div>
+            {q.quotationType === 'FLIGHT' && q.destination && (
+              <div className="text-slate-600 mt-0.5">Route: <strong className="text-slate-800">{q.destination}</strong></div>
+            )}
             <div className="text-slate-600 mt-0.5">Specialist: <strong className="text-slate-800">{q.createdByName || 'Neel Patel'}</strong></div>
             <div className="text-slate-500">Concierge Desk: Varni Holidays Anand HQ</div>
           </div>
         </div>
 
-        {/* Itemized Services Breakdown Table */}
+        {/* Flight Options OR Itemized Services Breakdown */}
+        {q.quotationType === 'FLIGHT' && q.flightDetails ? (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs uppercase font-bold tracking-wider text-slate-700">
+                Flight Options ({q.flightDetails.options?.length || 0}) •{' '}
+                {String(q.flightDetails.tripType || 'ONE_WAY').replace(/_/g, ' ')}
+              </h3>
+              <span className="text-xs text-slate-600 font-medium">
+                Passengers: {q.flightDetails.adultsCount} Adult(s)
+                {q.flightDetails.childrenCount > 0 ? `, ${q.flightDetails.childrenCount} Child(ren)` : ''}
+                {q.flightDetails.infantsCount > 0 ? `, ${q.flightDetails.infantsCount} Infant(s)` : ''}
+              </span>
+            </div>
+
+            {(q.flightDetails.options || []).map((opt: any, optIdx: number) => {
+              const isRec = Boolean(opt.isRecommended || q.flightDetails.recommendedOptionId === opt.id);
+              const curr = q.flightDetails.currency || q.currency || 'INR';
+              return (
+                <div
+                  key={opt.id || optIdx}
+                  className={`rounded-lg border p-4 space-y-3 ${
+                    isRec ? 'border-amber-400 bg-amber-50/30' : 'border-slate-200 bg-white'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-sm text-slate-950">
+                        {opt.optionLabel || `Option ${optIdx + 1}`}
+                      </span>
+                      {opt.airlineSummary && (
+                        <span className="text-xs text-slate-500">• {opt.airlineSummary}</span>
+                      )}
+                      {isRec && (
+                        <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded bg-amber-100 text-amber-900 border border-amber-300">
+                          Recommended
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-mono text-base font-extrabold text-emerald-700">
+                      {curr} {Number(opt.pricing?.totalAmountInr || 0).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead>
+                        <tr className="bg-slate-100 text-slate-700 text-[10px] uppercase">
+                          <th className="py-2 px-2.5">Airline & Flight</th>
+                          <th className="py-2 px-2.5">Route</th>
+                          <th className="py-2 px-2.5">Departure</th>
+                          <th className="py-2 px-2.5">Arrival</th>
+                          <th className="py-2 px-2.5">Class & Stops</th>
+                          <th className="py-2 px-2.5">Baggage</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {(opt.segments || []).map((seg: any, sIdx: number) => (
+                          <tr key={seg.id || sIdx}>
+                            <td className="py-2 px-2.5">
+                              <div className="font-semibold text-slate-900">{seg.airlineName}</div>
+                              <div className="font-mono text-[11px] text-slate-500">{seg.flightNumber}</div>
+                            </td>
+                            <td className="py-2 px-2.5">
+                              <div className="font-medium text-slate-900">
+                                {seg.origin} → {seg.destination}
+                              </div>
+                              {(seg.transitInfo || seg.remarks) && (
+                                <div className="text-[11px] text-slate-500">
+                                  {[seg.transitInfo, seg.remarks].filter(Boolean).join(' • ')}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-2 px-2.5 font-mono">
+                              <div>{seg.departureDate}</div>
+                              <div className="text-[11px] text-slate-500">{seg.departureTime || '--:--'}</div>
+                            </td>
+                            <td className="py-2 px-2.5 font-mono">
+                              <div>{seg.arrivalDate}</div>
+                              <div className="text-[11px] text-slate-500">{seg.arrivalTime || '--:--'}</div>
+                            </td>
+                            <td className="py-2 px-2.5">
+                              <div>{String(seg.cabinClass || 'ECONOMY').replace(/_/g, ' ')}</div>
+                              <div className="text-[11px] text-slate-500">
+                                {Number(seg.stops || 0) === 0 ? 'Non-stop' : `${seg.stops} Stop(s)`}
+                              </div>
+                            </td>
+                            <td className="py-2 px-2.5 text-[11px]">
+                              <div>Chk: {seg.checkInBaggage || 'N/A'}</div>
+                              <div className="text-slate-500">Cab: {seg.cabinBaggage || 'N/A'}</div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Per-Option Fare Breakdown */}
+                  <div className="bg-slate-50 border border-slate-200 rounded p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-x-3 text-slate-600">
+                      {(() => {
+                        const p = opt.pricing || {};
+                        const totalPax = Math.max(1, (p.adultsCount || 1) + (p.childrenCount || 0) + (p.infantsCount || 0));
+                        const baseTotal = Math.round((p.baseFarePerPax || 0) * totalPax * 100) / 100;
+                        return (
+                          <>
+                            <span>
+                              Base ({curr} {Number(p.baseFarePerPax || 0).toLocaleString('en-IN')} × {totalPax} Pax):{' '}
+                              <strong className="font-mono text-slate-900">{curr} {baseTotal.toLocaleString('en-IN')}</strong>
+                            </span>
+                            <span>
+                              Taxes & Fees: <strong className="font-mono text-slate-900">{curr} {Number(p.taxesAndFees || 0).toLocaleString('en-IN')}</strong>
+                            </span>
+                            {p.additionalCharges > 0 && (
+                              <span>
+                                Addl: <strong className="font-mono text-slate-900">{curr} {Number(p.additionalCharges).toLocaleString('en-IN')}</strong>
+                              </span>
+                            )}
+                            {p.discountInr > 0 && (
+                              <span className="text-emerald-700">
+                                Discount: <strong className="font-mono">-{curr} {Number(p.discountInr).toLocaleString('en-IN')}</strong>
+                              </span>
+                            )}
+                          </>
+                        );
+                      })()}
+                    </div>
+                    {opt.pricing?.fareRemarks && (
+                      <span className="text-[11px] italic text-slate-500">{opt.pricing.fareRemarks}</span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+
+            {q.flightDetails?.fareRemarks && (
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 text-xs text-slate-700">
+                <span className="font-bold uppercase text-[10px] tracking-wider text-slate-600 block mb-1">
+                  Fare & Baggage Notes
+                </span>
+                <p>{q.flightDetails.fareRemarks}</p>
+              </div>
+            )}
+
+            {q.attachments && q.attachments.length > 0 && (
+              <div className="no-print bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-2">
+                <span className="text-[10px] uppercase font-bold tracking-wider text-slate-600 block">
+                  Attached Airline / Supplier Documents
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {q.attachments.map((att: any) => (
+                    <a
+                      key={att.id}
+                      href={`/api/quotations/attachments/${att.downloadToken}?download=1`}
+                      className="px-3 py-1.5 bg-white border border-slate-300 rounded text-xs font-medium text-slate-800 hover:bg-slate-100"
+                    >
+                      Download {att.fileName}
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
         <div>
           <h3 className="text-xs uppercase font-bold tracking-wider text-slate-700 mb-2">Service Inclusions & Accommodation</h3>
           <div className="overflow-x-auto rounded border border-slate-200">
@@ -264,8 +450,11 @@ export default function PublicQuotationViewPage() {
             </table>
           </div>
         </div>
+        )}
 
-        {/* Financial Totals Breakdown */}
+        {/* Financial Totals Breakdown (Non-Flight) */}
+        {q.quotationType !== 'FLIGHT' && (
+        <>
         <div className="bg-slate-50 rounded-lg p-5 border border-slate-200 flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="space-y-1 text-xs">
             <div className="flex items-center gap-1.5 font-semibold text-emerald-800">
@@ -343,6 +532,8 @@ export default function PublicQuotationViewPage() {
             </ul>
           </div>
         </div>
+        </>
+        )}
 
         {/* Bank & Payment Details */}
         <div className="bg-slate-50 p-4 rounded-lg border border-slate-200 text-xs">

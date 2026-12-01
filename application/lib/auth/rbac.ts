@@ -279,6 +279,7 @@ export async function validateSessionToken(token: string): Promise<Authenticated
             phone: true,
             avatarUrl: true,
             status: true,
+            isDeleted: true,
             twoFactorEnabled: true,
             userRoles: {
               include: {
@@ -293,12 +294,12 @@ export async function validateSessionToken(token: string): Promise<Authenticated
     if (!session || !session.user) return null;
 
     // Check expiration
-    if (new Date(session.expiresAt) < new Date()) {
+    if (new Date(session.expiresAt) <= new Date()) {
       return null;
     }
 
-    // Check user account status
-    if (session.user.status === 'DISABLED') {
+    // Check user account status & soft-deletion
+    if (session.user.isDeleted || session.user.status !== 'ACTIVE') {
       return null;
     }
 

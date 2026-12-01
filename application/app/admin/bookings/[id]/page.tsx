@@ -45,11 +45,16 @@ export default function BookingDetailPage() {
     setLoading(true);
     try {
       const data = await getBookingDetailsAction(bookingId);
-      if (!data) {
+      if (!data?.success || !data.booking) {
         router.push('/admin/bookings');
         return;
       }
-      setBooking(data);
+      setBooking({
+        ...data.booking,
+        services: data.services || [],
+        payments: data.payments || [],
+        customer: data.customer,
+      });
     } catch (e) {
       console.error('Failed to load booking details:', e);
     } finally {
@@ -107,8 +112,8 @@ export default function BookingDetailPage() {
     );
   }
 
-  const total = Number(booking.totalAmount) || Number(booking.totalAmountInr) || 0;
-  const paid = Number(booking.paidAmount) || 0;
+  const total = Number(booking.totalAmountInr ?? booking.totalAmount) || 0;
+  const paid = Number(booking.paidAmountInr ?? booking.paidAmount) || 0;
   const balance = Math.max(0, total - paid);
 
   return (

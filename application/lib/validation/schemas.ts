@@ -22,7 +22,17 @@ export const FlightEnquirySchema = z.object({
   mealPreferenceDescription: z.string().optional().default("No special meal preference"),
   wheelchairAssistanceCode: z.string().optional().default("NO_ASSISTANCE"),
   wheelchairAssistanceDescription: z.string().optional().default("No Assistance"),
-  specialRequirements: z.string().max(500).optional(),
+  specialRequirements: z.string().max(2000).optional(),
+  segments: z
+    .array(
+      z.object({
+        segmentOrder: z.number().int().min(1).optional(),
+        originAirport: z.string().min(2),
+        destinationAirport: z.string().min(2),
+        departureDate: z.string().min(1),
+      })
+    )
+    .optional(),
 });
 
 export const PackageEnquirySchema = z.object({
