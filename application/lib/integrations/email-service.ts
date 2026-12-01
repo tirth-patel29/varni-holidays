@@ -200,7 +200,7 @@ export function buildEnquiryConfirmationEmailHtml(params: EnquiryConfirmationPar
   let detailsRowsHtml = '';
 
   if (serviceType === 'PACKAGE') {
-    serviceTitle = 'Kerala Holiday Package Enquiry';
+    serviceTitle = details.packageName ? `${details.packageName} Enquiry` : 'Holiday Package Enquiry';
     detailsRowsHtml = `
       <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8; width: 38%;">Package</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.packageName || 'Holiday Package')}</td></tr>
       ${details.duration ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Duration</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.duration)}</td></tr>` : ''}

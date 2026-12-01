@@ -353,36 +353,64 @@ export default function AdminLeadDetailPage() {
               {lead.serviceType === 'PACKAGE' && lead.packageDetail && (
                 <div className="space-y-3 text-xs">
                   <div className="p-3 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none space-y-1">
-                    <span className="text-[10px] font-bold uppercase text-[#718096]">Package Name</span>
-                    <p className="font-bold text-[#153650]">{lead.packageDetail.packageName}</p>
+                    <span className="text-[10px] font-bold uppercase text-[#718096]">Package &amp; Variant</span>
+                    <p className="font-bold text-[#153650]">
+                      {lead.packageDetail.package?.title || lead.packageDetail.packageName || lead.title}
+                    </p>
                     <p className="text-[11px] text-[#718096]">
-                      {lead.packageDetail.duration || '6N/7D'} • {lead.packageDetail.adultsCount} Adults
+                      {lead.packageDetail.package
+                        ? `${lead.packageDetail.package.durationNights}N/${lead.packageDetail.package.durationDays}D`
+                        : lead.packageDetail.duration || '6N/7D'}
+                      {' • '}
+                      {lead.packageDetail.adultsCount} Adults
                       {(lead.packageDetail.childrenWithBedCount || 0) + (lead.packageDetail.childrenNoBedCount || 0) > 0
                         ? `, ${(lead.packageDetail.childrenWithBedCount || 0) + (lead.packageDetail.childrenNoBedCount || 0)} Children`
                         : ''}
+                      {(lead.packageDetail.infantsCount || 0) > 0
+                        ? `, ${lead.packageDetail.infantsCount} Infants`
+                        : ''}
                       {' • '}
-                      {lead.packageDetail.hotelTier}
+                      {lead.packageDetail.variantName || lead.packageDetail.preferredHotelCategory || lead.packageDetail.hotelTier || 'Standard'}
                     </p>
+                    {Array.isArray(lead.packageDetail.childAges) && lead.packageDetail.childAges.length > 0 && (
+                      <p className="text-[11px] text-[#4A5568]">
+                        Child Ages: {lead.packageDetail.childAges.join(', ')} yrs
+                      </p>
+                    )}
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-[11px]">
                     <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
-                      <span className="text-[10px] uppercase font-bold text-[#718096] block">Preferred Date</span>
+                      <span className="text-[10px] uppercase font-bold text-[#718096] block">Travel Dates</span>
                       <span className="font-bold text-[#153650] mt-0.5 block">
-                        {lead.packageDetail.preferredTravelDate || 'Flexible'}
+                        {lead.packageDetail.preferredTravelDate
+                          ? String(lead.packageDetail.preferredTravelDate).slice(0, 10)
+                          : 'Flexible'}
+                        {lead.packageDetail.preferredEndDate
+                          ? ` → ${String(lead.packageDetail.preferredEndDate).slice(0, 10)}`
+                          : ''}
                       </span>
                     </div>
                     <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
-                      <span className="text-[10px] uppercase font-bold text-[#718096] block">Rooms & Vehicle</span>
+                      <span className="text-[10px] uppercase font-bold text-[#718096] block">Rooms &amp; Transport</span>
                       <span className="font-bold text-[#153650] mt-0.5 block truncate">
                         {lead.packageDetail.roomsCount || 1} Room(s)
+                        {lead.packageDetail.vehicleType ? ` • ${lead.packageDetail.vehicleType}` : ''}
                       </span>
                     </div>
                   </div>
+                  {lead.packageDetail.departure && (
+                    <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] text-[11px]">
+                      <span className="text-[10px] uppercase font-bold text-[#718096] block">Selected Departure</span>
+                      <span className="font-bold text-[#153650]">
+                        {lead.packageDetail.departure.label || lead.packageDetail.departure.departureDate}
+                      </span>
+                    </div>
+                  )}
                   {lead.packageDetail.quotedTotalPriceInr && (
                     <div className="p-3 bg-[#F0FDF4] border border-[#D1F0E0] rounded-none flex items-center justify-between">
-                      <span className="text-xs font-bold text-[#168653]">Calculated Quote:</span>
+                      <span className="text-xs font-bold text-[#168653]">Estimated Quote:</span>
                       <span className="text-sm font-bold font-mono text-[#168653]">
-                        ₹{lead.packageDetail.quotedTotalPriceInr.toLocaleString('en-IN')}
+                        ₹{Number(lead.packageDetail.quotedTotalPriceInr).toLocaleString('en-IN')}
                       </span>
                     </div>
                   )}

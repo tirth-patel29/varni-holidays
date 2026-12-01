@@ -2,7 +2,12 @@
 
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { getQuotationDetailsAction, acceptQuotationByTokenAction } from '@/app/actions/phase3';
+import {
+  getQuotationDetailsAction,
+  acceptQuotationByTokenAction,
+  selectQuotationOptionByTokenAction,
+  requestQuotationChangesByTokenAction,
+} from '@/app/actions/phase3';
 import { COMPANY_CONTACT } from '@/lib/config/contact';
 import {
   Printer,
@@ -27,6 +32,10 @@ export default function PublicQuotationViewPage() {
   const [accessToken, setAccessToken] = useState<string>('');
   const [accepting, setAccepting] = useState(false);
   const [acceptNotice, setAcceptNotice] = useState<string | null>(null);
+  const [selectingOption, setSelectingOption] = useState(false);
+  const [changeModalOpen, setChangeModalOpen] = useState(false);
+  const [changeRequestText, setChangeRequestText] = useState('');
+  const [submittingChange, setSubmittingChange] = useState(false);
 
   useEffect(() => {
     async function load() {
@@ -50,6 +59,64 @@ export default function PublicQuotationViewPage() {
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleSelectPackageOption = async (optIdx: number) => {
+    if (!accessToken) return;
+    setSelectingOption(true);
+    const res = await selectQuotationOptionByTokenAction(quotationId, accessToken, optIdx);
+    setSelectingOption(false);
+    if (res.success) {
+      setData((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              quotation: {
+                ...prev.quotation,
+                selectedOptionIndex: res.selectedOptionIndex,
+                totalAmountInr: res.totalAmountInr ?? prev.quotation.totalAmountInr,
+              },
+            }
+          : prev
+      );
+      setAcceptNotice('Preferred option saved! Click "Accept Proposal" when ready to confirm.');
+    }
+  };
+
+  const handleAcceptProposal = async () => {
+    if (!data?.quotation || !accessToken) return;
+    setAccepting(true);
+    const res = await acceptQuotationByTokenAction(
+      quotationId,
+      accessToken,
+      data.quotation.selectedOptionIndex ?? undefined
+    );
+    setAccepting(false);
+    if (res.success) {
+      setData((prev: any) =>
+        prev ? { ...prev, quotation: { ...prev.quotation, status: 'ACCEPTED' } } : prev
+      );
+      setAcceptNotice('Proposal accepted! Our team has received your confirmation.');
+    } else {
+      setAcceptNotice(res.error || 'Could not accept proposal.');
+    }
+  };
+
+  const handleSubmitChangeRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!accessToken || !changeRequestText.trim()) return;
+    setSubmittingChange(true);
+    const res = await requestQuotationChangesByTokenAction(
+      quotationId,
+      accessToken,
+      changeRequestText
+    );
+    setSubmittingChange(false);
+    if (res.success) {
+      setChangeModalOpen(false);
+      setChangeRequestText('');
+      setAcceptNotice('Modification request sent to your Varni Holidays specialist.');
+    }
   };
 
   const handleConfirmWhatsApp = async () => {
@@ -115,6 +182,8 @@ export default function PublicQuotationViewPage() {
   const q = data.quotation;
   const c = data.customer;
   const lineItems = data.lineItems || q.lineItems || [];
+  const isExpired = q.status === 'EXPIRED' || (q.validUntil ? new Date(q.validUntil).getTime() < Date.now() : false);
+  const isFinalized = q.status === 'ACCEPTED' || q.status === 'REJECTED' || q.status === 'SUPERSEDED';
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 py-6 md:py-10 px-4 flex flex-col items-center">
@@ -252,6 +321,83 @@ export default function PublicQuotationViewPage() {
             <div className="text-slate-500">Concierge Desk: Varni Holidays Anand HQ</div>
           </div>
         </div>
+
+        {/* Package Options Comparison (when multi-option package quote) */}
+        {Array.isArray(q.packageOptions) && q.packageOptions.length > 0 && (
+          <div className="space-y-3">
+            <h3 className="text-xs uppercase font-bold tracking-wider text-slate-700">
+              Compare Package Tiers &amp; Select Your Preferred Option
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {q.packageOptions.map((opt: any, idx: number) => {
+                const isSelected = (q.selectedOptionIndex ?? 0) === (opt.optionIndex ?? idx);
+                return (
+                  <div
+                    key={idx}
+                    className={`p-4 rounded-lg border text-xs flex flex-col justify-between space-y-3 ${
+                      isSelected
+                        ? 'border-slate-900 bg-amber-50/40 ring-1 ring-slate-900'
+                        : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-bold text-slate-950 text-sm">{opt.label}</span>
+                        {opt.isRecommended && (
+                          <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase bg-amber-200 text-amber-950 rounded">
+                            Recommended
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-lg font-mono font-black text-emerald-700">
+                        ₹{Number(opt.priceInr || 0).toLocaleString('en-IN')}
+                      </div>
+                      {opt.hotelCategory && <div className="text-slate-700">🏨 {opt.hotelCategory}</div>}
+                      {opt.transportType && <div className="text-slate-700">🚗 {opt.transportType}</div>}
+                      {opt.mealPlan && <div className="text-slate-700">🍽️ {opt.mealPlan}</div>}
+                      {opt.notes && <div className="text-slate-500 pt-1">{opt.notes}</div>}
+                    </div>
+                    {accessToken && !isExpired && !isFinalized && (
+                      <button
+                        type="button"
+                        disabled={selectingOption}
+                        onClick={() => handleSelectPackageOption(opt.optionIndex ?? idx)}
+                        className={`w-full py-2 rounded font-bold text-xs ${
+                          isSelected
+                            ? 'bg-slate-900 text-white'
+                            : 'bg-slate-100 hover:bg-slate-200 text-slate-900'
+                        }`}
+                      >
+                        {isSelected ? '✓ Selected Option' : 'Select This Option'}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Day-by-Day Itinerary (for Package Quotes) */}
+        {Array.isArray(q.itineraryDays) && q.itineraryDays.length > 0 && q.quotationType !== 'FLIGHT' && (
+          <div className="space-y-3">
+            <h3 className="text-xs uppercase font-bold tracking-wider text-slate-700">
+              Day-Wise Tour Itinerary ({q.itineraryDays.length} Days)
+            </h3>
+            <div className="space-y-2">
+              {q.itineraryDays.map((day: any, idx: number) => (
+                <div key={idx} className="p-3 bg-slate-50 border border-slate-200 rounded text-xs space-y-1">
+                  <div className="font-bold text-slate-950">
+                    Day {day.dayNumber}: {day.title}
+                    {day.stayDestination ? ` • Overnight: ${day.stayDestination}` : ''}
+                  </div>
+                  <p className="text-slate-600">{day.description}</p>
+                  {day.meals && <div className="text-[11px] text-slate-500">Meals: {day.meals}</div>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Flight Options OR Itemized Services Breakdown */}
         {q.quotationType === 'FLIGHT' && q.flightDetails ? (
@@ -591,8 +737,34 @@ export default function PublicQuotationViewPage() {
 
       </div>
 
+      {isExpired && (
+        <div className="no-print mt-4 px-5 py-3 bg-rose-50 border border-rose-300 text-rose-900 rounded-xl text-xs font-bold max-w-4xl w-full text-center">
+          This quotation expired on {new Date(q.validUntil).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}. Please contact Varni Holidays for a refreshed quote.
+        </div>
+      )}
+
       {/* Bottom Sticky Action for Mobile */}
-      <div className="no-print mt-6 flex items-center gap-3">
+      <div className="no-print mt-6 flex flex-wrap items-center justify-center gap-3">
+        {accessToken && !isExpired && !isFinalized && (
+          <>
+            <button
+              type="button"
+              disabled={accepting}
+              onClick={handleAcceptProposal}
+              className="px-6 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-sm font-bold text-slate-950 inline-flex items-center gap-2 shadow-xl transition-all"
+            >
+              <Check size={16} />
+              <span>{accepting ? 'Accepting...' : 'Accept Proposal'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setChangeModalOpen(true)}
+              className="px-5 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-bold text-white inline-flex items-center gap-2 shadow-xl transition-all border border-slate-700"
+            >
+              <span>Request Modifications</span>
+            </button>
+          </>
+        )}
         <button
           onClick={handleConfirmWhatsApp}
           className="px-6 py-3 rounded-xl bg-[#25D366] hover:bg-[#20ba59] text-sm font-bold text-slate-950 inline-flex items-center gap-2 shadow-xl transition-all"
@@ -601,6 +773,47 @@ export default function PublicQuotationViewPage() {
           <span>Confirm Booking on WhatsApp</span>
         </button>
       </div>
+
+      {acceptNotice && (
+        <div className="no-print mt-3 px-4 py-2 bg-emerald-950 text-emerald-200 border border-emerald-700 rounded-lg text-xs font-semibold">
+          {acceptNotice}
+        </div>
+      )}
+
+      {changeModalOpen && (
+        <div className="no-print fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSubmitChangeRequest}
+            className="bg-white text-slate-900 rounded-xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+          >
+            <h3 className="text-base font-bold">Request Modifications / Clarification</h3>
+            <textarea
+              required
+              rows={4}
+              value={changeRequestText}
+              onChange={(e) => setChangeRequestText(e.target.value)}
+              placeholder="Tell us what you would like adjusted (dates, hotel category, transport, meals)..."
+              className="w-full p-3 text-xs border border-slate-300 rounded-lg"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setChangeModalOpen(false)}
+                className="px-4 py-2 text-xs font-bold text-slate-600"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submittingChange}
+                className="px-4 py-2 text-xs font-bold bg-slate-900 text-white rounded-lg"
+              >
+                {submittingChange ? 'Sending...' : 'Send Request'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
     </div>
   );

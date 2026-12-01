@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { checkRateLimit } from "@/lib/auth/rate-limit";
 import { crmRepo } from "@/lib/crm/store";
 import { validatePhoneNumber } from "@/lib/validation/phone";
 import {
@@ -61,6 +62,14 @@ export async function submitFlightEnquiry(formData: unknown): Promise<EnquirySub
     const phoneValidation = validatePhoneNumber(data.phoneCountryCode, data.phoneNumber);
     if (!phoneValidation.isValid || !phoneValidation.normalized) {
       return { success: false, error: phoneValidation.error || "Invalid phone number." };
+    }
+
+    const rl = await checkRateLimit(`pkg-enquiry:${phoneValidation.normalized}`, 10, 300);
+    if (!rl.allowed) {
+      return {
+        success: false,
+        error: `Too many enquiry attempts. Please wait ${rl.retryAfterSeconds} seconds and try again.`,
+      };
     }
 
     const referenceId = generateReference("FLT");
@@ -337,29 +346,62 @@ export async function submitPackageEnquiry(formData: unknown): Promise<EnquirySu
       return { success: false, error: phoneValidation.error || "Invalid phone number." };
     }
 
+    const rl = await checkRateLimit(`pkg-enquiry:${phoneValidation.normalized}`, 10, 300);
+    if (!rl.allowed) {
+      return {
+        success: false,
+        error: `Too many enquiry attempts. Please wait ${rl.retryAfterSeconds} seconds and try again.`,
+      };
+    }
+
     const referenceId = generateReference("PKG");
 
-    const duration = data.duration === '5N6D' ? '5N6D' : '6N7D';
-    const durationLabel = duration === '5N6D' ? '5 Nights / 6 Days' : '6 Nights / 7 Days';
-    const packageName = `Kerala ${durationLabel} Winter CPAI`;
+    const isKeralaPackage =
+      data.packageSlug === "kerala-6n7d-winter" || data.packageSlug === "kerala-5n6d-winter";
 
-    // Server-side authoritative price calculation
-    const pricingResult = calculateKeralaPrice({
-      duration,
-      hotelTier: data.hotelTier,
-      configCode: data.configCode,
-      adultsCount: data.adultsCount,
-      childrenWithBedCount: data.childrenWithBedCount,
-      childrenNoBedCount: data.childrenNoBedCount,
-      infantsCount: data.infantsCount,
-      includeHouseboatUpgrade: data.includeHouseboatUpgrade,
-      includeMealPlan: data.includeMealPlan,
-      includeAthirapillyTrip: data.includeAthirapillyTrip,
-      includeKanyakumariTrip: data.includeKanyakumariTrip,
-    });
+    const duration = data.duration === "5N6D" ? "5N6D" : "6N7D";
+    const durationLabel = duration === "5N6D" ? "5 Nights / 6 Days" : "6 Nights / 7 Days";
+    let packageName =
+      data.packageTitle ||
+      (isKeralaPackage
+        ? `Kerala ${durationLabel} Winter CPAI`
+        : data.packageSlug.replace(/-/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase()));
+    let resolvedDurationLabel = isKeralaPackage ? durationLabel : data.duration || durationLabel;
+    const keralaTier = (
+      ["STANDARD", "DELUXE", "SUPER_DELUXE", "PREMIUM", "LUXURY"].includes(data.hotelTier)
+        ? data.hotelTier
+        : "DELUXE"
+    ) as "STANDARD" | "DELUXE" | "SUPER_DELUXE" | "PREMIUM" | "LUXURY";
+
+    // Authoritative server-side price calculation (Kerala matrix for Kerala, or DB Variant for universal packages)
+    let pricingResult: any = isKeralaPackage
+      ? calculateKeralaPrice({
+          duration,
+          hotelTier: keralaTier,
+          configCode: data.configCode,
+          adultsCount: data.adultsCount,
+          childrenWithBedCount: data.childrenWithBedCount,
+          childrenNoBedCount: data.childrenNoBedCount,
+          infantsCount: data.infantsCount,
+          includeHouseboatUpgrade: data.includeHouseboatUpgrade,
+          includeMealPlan: data.includeMealPlan,
+          includeAthirapillyTrip: data.includeAthirapillyTrip,
+          includeKanyakumariTrip: data.includeKanyakumariTrip,
+        })
+      : {
+          pricingStatus: "CUSTOM_QUOTATION_REQUIRED",
+          roomCount: data.roomsCount || 1,
+          matchedVehicleType: "As per package configuration",
+          unitPricePerAdult: null,
+          totalEstimate: null,
+          rateBasis: "CUSTOM_QUOTE",
+        };
 
     let dbCustomer: any = null;
     let dbCreatedLead: any = null;
+    let resolvedVariantId: string | null = null;
+    let resolvedVariantName: string | null = data.variantName || null;
+    let resolvedDepartureId: string | null = null;
 
     try {
       dbCustomer = await prisma.customer.findFirst({
@@ -381,6 +423,10 @@ export async function submitPackageEnquiry(formData: unknown): Promise<EnquirySu
 
       let pkg = await prisma.package.findUnique({
         where: { slug: data.packageSlug },
+        include: {
+          variants: { where: { isActive: true }, orderBy: { sortOrder: "asc" } },
+          departures: { where: { isActive: true } },
+        },
       });
 
       if (!pkg) {
@@ -391,7 +437,7 @@ export async function submitPackageEnquiry(formData: unknown): Promise<EnquirySu
           rawForm?.packageTitle ||
           rawForm?.packageName ||
           (data.packageSlug.includes("kerala")
-            ? "Kerala 6N/7D Winter CPAI"
+            ? `Kerala ${durationLabel} Winter CPAI`
             : data.packageSlug.replace(/-/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase()));
         const resolvedDest =
           catPkg?.destination ||
@@ -413,10 +459,115 @@ export async function submitPackageEnquiry(formData: unknown): Promise<EnquirySu
             exclusions: catPkg?.exclusions || [],
             importantNotes: [],
           },
+          include: {
+            variants: true,
+            departures: true,
+          },
         });
       }
 
+      if (pkg) {
+        packageName = pkg.title;
+        resolvedDurationLabel = `${pkg.durationNights} Nights / ${pkg.durationDays} Days`;
+      }
+
+      if (!isKeralaPackage && pkg) {
+        const matchedVariant =
+          pkg.variants.find((v) => data.variantId && v.id === data.variantId) ||
+          pkg.variants.find(
+            (v) =>
+              data.variantName &&
+              v.name.toLowerCase() === data.variantName.toLowerCase()
+          ) ||
+          pkg.variants.find((v) => v.isDefault) ||
+          pkg.variants[0] ||
+          null;
+
+        const matchedDeparture = data.departureId
+          ? pkg.departures.find((d) => d.id === data.departureId) || null
+          : null;
+
+        if (matchedDeparture) {
+          resolvedDepartureId = matchedDeparture.id;
+        }
+
+        if (matchedVariant) {
+          resolvedVariantId = matchedVariant.id;
+          resolvedVariantName = matchedVariant.name;
+
+          if (!pkg.isEnquiryOnly && matchedVariant.pricingMode !== "ENQUIRY_ONLY" && matchedVariant.pricingMode !== "CUSTOM_QUOTE") {
+            const baseUnit =
+              matchedDeparture?.priceOverride != null
+                ? Number(matchedDeparture.priceOverride)
+                : matchedVariant.adultPrice != null
+                ? Number(matchedVariant.adultPrice)
+                : matchedVariant.twinSharingPrice != null
+                ? Number(matchedVariant.twinSharingPrice)
+                : matchedVariant.startingPrice != null
+                ? Number(matchedVariant.startingPrice)
+                : matchedVariant.groupPrice != null
+                ? Number(matchedVariant.groupPrice)
+                : null;
+
+            if (baseUnit && baseUnit > 0) {
+              const childUnit =
+                matchedVariant.childPrice != null ? Number(matchedVariant.childPrice) : Math.round(baseUnit * 0.7);
+              const infantUnit =
+                matchedVariant.infantPrice != null ? Number(matchedVariant.infantPrice) : 0;
+              const isGroup = matchedVariant.pricingMode === "GROUP";
+              const totalChildCount = (data.childrenWithBedCount || 0) + (data.childrenNoBedCount || 0);
+              const computedTotal = isGroup
+                ? baseUnit
+                : baseUnit * data.adultsCount + childUnit * totalChildCount + infantUnit * (data.infantsCount || 0);
+
+              pricingResult = {
+                pricingStatus: "EXACT_MATCH",
+                roomCount: data.roomsCount || 1,
+                matchedVehicleType: matchedVariant.transportType || "As per variant",
+                unitPricePerAdult: baseUnit,
+                totalEstimate: computedTotal,
+                rateBasis: matchedVariant.pricingMode,
+              };
+            }
+          }
+        }
+      }
+
       const pkgPax = data.adultsCount + (data.childrenWithBedCount || 0) + (data.childrenNoBedCount || 0) + (data.infantsCount || 0);
+      const variantLabel = resolvedVariantName || data.hotelTier;
+      const combinedRemarks = [data.specialRequests, data.additionalMessage]
+        .filter((s) => s && s.trim().length > 0)
+        .join(" | ");
+      const preferredTravelDateObj = data.preferredTravelDate ? new Date(data.preferredTravelDate) : null;
+      const preferredEndDateObj = data.preferredEndDate ? new Date(data.preferredEndDate) : null;
+      const systemStaffId = await resolveSystemStaffId("harshil@varniholidays.com");
+
+      // Prevent accidental duplicate submissions within 2 minutes for same customer + package + date
+      const recentCutoff = new Date(Date.now() - 2 * 60 * 1000);
+      const duplicateLead = await prisma.lead.findFirst({
+        where: {
+          customerId: dbCustomer.id,
+          serviceType: "PACKAGE",
+          isDeleted: false,
+          createdAt: { gte: recentCutoff },
+          packageDetail: {
+            is: {
+              packageId: pkg.id,
+              ...(resolvedVariantId ? { variantId: resolvedVariantId } : {}),
+            },
+          },
+        },
+        select: { id: true, referenceId: true },
+      });
+
+      if (duplicateLead) {
+        return {
+          success: true,
+          referenceId: duplicateLead.referenceId,
+          message: `Your enquiry (${duplicateLead.referenceId}) was already received and is being processed by our team.`,
+        };
+      }
+
       dbCreatedLead = await prisma.lead.create({
         data: {
           referenceId,
@@ -425,42 +576,74 @@ export async function submitPackageEnquiry(formData: unknown): Promise<EnquirySu
           priorityLevel: "HIGH",
           source: "WEBSITE_PACKAGE_PAGE",
           customerId: dbCustomer.id,
+          assignedUserId: systemStaffId || null,
           title: pkg.title,
           destination: pkg.destination || pkg.title,
-          travelStartDate: data.preferredTravelDate ? new Date(data.preferredTravelDate) : null,
+          travelStartDate: preferredTravelDateObj,
+          travelEndDate: preferredEndDateObj,
           passengerCount: pkgPax,
-          description: `Package: ${pkg.title} (${data.hotelTier})${data.specialRequests ? ` | Remarks: ${data.specialRequests}` : ""}`,
+          description: `Package: ${pkg.title} (${variantLabel})${data.departureLabel ? ` | Departure: ${data.departureLabel}` : ""}${combinedRemarks ? ` | Remarks: ${combinedRemarks}` : ""}`,
           packageDetail: {
             create: {
               packageId: pkg.id,
+              variantId: resolvedVariantId,
+              variantName: resolvedVariantName,
+              departureId: resolvedDepartureId,
               pricingStatus: pricingResult.pricingStatus,
-              preferredTravelDate: data.preferredTravelDate ? new Date(data.preferredTravelDate) : null,
+              preferredTravelDate: preferredTravelDateObj,
+              preferredEndDate: preferredEndDateObj,
+              preferredHotelCategory: data.preferredHotelCategory || resolvedVariantName || null,
               adultsCount: data.adultsCount,
               childrenWithBedCount: data.childrenWithBedCount,
               childrenNoBedCount: data.childrenNoBedCount,
               infantsCount: data.infantsCount,
+              childAges: data.childAges || [],
               roomsCount: pricingResult.roomCount,
-              vehicleType: pricingResult.matchedVehicleType,
+              vehicleType: data.preferredTransport || pricingResult.matchedVehicleType,
               quotedUnitPriceInr: pricingResult.unitPricePerAdult,
               quotedTotalPriceInr: pricingResult.totalEstimate,
-              currency: "INR",
+              currency: pkg.currency || "INR",
               rateBasis: pricingResult.rateBasis,
               priceSnapshotJson: JSON.parse(JSON.stringify(pricingResult)),
-              specialRequests: data.specialRequests || null,
+              specialRequests: combinedRemarks || null,
             },
           },
-          activities: (await resolveSystemStaffId("harshil@varniholidays.com"))
+          activities: systemStaffId
             ? {
                 create: {
-                  userId: (await resolveSystemStaffId("harshil@varniholidays.com"))!,
+                  userId: systemStaffId,
                   activityType: "INTERNAL_NOTE",
                   summary: "Package Enquiry submitted",
-                  details: `Package: ${pkg.title} (${data.hotelTier}). Estimate: ₹${pricingResult.totalEstimate ? pricingResult.totalEstimate.toLocaleString("en-IN") : "Custom Quote Required"}.`,
+                  details: `Package: ${pkg.title} (${variantLabel}). Estimate: ₹${pricingResult.totalEstimate ? pricingResult.totalEstimate.toLocaleString("en-IN") : "Custom Quote Required"}.`,
                 },
               }
             : undefined,
         },
       });
+
+      // Idempotent CRM Follow-up automation: create initial sales follow-up (+2h)
+      if (dbCreatedLead && systemStaffId) {
+        const existingFollowUp = await prisma.followUp.findFirst({
+          where: { leadId: dbCreatedLead.id, status: "PENDING" },
+          select: { id: true },
+        });
+        if (!existingFollowUp) {
+          await prisma.followUp
+            .create({
+              data: {
+                leadId: dbCreatedLead.id,
+                customerId: dbCustomer.id,
+                userId: systemStaffId,
+                title: `Initial call: ${pkg.title} (${variantLabel})`,
+                notes: `Auto-scheduled on website package enquiry ${referenceId}.`,
+                dueDate: new Date(Date.now() + 2 * 60 * 60 * 1000),
+                priority: "HIGH",
+                status: "PENDING",
+              },
+            })
+            .catch(() => {});
+        }
+      }
       if (dbCreatedLead && dbCustomer) {
         createOrUpdateInboxConversationForLead({
           ...dbCreatedLead,
@@ -507,8 +690,8 @@ export async function submitPackageEnquiry(formData: unknown): Promise<EnquirySu
         packageDetail: {
           packageSlug: data.packageSlug,
           packageName,
-          duration: durationLabel,
-          hotelTier: data.hotelTier,
+          duration: resolvedDurationLabel,
+          hotelTier: keralaTier,
           configCode: data.configCode,
           adultsCount: data.adultsCount,
           childrenWithBedCount: data.childrenWithBedCount,
@@ -598,6 +781,14 @@ export async function submitVisaEnquiry(formData: unknown): Promise<EnquirySubmi
     const phoneValidation = validatePhoneNumber(data.phoneCountryCode, data.phoneNumber);
     if (!phoneValidation.isValid || !phoneValidation.normalized) {
       return { success: false, error: phoneValidation.error || "Invalid phone number." };
+    }
+
+    const rl = await checkRateLimit(`pkg-enquiry:${phoneValidation.normalized}`, 10, 300);
+    if (!rl.allowed) {
+      return {
+        success: false,
+        error: `Too many enquiry attempts. Please wait ${rl.retryAfterSeconds} seconds and try again.`,
+      };
     }
 
     const referenceId = generateReference("VIS");
@@ -1202,6 +1393,14 @@ export async function submitHotelEnquiry(formData: unknown): Promise<EnquirySubm
     const phoneValidation = validatePhoneNumber(data.phoneCountryCode, data.phoneNumber);
     if (!phoneValidation.isValid || !phoneValidation.normalized) {
       return { success: false, error: phoneValidation.error || "Invalid phone number." };
+    }
+
+    const rl = await checkRateLimit(`pkg-enquiry:${phoneValidation.normalized}`, 10, 300);
+    if (!rl.allowed) {
+      return {
+        success: false,
+        error: `Too many enquiry attempts. Please wait ${rl.retryAfterSeconds} seconds and try again.`,
+      };
     }
 
     const referenceId = generateReference("HTL");

@@ -3,10 +3,11 @@ import { z } from "zod";
 export const FlightEnquirySchema = z.object({
   fullName: z.string().min(2, "Full name must be at least 2 characters").max(100),
   email: z
-    .string({ required_error: "Please enter your email address." })
-    .min(1, "Please enter your email address.")
+    .string()
     .email("Please enter a valid email address.")
-    .trim(),
+    .trim()
+    .optional()
+    .or(z.literal("")),
   phoneCountryCode: z.string().min(1, "Country code is required"),
   phoneNumber: z.string().min(5, "Phone number is required"),
   tripType: z.enum(["ONE_WAY", "ROUND_TRIP", "MULTI_CITY"]),
@@ -38,15 +39,22 @@ export const FlightEnquirySchema = z.object({
 export const PackageEnquirySchema = z.object({
   fullName: z.string().min(2, "Full name must be at least 2 characters").max(100),
   email: z
-    .string({ required_error: "Please enter your email address." })
-    .min(1, "Please enter your email address.")
+    .string()
     .email("Please enter a valid email address.")
-    .trim(),
+    .trim()
+    .optional()
+    .or(z.literal("")),
   phoneCountryCode: z.string().min(1, "Country code is required"),
   phoneNumber: z.string().min(5, "Phone number is required"),
   packageSlug: z.string().default("kerala-6n7d-winter"),
+  packageTitle: z.string().optional(),
+  destination: z.string().optional(),
+  variantId: z.string().optional(),
+  variantName: z.string().optional(),
+  departureId: z.string().optional(),
+  departureLabel: z.string().optional(),
   duration: z.string().default("6N/7D"),
-  hotelTier: z.enum(["STANDARD", "DELUXE", "SUPER_DELUXE", "PREMIUM", "LUXURY"]).default("DELUXE"),
+  hotelTier: z.string().default("DELUXE"),
   configCode: z.string().optional(),
   adultsCount: z.number().int().min(1).max(20).default(2),
   childrenWithBedCount: z.number().int().min(0).max(10).default(0),
@@ -54,20 +62,26 @@ export const PackageEnquirySchema = z.object({
   infantsCount: z.number().int().min(0).max(5).default(0),
   roomsCount: z.number().int().min(1).max(10).default(1),
   preferredTravelDate: z.string().optional().or(z.literal("")),
+  preferredEndDate: z.string().optional().or(z.literal("")),
+  childAges: z.array(z.number().int().min(0).max(17)).optional().default([]),
+  preferredHotelCategory: z.string().max(100).optional(),
+  preferredTransport: z.string().max(120).optional(),
   includeHouseboatUpgrade: z.boolean().default(false),
   includeMealPlan: z.boolean().default(false),
   includeAthirapillyTrip: z.boolean().default(false),
   includeKanyakumariTrip: z.boolean().default(false),
   specialRequests: z.string().max(500).optional(),
+  additionalMessage: z.string().max(1000).optional(),
 });
 
 export const VisaEnquirySchema = z.object({
   fullName: z.string().min(2, "Full name must be at least 2 characters").max(100),
   email: z
-    .string({ required_error: "Please enter your email address." })
-    .min(1, "Please enter your email address.")
+    .string()
     .email("Please enter a valid email address.")
-    .trim(),
+    .trim()
+    .optional()
+    .or(z.literal("")),
   phoneCountryCode: z.string().min(1, "Country code is required"),
   phoneNumber: z.string().min(5, "Phone number is required"),
   destinationCountry: z.string().min(1, "Destination country is required"),
@@ -94,10 +108,11 @@ export const VisaEnquirySchema = z.object({
 export const TravelInsuranceEnquirySchema = z.object({
   fullName: z.string().min(2, "Full name must be at least 2 characters").max(100),
   email: z
-    .string({ required_error: "Please enter your email address." })
-    .min(1, "Please enter your email address.")
+    .string()
     .email("Please enter a valid email address.")
-    .trim(),
+    .trim()
+    .optional()
+    .or(z.literal("")),
   phoneCountryCode: z.string().min(1, "Country code is required").default("+91"),
   phoneNumber: z.string().min(5, "Phone number is required"),
   travelDate: z.string().min(1, "Travel date is required"),
@@ -129,10 +144,11 @@ export type TravelInsuranceEnquiryData = z.infer<typeof TravelInsuranceEnquirySc
 export const CustomHolidayEnquirySchema = z.object({
   fullName: z.string().min(2, "Full name must be at least 2 characters").max(100),
   email: z
-    .string({ required_error: "Please enter your email address." })
-    .min(1, "Please enter your email address.")
+    .string()
     .email("Please enter a valid email address.")
-    .trim(),
+    .trim()
+    .optional()
+    .or(z.literal("")),
   phoneCountryCode: z.string().min(1, "Country code is required").default("+91"),
   phoneNumber: z.string().min(5, "Phone number is required"),
   departureDate: z.string().min(1, "Departure date is required"),
@@ -163,10 +179,11 @@ export type CustomHolidayEnquiryData = z.infer<typeof CustomHolidayEnquirySchema
 export const ContactFormSchema = z.object({
   fullName: z.string().min(2, "Please enter your full name").max(100),
   email: z
-    .string({ required_error: "Please enter your email address." })
-    .min(1, "Please enter your email address.")
+    .string()
     .email("Please enter a valid email address.")
-    .trim(),
+    .trim()
+    .optional()
+    .or(z.literal("")),
   phoneCountryCode: z.string().min(1, "Country code is required"),
   phoneNumber: z.string().min(5, "Phone number is required"),
   subject: z.string().min(2, "Subject is required").max(150),
