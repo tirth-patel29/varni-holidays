@@ -8,6 +8,7 @@ import { WhatsAppSessionData, BotProcessingResult } from '../types';
 import { crmRepo } from '../../crm/store';
 import { validatePhoneNumber } from '../../validation/phone';
 import { processSyncQueueAction } from '../../../app/actions/google-sheets';
+import { persistWhatsAppBotEnquiryToDb } from '../crm-db-sync';
 
 function generateReference(prefix: 'VIS'): string {
   const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
@@ -111,10 +112,18 @@ export async function handleVisaFlow(
       session.data.applicantCount = count;
 
       session.step = 'ASK_NAME';
+      const knownName = session.customerName;
       return {
         reply: {
           toPhone: session.phone,
-          text: `Applicants: *${count} person(s)*\n\n👤 Please provide the *Primary Applicant Full Name*:`,
+          text: `Applicants: *${count} person(s)*\n\n👤 Please confirm the *Primary Applicant Name* (or type full name):`,
+          ...(knownName
+            ? {
+                buttons: [
+                  { id: 'use_my_name', title: `Use ${knownName.slice(0, 15)}` },
+                ],
+              }
+            : {}),
         },
         actionTaken: 'APPLICANTS_RECORDED_ASK_NAME',
         sessionState: session,
@@ -122,13 +131,19 @@ export async function handleVisaFlow(
     }
 
     case 'ASK_NAME': {
-      session.data.customerName = input;
-      session.customerName = input;
+      const knownName = session.customerName || session.data.customerName;
+      const finalName = input === 'use_my_name' && knownName ? knownName : input;
+      session.data.customerName = finalName;
+      session.customerName = finalName;
       session.step = 'ASK_EMAIL';
       return {
         reply: {
           toPhone: session.phone,
-          text: `Thank you, *${input}*!\n\n📧 What is your *Email Address* to receive the required document checklist and embassy forms? (or type *SKIP*):`,
+          text: `Thank you, *${finalName}*!\n\n📧 What is your *Email Address* for your visa checklist & forms? (Or tap Skip):`,
+          buttons: [
+            { id: 'email_skip', title: 'Skip Email ⏩' },
+            { id: 'email_whatsapp', title: 'WhatsApp Only 💬' },
+          ],
         },
         actionTaken: 'NAME_RECORDED_ASK_EMAIL',
         sessionState: session,
@@ -136,7 +151,12 @@ export async function handleVisaFlow(
     }
 
     case 'ASK_EMAIL': {
-      const email = lower === 'skip' ? null : input.includes('@') ? input.trim() : null;
+      const email =
+        lower === 'skip' || input === 'email_skip' || input === 'email_whatsapp'
+          ? null
+          : input.includes('@')
+          ? input.trim()
+          : null;
       session.data.customerEmail = email;
       if (email) session.customerEmail = email;
 
@@ -217,6 +237,24 @@ async function finalizeVisaEnquiry(session: WhatsAppSessionData): Promise<BotPro
     });
 
     processSyncQueueAction().catch((err) => console.warn('Outbox sync error:', err));
+
+    await persistWhatsAppBotEnquiryToDb({
+      phone: session.phone,
+      customerName,
+      customerEmail,
+      referenceId: refId,
+      serviceType: 'VISA',
+      priorityLevel: 'MEDIUM',
+      title: `WhatsApp Bot: ${country} Visa (${visaType}, ${applicantCount} pax)`,
+      description: `Country: ${country} | Category: ${visaType} | Applicants: ${applicantCount} | Email: ${customerEmail || 'Not provided'}`,
+      destination: country,
+      passengerCount: applicantCount,
+      visaDetail: {
+        destinationCountry: country,
+        visaCategory: (visaType as any) || 'TOURIST',
+        applicantCount,
+      },
+    });
 
     session.flow = 'IDLE';
     session.step = 'START';

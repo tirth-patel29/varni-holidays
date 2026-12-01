@@ -29,7 +29,10 @@ async function routeIncomingWhatsAppMessage(
   msg: BotIncomingMessage
 ): Promise<BotProcessingResult> {
   const cleanPhone = msg.fromPhone.replace(/\D/g, '') || msg.fromPhone.trim();
-  const session = await waSessionStore.loadSession(cleanPhone);
+  const hydrated = msg.initialSession
+    ? waSessionStore.hydrateSession(cleanPhone, msg.initialSession)
+    : null;
+  const session = hydrated || (await waSessionStore.loadSession(cleanPhone));
 
   if (msg.senderName && !session.customerName) {
     session.customerName = msg.senderName;

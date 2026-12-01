@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { googleSheetsSync } from '@/lib/integrations/google-sheets';
 import { sendCustomerWhatsApp } from '@/lib/integrations/whatsapp-service';
 import { processIncomingWhatsAppMessage } from './bot-engine';
+import { syncWhatsAppPartialProgressToDb } from './crm-db-sync';
 import type {
   MetaWebhookCall,
   MetaWebhookChangeValue,
@@ -727,7 +728,29 @@ async function processInboundMessage(params: {
         listId: listReply?.id,
         listTitle: listReply?.title,
         timestamp: messageDate.getTime(),
+        initialSession: mergedMetadata?.botSession,
       });
+
+      // Persist bot session state inside InboxConversation.metadata (100% Neon-backed across cold starts)
+      const updatedMeta = {
+        ...mergedMetadata,
+        botSession: botResult.sessionState,
+      };
+      await prisma.inboxConversation
+        .update({
+          where: { id: conversation.id },
+          data: { metadata: updatedMeta as any },
+        })
+        .catch(() => {});
+
+      // Keep Lead in CRM updated with partial progress while user is mid-flow
+      if (!botResult.leadReferenceId && botResult.sessionState?.flow !== 'IDLE') {
+        await syncWhatsAppPartialProgressToDb({
+          leadId: conversation.leadId,
+          conversationId: conversation.id,
+          session: botResult.sessionState,
+        });
+      }
 
       if (botResult.reply && botResult.reply.text) {
         const dispatch = await sendCustomerWhatsApp({

@@ -8,6 +8,7 @@ import { WhatsAppSessionData, BotProcessingResult } from '../types';
 import { crmRepo } from '../../crm/store';
 import { validatePhoneNumber } from '../../validation/phone';
 import { processSyncQueueAction } from '../../../app/actions/google-sheets';
+import { persistWhatsAppBotEnquiryToDb } from '../crm-db-sync';
 
 function generateReference(prefix: 'FLT'): string {
   const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
@@ -154,10 +155,18 @@ export async function handleFlightFlow(
 
       session.data.cabinClass = cabin;
       session.step = 'ASK_NAME';
+      const knownName = session.customerName;
       return {
         reply: {
           toPhone: session.phone,
-          text: `Cabin Class: *${cabin}*\n\n👤 Please provide the *Primary Passenger Full Name* (as in passport/ID):`,
+          text: `Cabin Class: *${cabin}*\n\n👤 Please confirm the *Primary Passenger Name* (or type full name):`,
+          ...(knownName
+            ? {
+                buttons: [
+                  { id: 'use_my_name', title: `Use ${knownName.slice(0, 15)}` },
+                ],
+              }
+            : {}),
         },
         actionTaken: 'CABIN_RECORDED_ASK_NAME',
         sessionState: session,
@@ -165,13 +174,19 @@ export async function handleFlightFlow(
     }
 
     case 'ASK_NAME': {
-      session.data.customerName = input;
-      session.customerName = input;
+      const knownName = session.customerName || session.data.customerName;
+      const finalName = input === 'use_my_name' && knownName ? knownName : input;
+      session.data.customerName = finalName;
+      session.customerName = finalName;
       session.step = 'ASK_EMAIL';
       return {
         reply: {
           toPhone: session.phone,
-          text: `Thank you, *${input}*!\n\n📧 What is your *Email Address* for flight ticket options & PNR quotes? (or type *SKIP*):`,
+          text: `Thank you, *${finalName}*!\n\n📧 What is your *Email Address* for flight options & PNR quotes? (Or tap Skip):`,
+          buttons: [
+            { id: 'email_skip', title: 'Skip Email ⏩' },
+            { id: 'email_whatsapp', title: 'WhatsApp Only 💬' },
+          ],
         },
         actionTaken: 'NAME_RECORDED_ASK_EMAIL',
         sessionState: session,
@@ -179,7 +194,12 @@ export async function handleFlightFlow(
     }
 
     case 'ASK_EMAIL': {
-      const email = lower === 'skip' ? null : input.includes('@') ? input.trim() : null;
+      const email =
+        lower === 'skip' || input === 'email_skip' || input === 'email_whatsapp'
+          ? null
+          : input.includes('@')
+          ? input.trim()
+          : null;
       session.data.customerEmail = email;
       if (email) session.customerEmail = email;
 
@@ -276,6 +296,31 @@ async function finalizeFlightEnquiry(session: WhatsAppSessionData): Promise<BotP
     });
 
     processSyncQueueAction().catch((err) => console.warn('Outbox sync error:', err));
+
+    await persistWhatsAppBotEnquiryToDb({
+      phone: session.phone,
+      customerName,
+      customerEmail,
+      referenceId: refId,
+      serviceType: 'FLIGHT',
+      priorityLevel: 'MEDIUM',
+      title: `WhatsApp Bot: Flight ${origin} to ${destination} (${tripType.replace('_', ' ')})`,
+      description: `Route: ${route} | Trip Type: ${tripType} | Dates: ${travelDates} | Passengers: ${adults} Adults${children > 0 ? `, ${children} Children` : ''} | Cabin: ${cabinClass} | Email: ${customerEmail || 'Not provided'}`,
+      origin,
+      destination,
+      passengerCount: adults + children,
+      travelDateLabel: travelDates,
+      flightDetail: {
+        tripType: tripType as any,
+        adultsCount: adults,
+        childrenCount: children,
+        infantsCount: 0,
+        cabinClass: cabinClass as any,
+        originAirport: origin,
+        destinationAirport: destination,
+        departureDateLabel: travelDates,
+      },
+    });
 
     session.flow = 'IDLE';
     session.step = 'START';

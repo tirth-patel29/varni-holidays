@@ -11,6 +11,33 @@ class WhatsAppSessionStore {
   private sessions: Map<string, WhatsAppSessionData> = new Map();
   private readonly SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
+  public hydrateSession(
+    phone: string,
+    snapshot?: Partial<WhatsAppSessionData> | null
+  ): WhatsAppSessionData | null {
+    if (!snapshot || !snapshot.flow) return null;
+    const cleanPhone = phone.replace(/\D/g, '') || phone.trim();
+    const now = Date.now();
+    const lastActivityAt = Number(snapshot.lastActivityAt || now);
+    if (now - lastActivityAt > this.SESSION_TTL_MS) {
+      return null;
+    }
+    const hydrated: WhatsAppSessionData = {
+      phone: cleanPhone,
+      customerName: snapshot.customerName || undefined,
+      customerEmail: snapshot.customerEmail || undefined,
+      flow: (snapshot.flow as BotFlowType) || 'IDLE',
+      step: snapshot.step || 'START',
+      data:
+        snapshot.data && typeof snapshot.data === 'object' && !Array.isArray(snapshot.data)
+          ? { ...snapshot.data }
+          : {},
+      lastActivityAt: now,
+    };
+    this.sessions.set(cleanPhone, hydrated);
+    return hydrated;
+  }
+
   public async loadSession(phone: string): Promise<WhatsAppSessionData> {
     const cleanPhone = phone.replace(/\D/g, '') || phone.trim();
     const now = Date.now();

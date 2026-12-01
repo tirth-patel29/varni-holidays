@@ -9,6 +9,7 @@ import { calculateKeralaPrice } from '../../pricing/kerala';
 import { crmRepo } from '../../crm/store';
 import { validatePhoneNumber } from '../../validation/phone';
 import { processSyncQueueAction } from '../../../app/actions/google-sheets';
+import { persistWhatsAppBotEnquiryToDb } from '../crm-db-sync';
 
 function generateReference(prefix: 'PKG' | 'BKG'): string {
   const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
@@ -384,6 +385,34 @@ async function finalizePackageBooking(session: WhatsAppSessionData): Promise<Bot
     // Enqueue Google Sheets live synchronization
     processSyncQueueAction().catch((err) => console.warn('Outbox sync error:', err));
 
+    // Persist directly to Neon PostgreSQL CRM (Customer, Lead, PackageEnquiryDetail, Booking, InboxConversation)
+    const dbPersisted = await persistWhatsAppBotEnquiryToDb({
+      phone: session.phone,
+      customerName,
+      customerEmail,
+      referenceId: pkgRef,
+      serviceType: 'PACKAGE',
+      priorityLevel: 'HIGH',
+      title: `WhatsApp Bot: ${destination} (${durationLabel}) — ${adults} Adults, ${hotelTier}`,
+      description: `Destination: ${destination} | Duration: ${durationLabel} | Planned Date: ${travelDate} | Adults: ${adults} | Hotel Tier: ${hotelTier} | Estimate: ${totalEstimate > 0 ? `₹${totalEstimate}` : 'Custom Quote'} | Vehicle: ${vehicle} | Email: ${customerEmail || 'Not provided'}`,
+      destination,
+      passengerCount: adults,
+      expectedValueInr: totalEstimate > 0 ? totalEstimate : null,
+      travelDateLabel: travelDate,
+      createBooking: true,
+      hotelTier,
+      packageDetail: {
+        packageSlug: 'kerala-6n7d-winter',
+        adultsCount: adults,
+        roomsCount: pricing?.roomCount || Math.ceil(adults / 2),
+        vehicleType: vehicle,
+        quotedUnitPriceInr: unitPrice || null,
+        quotedTotalPriceInr: totalEstimate || null,
+      },
+    });
+
+    const displayBookingRef = dbPersisted?.bookingReference || booking.bookingReference;
+
     // Reset session flow back to idle
     session.flow = 'IDLE';
     session.step = 'START';
@@ -399,7 +428,7 @@ async function finalizePackageBooking(session: WhatsAppSessionData): Promise<Bot
 Dear *${customerName}*, your holiday request has been successfully submitted to *Varni Holidays*.
 
 🔖 *Enquiry Ref:* \`${pkgRef}\`
-🎫 *Booking Ref:* \`${booking.bookingReference}\`
+🎫 *Booking Ref:* \`${displayBookingRef}\`
 📍 *Package:* ${destination} (${durationLabel})
 🏨 *Hotel Tier:* ${hotelTier}
 👥 *Travelers:* ${adults} Adults
@@ -415,7 +444,7 @@ ${priceText}
 
 Our holiday specialist (*Harshil Desai*) will call you shortly to customize your itinerary and confirm hotel vouchers.
 
-To track this anytime, text: *STATUS ${booking.bookingReference}*
+To track this anytime, text: *STATUS ${displayBookingRef}*
 To return to menu, text: *MENU*`;
 
     return {
@@ -429,7 +458,7 @@ To return to menu, text: *MENU*`;
       },
       actionTaken: 'PACKAGE_BOOKING_CREATED',
       leadReferenceId: pkgRef,
-      bookingReferenceId: booking.bookingReference,
+      bookingReferenceId: displayBookingRef,
       sessionState: session,
     };
   } catch (err: any) {

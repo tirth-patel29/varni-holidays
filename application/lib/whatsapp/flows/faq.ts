@@ -5,6 +5,7 @@
 import { WhatsAppSessionData, BotProcessingResult } from '../types';
 import { COMPANY_CONTACT } from '../../config/contact';
 import { crmRepo } from '../../crm/store';
+import { persistWhatsAppBotEnquiryToDb } from '../crm-db-sync';
 
 export async function handleFaqFlow(
   session: WhatsAppSessionData,
@@ -64,6 +65,16 @@ export async function handleFaqFlow(
         type: 'NOTE',
         title: 'Urgent Callback Requested via WhatsApp',
         description: `Customer with phone +${session.phone} requested an immediate telephone consultation via WhatsApp Bot.`,
+      });
+
+      await persistWhatsAppBotEnquiryToDb({
+        phone: session.phone,
+        customerName: session.customerName || 'WhatsApp Caller',
+        referenceId: refId,
+        serviceType: 'GENERAL',
+        priorityLevel: 'URGENT',
+        title: `WhatsApp Bot: Urgent Callback Request (${session.customerName || session.phone})`,
+        description: `Customer (+${session.phone}) requested an immediate telephone callback via WhatsApp Bot.`,
       });
 
       session.flow = 'IDLE';

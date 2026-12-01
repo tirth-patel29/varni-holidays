@@ -420,6 +420,7 @@ export interface BotIncomingMessage {
   listId?: string;
   listTitle?: string;
   timestamp: number;
+  initialSession?: WhatsAppSessionData;
 }
 
 export interface BotQuickButton {
