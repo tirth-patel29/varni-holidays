@@ -216,6 +216,26 @@ export async function createQuotationAction(payload: {
   transportType?: string;
   sourcePackageSlug?: string;
   sourceHotelId?: string;
+  packageId?: string;
+  packageVariantId?: string;
+  packageDepartureId?: string;
+  packageOptions?: Array<{
+    optionIndex: number;
+    label: string;
+    variantName?: string;
+    hotelCategory?: string;
+    hotelNames?: string[];
+    transportType?: string;
+    mealPlan?: string;
+    inclusions?: string[];
+    exclusions?: string[];
+    additionalServices?: string[];
+    priceInr: number;
+    isRecommended?: boolean;
+    notes?: string;
+  }>;
+  selectedOptionIndex?: number | null;
+  cancellationPolicy?: string;
 
   pricing: QuotationPricingInput;
   flightDetails?: FlightQuotationDetails;
@@ -366,6 +386,12 @@ export async function createQuotationAction(payload: {
             transportType: payload.transportType,
             sourcePackageSlug: payload.sourcePackageSlug,
             sourceHotelId: payload.sourceHotelId,
+            packageId: payload.packageId || null,
+            packageVariantId: payload.packageVariantId || null,
+            packageDepartureId: payload.packageDepartureId || null,
+            packageOptionsJson: (payload.packageOptions as any) || undefined,
+            selectedOptionIndex: payload.selectedOptionIndex ?? null,
+            cancellationPolicy: payload.cancellationPolicy || null,
             basePriceAmountInr: calc.basePriceInr || 0,
             transportAmountInr: calc.transportChargesInr || 0,
             extraChargesAmountInr: calc.extraChargesInr || 0,
@@ -518,6 +544,9 @@ export async function updateQuotationDraftAction(
     transportType?: string;
     pricing?: QuotationPricingInput;
     flightDetails?: FlightQuotationDetails;
+    packageOptions?: any[];
+    selectedOptionIndex?: number | null;
+    cancellationPolicy?: string;
     inclusions?: string[];
     exclusions?: string[];
     itineraryDays?: any[];
@@ -629,6 +658,9 @@ export async function updateQuotationDraftAction(
         itineraryJson: payload.itineraryDays ? (payload.itineraryDays as any) : undefined,
         hotelDetailsJson: payload.hotelDetails ? (payload.hotelDetails as any) : undefined,
         flightDetailsJson: normalizedFlight ? (normalizedFlight.flightDetails as any) : undefined,
+        packageOptionsJson: payload.packageOptions !== undefined ? (payload.packageOptions as any) : undefined,
+        selectedOptionIndex: payload.selectedOptionIndex !== undefined ? payload.selectedOptionIndex : undefined,
+        cancellationPolicy: payload.cancellationPolicy !== undefined ? payload.cancellationPolicy : undefined,
         termsAndConditions: payload.terms ?? undefined,
         internalNotes: payload.internalNotes !== undefined ? payload.internalNotes : undefined,
         customerNotes: payload.customerNotes !== undefined ? payload.customerNotes : undefined,
@@ -979,6 +1011,9 @@ export async function sendQuotationEmailAction(payload: {
       itineraryDays: quote.itineraryDays,
       hotelDetails: quote.hotelDetails,
       flightDetails: quote.flightDetails,
+      packageOptions: (quote as any).packageOptions,
+      selectedOptionIndex: (quote as any).selectedOptionIndex ?? null,
+      cancellationPolicy: (quote as any).cancellationPolicy || null,
       attachmentFilenames: selectedUploadedPdfs.map((a) => a.filename),
       inclusions: quote.inclusions || [],
       exclusions: quote.exclusions || [],
@@ -1118,6 +1153,34 @@ export async function sendQuotationEmailAction(payload: {
           data: { status: 'SENT', sentAt: new Date() },
         });
       } catch {}
+
+      // Idempotent CRM follow-up automation (+48h after quotation sent)
+      if (quote.leadId) {
+        try {
+          const existingFollowUp = await prisma.followUp.findFirst({
+            where: {
+              leadId: quote.leadId,
+              status: 'PENDING',
+              title: { contains: quote.quotationNumber },
+            },
+            select: { id: true },
+          });
+          if (!existingFollowUp) {
+            await prisma.followUp.create({
+              data: {
+                leadId: quote.leadId,
+                customerId: quote.customerId,
+                userId: actor.id,
+                title: `Quotation follow-up: ${quote.quotationNumber}`,
+                notes: `Follow up with client on ${quote.title} sent to ${payload.recipientEmail}.`,
+                dueDate: new Date(Date.now() + 48 * 60 * 60 * 1000),
+                priority: 'HIGH',
+                status: 'PENDING',
+              },
+            });
+          }
+        } catch {}
+      }
     }
 
     return {
@@ -1158,7 +1221,138 @@ export async function searchCrmCustomersAndLeadsAction(query: string) {
  * Return Tour Packages Catalogue
  */
 export async function getPackageCatalogueAction() {
-  return { success: true, packages: TOUR_PACKAGES_CATALOGUE };
+  try {
+    const dbPackages = await prisma.package.findMany({
+      where: { isDeleted: false, status: 'PUBLISHED' },
+      include: {
+        itineraries: { orderBy: { dayNumber: 'asc' } },
+        variants: { where: { isActive: true }, orderBy: { sortOrder: 'asc' } },
+        accommodations: { orderBy: { sortOrder: 'asc' } },
+        departures: { where: { isActive: true }, orderBy: { departureDate: 'asc' } },
+      },
+      orderBy: [{ featured: 'desc' }, { updatedAt: 'desc' }],
+    });
+
+    const dbMapped = dbPackages.map((p) => {
+      const defaultVar = p.variants.find((v) => v.isDefault) || p.variants[0];
+      const basePrice =
+        Number(
+          defaultVar?.adultPrice ??
+            defaultVar?.twinSharingPrice ??
+            defaultVar?.startingPrice ??
+            defaultVar?.groupPrice ??
+            p.startingPrice ??
+            0
+        ) || 0;
+
+      const transport = (p.transportSummaryJson as any) || {};
+      const meals = (p.mealPlanSummaryJson as any) || {};
+      const policies = (p.policiesJson as any) || {};
+
+      return {
+        id: p.id,
+        slug: p.slug,
+        title: p.title,
+        destination: p.destination,
+        durationNights: p.durationNights,
+        durationDays: p.durationDays,
+        overview: p.overview,
+        defaultPriceInr: basePrice,
+        currency: p.currency || 'INR',
+        hotelTiersAvailable:
+          p.variants.length > 0 ? p.variants.map((v) => v.name) : ['Standard', 'Deluxe', 'Premium'],
+        vehicleTypesAvailable: [transport.vehicleCategory || 'Private AC Vehicle'].filter(Boolean),
+        inclusions: p.inclusions || [],
+        exclusions: p.exclusions || [],
+        itineraryDays: p.itineraries.map((d) => ({
+          dayNumber: d.dayNumber,
+          title: d.title,
+          description: d.description,
+          meals: d.mealsIncluded || '',
+          stayDestination: d.stayDestination || '',
+        })),
+        // Rich Phase 1+2 fields for auto-population & multi-option generation
+        variants: p.variants.map((v) => ({
+          id: v.id,
+          name: v.name,
+          pricingMode: v.pricingMode,
+          adultPrice: v.adultPrice ? Number(v.adultPrice) : null,
+          childPrice: v.childPrice ? Number(v.childPrice) : null,
+          twinSharingPrice: v.twinSharingPrice ? Number(v.twinSharingPrice) : null,
+          startingPrice: v.startingPrice ? Number(v.startingPrice) : null,
+          groupPrice: v.groupPrice ? Number(v.groupPrice) : null,
+          taxPercent: v.taxPercent ? Number(v.taxPercent) : 5,
+          hotelCategory: v.hotelCategory || '',
+          hotelNames: v.hotelNames || [],
+          roomType: v.roomType || '',
+          transportType: v.transportType || transport.vehicleCategory || '',
+          mealPlan: v.mealPlan || meals.customArrangements || '',
+          inclusions: v.inclusions || [],
+          exclusions: v.exclusions || [],
+          additionalServices: v.additionalServices || [],
+          notes: v.notes || '',
+        })),
+        accommodations: p.accommodations.map((a) => ({
+          hotelName: a.hotelName,
+          destination: a.destination,
+          starRating: a.starRating || '',
+          roomType: a.roomType || '',
+          nightsCount: a.nightsCount,
+          mealPlan: a.mealPlan || '',
+        })),
+        departures: p.departures.map((d) => ({
+          id: d.id,
+          departureType: d.departureType,
+          departureDate: d.departureDate ? d.departureDate.toISOString().slice(0, 10) : null,
+          returnDate: d.returnDate ? d.returnDate.toISOString().slice(0, 10) : null,
+          label: d.label || '',
+          availableSeats: d.availableSeats,
+          priceOverride: d.priceOverride ? Number(d.priceOverride) : null,
+        })),
+        transportType: transport.vehicleCategory || transport.transportType || '',
+        mealPlan: meals.customArrangements || (meals.allMeals ? 'APAI (All Meals)' : meals.breakfast && meals.dinner ? 'MAPAI' : 'CPAI'),
+        cancellationPolicy: policies.cancellationPolicy || '',
+        termsAndConditions: policies.termsAndConditions || '',
+      };
+    });
+
+    const dbSlugs = new Set(dbMapped.map((p) => p.slug));
+    const legacyFallback = TOUR_PACKAGES_CATALOGUE.filter((p) => !dbSlugs.has(p.slug));
+    return { success: true, packages: [...dbMapped, ...legacyFallback] };
+  } catch (err: any) {
+    console.warn('[getPackageCatalogueAction fallback]:', err?.message);
+    return { success: true, packages: TOUR_PACKAGES_CATALOGUE };
+  }
+}
+
+export async function getLeadForQuotationAction(leadId: string) {
+  try {
+    await requirePermission('quotations.create');
+    const lead = await prisma.lead.findFirst({
+      where: { OR: [{ id: leadId }, { referenceId: leadId }], isDeleted: false },
+      include: {
+        customer: true,
+        packageDetail: {
+          include: {
+            package: {
+              include: {
+                itineraries: { orderBy: { dayNumber: 'asc' } },
+                variants: { where: { isActive: true }, orderBy: { sortOrder: 'asc' } },
+                accommodations: { orderBy: { sortOrder: 'asc' } },
+                departures: { where: { isActive: true }, orderBy: { departureDate: 'asc' } },
+              },
+            },
+            variant: true,
+            departure: true,
+          },
+        },
+      },
+    });
+    if (!lead) return { success: false, error: 'Lead not found' };
+    return { success: true, lead: JSON.parse(JSON.stringify(lead)) };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Unauthorized' };
+  }
 }
 
 /**

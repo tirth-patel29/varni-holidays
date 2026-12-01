@@ -9,6 +9,7 @@ import {
   createQuotationAction,
   updateQuotationDraftAction,
   getQuotationDetailsAction,
+  getLeadForQuotationAction,
   searchCrmCustomersAndLeadsAction,
   getPackageCatalogueAction,
   getHotelCatalogueAction,
@@ -158,6 +159,25 @@ function CreateQuotationContent() {
   const [terms, setTerms] = useState(
     '1. 25% booking advance required to confirm reservation.\n2. 50% payable upon voucher issuance.\n3. Balance 25% payable 7 days prior to travel.\n4. Standard airline and hotel cancellation terms apply.\n5. Quotation valid for 7 days from issue date.'
   );
+  const [cancellationPolicy, setCancellationPolicy] = useState('');
+  const [packageId, setPackageId] = useState<string | null>(null);
+  const [packageVariantId, setPackageVariantId] = useState<string | null>(null);
+  const [packageDepartureId, setPackageDepartureId] = useState<string | null>(null);
+  const [packageOptions, setPackageOptions] = useState<
+    Array<{
+      optionIndex: number;
+      label: string;
+      variantName?: string;
+      hotelCategory?: string;
+      hotelNames?: string[];
+      transportType?: string;
+      mealPlan?: string;
+      additionalServices?: string[];
+      priceInr: number;
+      isRecommended?: boolean;
+      notes?: string;
+    }>
+  >([]);
   const [customerNotes, setCustomerNotes] = useState('');
   const [internalNotes, setInternalNotes] = useState('');
   const [validUntil, setValidUntil] = useState(
@@ -224,6 +244,11 @@ function CreateQuotationContent() {
           );
         }
         if (q.flightDetails) setFlightDetails(q.flightDetails);
+        if (Array.isArray(q.packageOptions)) setPackageOptions(q.packageOptions);
+        if (q.cancellationPolicy) setCancellationPolicy(q.cancellationPolicy);
+        if (q.packageId) setPackageId(q.packageId);
+        if (q.packageVariantId) setPackageVariantId(q.packageVariantId);
+        if (q.packageDepartureId) setPackageDepartureId(q.packageDepartureId);
         if (q.terms) setTerms(q.terms);
         if (q.internalNotes) setInternalNotes(q.internalNotes);
         if (q.customerNotes) setCustomerNotes(q.customerNotes);
@@ -256,10 +281,84 @@ function CreateQuotationContent() {
 
       if (paramLeadId) {
         setSelectedLeadId(paramLeadId);
-        const res = await searchCrmCustomersAndLeadsAction(paramLeadId);
-        if (res.success && res.leads && res.leads.length > 0) {
-          const match = res.leads.find((l: any) => l.id === paramLeadId) || res.leads[0];
-          handleSelectLead(match);
+        const leadRes = await getLeadForQuotationAction(paramLeadId);
+        if (leadRes.success && leadRes.lead) {
+          const l = leadRes.lead;
+          setCustomerMode('EXISTING_CUSTOMER');
+          if (l.customer) {
+            setSelectedCustomerId(l.customer.id);
+            setCustomerName(l.customer.fullName || '');
+            setCustomerPhone(l.customer.phoneNumber || '');
+            setCustomerEmail(l.customer.email || '');
+            setCustomerCity(l.customer.city || '');
+          }
+          if (l.serviceType === 'PACKAGE' && l.packageDetail?.package) {
+            const dbPkg = l.packageDetail.package;
+            const pd = l.packageDetail;
+            setQuotationType('PACKAGE');
+            setPackageId(dbPkg.id);
+            setSelectedPackageSlug(dbPkg.slug);
+            setPackageVariantId(pd.variantId || null);
+            setPackageDepartureId(pd.departureId || null);
+            setTitle(dbPkg.title);
+            setDestination(dbPkg.destination);
+            setDurationNights(dbPkg.durationNights);
+            setDurationDays(dbPkg.durationDays);
+            setAdultsCount(pd.adultsCount || 2);
+            setChildrenCount((pd.childrenWithBedCount || 0) + (pd.childrenNoBedCount || 0));
+            setRoomsCount(pd.roomsCount || 1);
+            if (pd.preferredTravelDate) setTravelStartDate(String(pd.preferredTravelDate).slice(0, 10));
+            if (pd.preferredEndDate) setTravelEndDate(String(pd.preferredEndDate).slice(0, 10));
+            if (pd.variant?.hotelCategory || pd.preferredHotelCategory) {
+              setHotelCategory(pd.variant?.hotelCategory || pd.preferredHotelCategory);
+            }
+            if (pd.variant?.mealPlan) setMealPlan(pd.variant.mealPlan);
+            if (pd.vehicleType || pd.variant?.transportType) {
+              setTransportType(pd.vehicleType || pd.variant?.transportType);
+            }
+            setInclusions(dbPkg.inclusions || []);
+            setExclusions(dbPkg.exclusions || []);
+            const policies = (dbPkg.policiesJson as any) || {};
+            if (policies.cancellationPolicy) setCancellationPolicy(policies.cancellationPolicy);
+            if (policies.termsAndConditions) setTerms(policies.termsAndConditions);
+            if (Array.isArray(dbPkg.itineraries)) {
+              setItineraryDays(
+                dbPkg.itineraries.map((d: any) => ({
+                  dayNumber: d.dayNumber,
+                  title: d.title,
+                  description: d.description,
+                  meals: d.mealsIncluded || '',
+                  stayDestination: d.stayDestination || '',
+                }))
+              );
+            }
+            if (Array.isArray(dbPkg.variants) && dbPkg.variants.length > 0) {
+              const chosenVar = dbPkg.variants.find((v: any) => v.id === pd.variantId) || dbPkg.variants[0];
+              const vPrice = Number(chosenVar.adultPrice ?? chosenVar.twinSharingPrice ?? chosenVar.startingPrice ?? 0);
+              if (vPrice > 0) setBasePrice(vPrice);
+              setPackageOptions(
+                dbPkg.variants.map((v: any, idx: number) => ({
+                  optionIndex: idx,
+                  label: `Option ${idx + 1} — ${v.name}`,
+                  variantName: v.name,
+                  hotelCategory: v.hotelCategory || '',
+                  hotelNames: v.hotelNames || [],
+                  transportType: v.transportType || '',
+                  mealPlan: v.mealPlan || '',
+                  additionalServices: v.additionalServices || [],
+                  priceInr: Number(v.adultPrice ?? v.twinSharingPrice ?? v.startingPrice ?? v.groupPrice ?? 0),
+                  isRecommended: v.id === pd.variantId || idx === 1,
+                  notes: v.notes || '',
+                }))
+              );
+            }
+          } else {
+            const res = await searchCrmCustomersAndLeadsAction(paramLeadId);
+            if (res.success && res.leads && res.leads.length > 0) {
+              const match = res.leads.find((x: any) => x.id === paramLeadId) || res.leads[0];
+              handleSelectLead(match);
+            }
+          }
         }
       }
 
@@ -378,6 +477,7 @@ function CreateQuotationContent() {
     if (!slug) return;
     const pkg = packages.find((p) => p.slug === slug || p.id === slug);
     if (pkg) {
+      setPackageId(pkg.id || null);
       setTitle(pkg.title);
       setDestination(pkg.destination);
       setDurationNights(pkg.durationNights);
@@ -385,6 +485,10 @@ function CreateQuotationContent() {
       setBasePrice(pkg.defaultPriceInr);
       setInclusions([...pkg.inclusions]);
       setExclusions([...pkg.exclusions]);
+      if (pkg.transportType) setTransportType(pkg.transportType);
+      if (pkg.mealPlan) setMealPlan(pkg.mealPlan);
+      if (pkg.cancellationPolicy) setCancellationPolicy(pkg.cancellationPolicy);
+      if (pkg.termsAndConditions) setTerms(pkg.termsAndConditions);
       setItineraryDays(
         pkg.itineraryDays.map((d: any) => ({
           dayNumber: d.dayNumber,
@@ -394,6 +498,23 @@ function CreateQuotationContent() {
           stayDestination: d.stayDestination,
         }))
       );
+      if (Array.isArray(pkg.variants) && pkg.variants.length > 0) {
+        setPackageOptions(
+          pkg.variants.map((v: any, idx: number) => ({
+            optionIndex: idx,
+            label: `Option ${idx + 1} — ${v.name}`,
+            variantName: v.name,
+            hotelCategory: v.hotelCategory || '',
+            hotelNames: v.hotelNames || [],
+            transportType: v.transportType || '',
+            mealPlan: v.mealPlan || '',
+            additionalServices: v.additionalServices || [],
+            priceInr: Number(v.adultPrice ?? v.twinSharingPrice ?? v.startingPrice ?? v.groupPrice ?? 0),
+            isRecommended: idx === 1 || v.isDefault,
+            notes: v.notes || '',
+          }))
+        );
+      }
       setTaxPercent(5); // 5% GST standard for tour packages
     }
   };
@@ -538,6 +659,11 @@ function CreateQuotationContent() {
         transportType,
         sourcePackageSlug: selectedPackageSlug || undefined,
         sourceHotelId: selectedHotelId || undefined,
+        packageId: packageId || undefined,
+        packageVariantId: packageVariantId || undefined,
+        packageDepartureId: packageDepartureId || undefined,
+        packageOptions: quotationType === 'PACKAGE' && packageOptions.length > 0 ? packageOptions : undefined,
+        cancellationPolicy: cancellationPolicy || undefined,
 
         pricing: {
           basePriceInr: basePrice,
@@ -1021,6 +1147,135 @@ function CreateQuotationContent() {
                 </div>
               )}
             </div>
+
+            {/* Package Multi-Option Builder */}
+            {quotationType === 'PACKAGE' && (
+              <div className="mt-4 pt-3 border-t border-[#E5E8ED] space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <span className="text-xs font-bold text-[#153650]">
+                      Package Tier Options ({packageOptions.length})
+                    </span>
+                    <p className="text-[11px] text-[#718096]">
+                      Offer Standard, Deluxe, Premium or custom options for customer comparison
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPackageOptions([
+                        ...packageOptions,
+                        {
+                          optionIndex: packageOptions.length,
+                          label: `Option ${packageOptions.length + 1}`,
+                          variantName: '',
+                          hotelCategory: '',
+                          transportType: transportType || '',
+                          mealPlan: mealPlan || '',
+                          priceInr: basePrice || 0,
+                          isRecommended: packageOptions.length === 1,
+                          notes: '',
+                        },
+                      ])
+                    }
+                    className="px-2.5 py-1 bg-[#F4F6F9] hover:bg-[#E5E8ED] border border-[#CBD5E1] text-xs font-semibold text-[#153650] inline-flex items-center gap-1"
+                  >
+                    <Plus size={12} /> Add Option
+                  </button>
+                </div>
+
+                {packageOptions.length > 0 && (
+                  <div className="space-y-2.5">
+                    {packageOptions.map((opt, idx) => (
+                      <div key={idx} className="p-3 bg-[#FAFBFD] border border-[#CBD5E1] space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-mono font-bold text-[#153650]">
+                            OPTION {idx + 1}
+                          </span>
+                          <div className="flex items-center gap-3">
+                            <label className="text-[11px] font-semibold flex items-center gap-1">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(opt.isRecommended)}
+                                onChange={(e) =>
+                                  setPackageOptions(
+                                    packageOptions.map((o, i) => ({
+                                      ...o,
+                                      isRecommended: i === idx ? e.target.checked : false,
+                                    }))
+                                  )
+                                }
+                              />
+                              Recommended
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPackageOptions(
+                                  packageOptions
+                                    .filter((_, i) => i !== idx)
+                                    .map((o, i) => ({ ...o, optionIndex: i }))
+                                )
+                              }
+                              className="text-red-600 text-[11px] font-bold"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                          <input
+                            type="text"
+                            value={opt.label}
+                            onChange={(e) => {
+                              const copy = [...packageOptions];
+                              copy[idx] = { ...opt, label: e.target.value };
+                              setPackageOptions(copy);
+                            }}
+                            placeholder="Option Label (e.g. Option 1 — Standard)"
+                            className="px-2.5 py-1.5 text-xs border border-[#CBD5E1] bg-white"
+                          />
+                          <input
+                            type="text"
+                            value={opt.hotelCategory || ''}
+                            onChange={(e) => {
+                              const copy = [...packageOptions];
+                              copy[idx] = { ...opt, hotelCategory: e.target.value };
+                              setPackageOptions(copy);
+                            }}
+                            placeholder="Accommodation / Hotel Tier"
+                            className="px-2.5 py-1.5 text-xs border border-[#CBD5E1] bg-white"
+                          />
+                          <input
+                            type="text"
+                            value={opt.transportType || ''}
+                            onChange={(e) => {
+                              const copy = [...packageOptions];
+                              copy[idx] = { ...opt, transportType: e.target.value };
+                              setPackageOptions(copy);
+                            }}
+                            placeholder="Transport & Meal Plan"
+                            className="px-2.5 py-1.5 text-xs border border-[#CBD5E1] bg-white"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            value={opt.priceInr}
+                            onChange={(e) => {
+                              const copy = [...packageOptions];
+                              copy[idx] = { ...opt, priceInr: Number(e.target.value) || 0 };
+                              setPackageOptions(copy);
+                            }}
+                            placeholder="Price (INR)"
+                            className="px-2.5 py-1.5 text-xs font-mono border border-[#CBD5E1] bg-white"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Package Itinerary Editor */}
             {quotationType === 'PACKAGE' && (

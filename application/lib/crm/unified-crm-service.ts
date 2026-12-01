@@ -235,6 +235,8 @@ export async function getCustomer360Profile(customerId: string) {
           packageDetail: {
             include: {
               package: true,
+              variant: true,
+              departure: true,
             },
           },
           visaDetail: true,
@@ -855,6 +857,8 @@ export async function getLeadsFiltered(
       packageDetail: {
         include: {
           package: true,
+          variant: true,
+          departure: true,
         },
       },
       visaDetail: true,

@@ -50,6 +50,24 @@ export interface QuotationPdfData {
   flightDetails?: FlightQuotationDetails;
   attachmentFilenames?: string[];
 
+  packageOptions?: Array<{
+    optionIndex: number;
+    label: string;
+    variantName?: string;
+    hotelCategory?: string;
+    hotelNames?: string[];
+    transportType?: string;
+    mealPlan?: string;
+    inclusions?: string[];
+    exclusions?: string[];
+    additionalServices?: string[];
+    priceInr: number;
+    isRecommended?: boolean;
+    notes?: string;
+  }>;
+  selectedOptionIndex?: number | null;
+  cancellationPolicy?: string | null;
+
   itineraryDays?: Array<{
     dayNumber: number;
     title: string;
@@ -513,6 +531,74 @@ export function generateQuotationPdf(data: QuotationPdfData): Buffer {
   } else {
 
   // ==========================================
+  // 3B. PACKAGE OPTIONS COMPARISON (IF MULTI-OPTION)
+  // ==========================================
+  if (data.packageOptions && data.packageOptions.length > 0) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(...navy);
+    doc.text('PACKAGE TIER OPTIONS & COMPARISON', margin, currentY);
+    currentY += 3;
+
+    const optionRows = data.packageOptions.map((opt, idx) => {
+      const tags: string[] = [];
+      if (opt.isRecommended) tags.push('RECOMMENDED');
+      if (data.selectedOptionIndex === (opt.optionIndex ?? idx)) tags.push('SELECTED');
+      const titleLabel = `${opt.label || `Option ${idx + 1}`}${opt.variantName ? ` (${opt.variantName})` : ''}${tags.length > 0 ? `\n[${tags.join(' • ')}]` : ''}`;
+      const hotelInfo = [
+        opt.hotelCategory || 'Standard',
+        opt.hotelNames && opt.hotelNames.length > 0 ? opt.hotelNames.join(', ') : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+      const serviceInfo = [
+        opt.transportType ? `Transport: ${opt.transportType}` : '',
+        opt.mealPlan ? `Meals: ${opt.mealPlan}` : '',
+        opt.additionalServices && opt.additionalServices.length > 0
+          ? `Add-ons: ${opt.additionalServices.join(', ')}`
+          : '',
+        opt.notes || '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+      return [
+        titleLabel,
+        hotelInfo || 'As per itinerary',
+        serviceInfo || 'Standard inclusions',
+        formatInr(Number(opt.priceInr || 0)),
+      ];
+    });
+
+    autoTable(doc, {
+      startY: currentY,
+      margin: { left: margin, right: margin },
+      head: [['Option / Tier', 'Accommodation', 'Transport, Meals & Services', 'Quoted Price']],
+      body: optionRows,
+      theme: 'grid',
+      headStyles: {
+        fillColor: navy,
+        textColor: [255, 255, 255],
+        fontSize: 8,
+        fontStyle: 'bold',
+      },
+      styles: {
+        fontSize: 7.5,
+        textColor: charcoal,
+        cellPadding: 2.5,
+        valign: 'top',
+      },
+      columnStyles: {
+        0: { cellWidth: 38, fontStyle: 'bold', textColor: navy },
+        1: { cellWidth: 42 },
+        2: { cellWidth: 'auto' },
+        3: { cellWidth: 32, halign: 'right', fontStyle: 'bold', textColor: navy },
+      },
+    });
+
+    currentY = (doc as any).lastAutoTable.finalY + 6;
+  }
+
+  // ==========================================
   // 4. DAY-BY-DAY ITINERARY OR HOTEL DETAILS
   // ==========================================
   if (data.quotationType === 'HOTEL' && data.hotelDetails) {
@@ -821,13 +907,23 @@ export function generateQuotationPdf(data: QuotationPdfData): Buffer {
     doc.text('• Passport must be valid for at least 6 months for international travel.', rightColX + 4, currentY + 26);
     doc.text('• Baggage allowance is strictly as per airline class & fare family.', rightColX + 4, currentY + 31);
     doc.text(`• Quotation valid until ${formatDate(data.validUntil)}.`, rightColX + 4, currentY + 36);
+  } else if (data.cancellationPolicy || data.termsAndConditions) {
+    const combinedPolicy = [
+      data.cancellationPolicy ? `Cancellation: ${data.cancellationPolicy}` : '',
+      data.termsAndConditions || '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    doc.text(combinedPolicy.slice(0, 420), rightColX + 4, currentY + 11, {
+      maxWidth: botColWidth - 8,
+    });
   } else {
     doc.text('• 25% advance token required to initiate reservation vouchers.', rightColX + 4, currentY + 11);
     doc.text('• 50% payment due upon receipt of hotel & vehicle confirmations.', rightColX + 4, currentY + 16);
     doc.text('• Balance 25% payable 7 days prior to departure date.', rightColX + 4, currentY + 21);
     doc.text('• Cancellation: 30+ days: 10% fee | 15-29 days: 25% fee.', rightColX + 4, currentY + 26);
     doc.text('• Under 15 days or non-refundable hotel block: as per supplier rules.', rightColX + 4, currentY + 31);
-    doc.text('• Quotation valid for 7 days from date of issue.', rightColX + 4, currentY + 36);
+    doc.text(`• Quotation valid until ${formatDate(data.validUntil)}.`, rightColX + 4, currentY + 36);
   }
 
   currentY += 44;

@@ -325,6 +325,13 @@ export interface QuotationRecord {
   transportType?: string | null;
   sourcePackageSlug?: string | null;
   sourceHotelId?: string | null;
+  packageId?: string | null;
+  packageVariantId?: string | null;
+  packageDepartureId?: string | null;
+  packageOptions?: any[];
+  selectedOptionIndex?: number | null;
+  cancellationPolicy?: string | null;
+  customerModificationRequest?: string | null;
 
   basePriceInr?: number;
   transportChargesInr?: number;

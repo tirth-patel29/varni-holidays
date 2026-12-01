@@ -105,6 +105,18 @@ export async function convertQuotationToBookingAction(quotationId: string, _acto
     });
 
     if (dbQuo) {
+      if (dbQuo.packageId) {
+        const linkedPkg = await prisma.package.findUnique({
+          where: { id: dbQuo.packageId },
+          select: { status: true, isDeleted: true },
+        });
+        if (linkedPkg && (linkedPkg.isDeleted || linkedPkg.status === 'ARCHIVED')) {
+          return {
+            success: false,
+            error: 'Cannot create a new booking for an archived package. Historical records remain accessible.',
+          };
+        }
+      }
       if (dbQuo.booking) {
         return {
           success: true,
@@ -117,37 +129,125 @@ export async function convertQuotationToBookingAction(quotationId: string, _acto
       }
 
       const bookingRef = `VH-BKG-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
-      const totalAmt = Number(dbQuo.totalAmountInr || 0);
+      const pkgOptions = Array.isArray(dbQuo.packageOptionsJson) ? (dbQuo.packageOptionsJson as any[]) : [];
+      const chosenOpt =
+        dbQuo.selectedOptionIndex !== null && dbQuo.selectedOptionIndex !== undefined
+          ? pkgOptions[dbQuo.selectedOptionIndex] || null
+          : null;
+      const totalAmt = Number((chosenOpt?.priceInr > 0 ? chosenOpt.priceInr : dbQuo.totalAmountInr) || 0);
       const startDate = dbQuo.travelStartDate || new Date();
-      const endDate = dbQuo.travelEndDate || new Date(startDate.getTime() + 7 * 86400000);
+      const endDate =
+        dbQuo.travelEndDate ||
+        new Date(startDate.getTime() + Math.max(1, dbQuo.durationNights || 7) * 86400000);
+      const paxCount = Math.max(1, (dbQuo.adultsCount || 2) + (dbQuo.childrenCount || 0));
 
-      const dbBooking = await prisma.booking.create({
-        data: {
-          bookingReference: bookingRef,
-          quotationId: dbQuo.id,
-          leadId: dbQuo.leadId,
-          customerId: dbQuo.customerId,
-          managedByUserId: staff.id,
-          status: 'DRAFT',
-          travelStartDate: startDate,
-          travelEndDate: endDate,
-          totalAmountInr: totalAmt,
-          paidAmountInr: 0,
-          balanceAmountInr: totalAmt,
+      const dbBooking = await prisma.$transaction(
+        async (tx) => {
+          // Enforce fixed-departure capacity atomically to prevent overbooking
+          if (dbQuo.packageDepartureId) {
+            const dep = await tx.packageDeparture.findUnique({
+              where: { id: dbQuo.packageDepartureId },
+            });
+            if (dep && dep.departureType === 'FIXED' && dep.availableSeats !== null) {
+              if (dep.availableSeats < paxCount) {
+                throw new Error(
+                  `Insufficient seats on fixed departure (${dep.availableSeats} available, ${paxCount} requested).`
+                );
+              }
+              const nextSeats = dep.availableSeats - paxCount;
+              await tx.packageDeparture.update({
+                where: { id: dep.id },
+                data: {
+                  availableSeats: nextSeats,
+                  status: nextSeats === 0 ? 'SOLD_OUT' : nextSeats <= 5 ? 'LIMITED' : dep.status,
+                },
+              });
+            }
+          }
+
+          const snapshot = {
+            title: dbQuo.title,
+            destination: dbQuo.destination,
+            durationNights: dbQuo.durationNights,
+            durationDays: dbQuo.durationDays,
+            selectedOption: chosenOpt,
+            hotelCategory: chosenOpt?.hotelCategory || dbQuo.hotelCategory,
+            transportType: chosenOpt?.transportType || dbQuo.transportType,
+            mealPlan: chosenOpt?.mealPlan || dbQuo.mealPlan,
+            itinerary: dbQuo.itineraryJson || [],
+            inclusions: dbQuo.inclusions || [],
+            exclusions: dbQuo.exclusions || [],
+            cancellationPolicy: dbQuo.cancellationPolicy || null,
+          };
+
+          const created = await tx.booking.create({
+            data: {
+              bookingReference: bookingRef,
+              quotationId: dbQuo.id,
+              leadId: dbQuo.leadId,
+              customerId: dbQuo.customerId,
+              managedByUserId: staff.id,
+              packageId: dbQuo.packageId || null,
+              packageVariantId: dbQuo.packageVariantId || null,
+              packageDepartureId: dbQuo.packageDepartureId || null,
+              passengerCount: paxCount,
+              packageSnapshotJson: snapshot as any,
+              specialRequests: dbQuo.customerNotes || null,
+              status: 'DRAFT',
+              travelStartDate: startDate,
+              travelEndDate: endDate,
+              totalAmountInr: totalAmt,
+              paidAmountInr: 0,
+              balanceAmountInr: totalAmt,
+            },
+          });
+
+          if (dbQuo.quotationType === 'PACKAGE') {
+            await tx.bookingServiceComponent.createMany({
+              data: [
+                {
+                  bookingId: created.id,
+                  category: 'HOTELS',
+                  serviceName: `Accommodation (${snapshot.hotelCategory || 'Configured Tier'})`,
+                  serviceStatus: 'REQUESTED',
+                  costAmountInr: 0,
+                  sellingAmountInr: totalAmt,
+                  startDate,
+                  endDate,
+                },
+                {
+                  bookingId: created.id,
+                  category: 'TRANSFERS',
+                  serviceName: `Transport (${snapshot.transportType || 'As per itinerary'})`,
+                  serviceStatus: 'REQUESTED',
+                  costAmountInr: 0,
+                  sellingAmountInr: 0,
+                  startDate,
+                  endDate,
+                },
+              ],
+            });
+          }
+
+          await tx.quotation.update({
+            where: { id: dbQuo.id },
+            data: {
+              status: 'ACCEPTED',
+              customerAcceptedAt: dbQuo.customerAcceptedAt || new Date(),
+            },
+          });
+
+          if (dbQuo.leadId) {
+            await tx.lead.update({
+              where: { id: dbQuo.leadId },
+              data: { stage: 'WON' },
+            });
+          }
+
+          return created;
         },
-      });
-
-      await prisma.quotation.update({
-        where: { id: dbQuo.id },
-        data: { status: 'ACCEPTED', customerAcceptedAt: new Date() },
-      });
-
-      if (dbQuo.leadId) {
-        await prisma.lead.update({
-          where: { id: dbQuo.leadId },
-          data: { stage: 'WON' },
-        }).catch(() => {});
-      }
+        { maxWait: 10000, timeout: 30000 }
+      );
 
       revalidatePath('/employee/quotations');
       revalidatePath('/employee/bookings');
@@ -391,7 +491,12 @@ export async function recordPaymentAction(data: {
       const totalPaid = allCompleted.reduce((acc, p) => acc + Number(p.amount || 0), 0);
       const totalAmt = Number(dbBooking.totalAmountInr || 0);
       const nextBalance = Math.max(0, totalAmt - totalPaid);
-      const nextStatus = totalPaid >= totalAmt && totalAmt > 0 ? 'CONFIRMED' : totalPaid > 0 ? 'PENDING' : dbBooking.status;
+      const nextStatus =
+        totalPaid >= totalAmt && totalAmt > 0
+          ? 'CONFIRMED'
+          : totalPaid > 0
+          ? 'PENDING_CONFIRMATION'
+          : dbBooking.status;
 
       await prisma.booking.update({
         where: { id: dbBooking.id },
@@ -399,8 +504,41 @@ export async function recordPaymentAction(data: {
           paidAmountInr: totalPaid,
           balanceAmountInr: nextBalance,
           status: nextStatus as any,
+          ...(nextStatus === 'CONFIRMED' ? { confirmedAt: new Date(), confirmedByUserId: staff.id } : {}),
         },
       });
+
+      // Idempotent balance payment reminder task
+      if (nextBalance > 0) {
+        const existingTask = await prisma.staffTask.findFirst({
+          where: {
+            bookingId: dbBooking.id,
+            status: { in: ['NEW', 'ASSIGNED', 'IN_PROGRESS'] },
+            title: { contains: 'Balance payment' },
+          },
+          select: { id: true },
+        });
+        if (!existingTask) {
+          await prisma.staffTask
+            .create({
+              data: {
+                taskNumber: `TSK-${Date.now().toString().slice(-6)}-${Math.floor(10 + Math.random() * 89)}`,
+                title: `Balance payment follow-up: ${dbBooking.bookingReference}`,
+                description: `Remaining balance ₹${nextBalance.toLocaleString('en-IN')} due before departure.`,
+                priority: 'HIGH',
+                status: 'ASSIGNED',
+                bookingId: dbBooking.id,
+                customerId: dbBooking.customerId,
+                createdById: staff.id,
+                assignedToId: dbBooking.managedByUserId,
+                dueDate: new Date(
+                  Math.max(Date.now() + 86400000, dbBooking.travelStartDate.getTime() - 7 * 86400000)
+                ),
+              },
+            })
+            .catch(() => {});
+        }
+      }
 
       revalidatePath('/admin/bookings');
       revalidatePath(`/admin/bookings/${dbBooking.id}`);
@@ -913,11 +1051,26 @@ export async function getQuotationDetailsAction(quotationId: string, accessToken
           status: dbQuo.status,
           title: dbQuo.title || snap?.title || dbQuo.customerNotes || 'Customized Travel Quotation',
           destination: dbQuo.destination,
+          durationNights: dbQuo.durationNights,
+          durationDays: dbQuo.durationDays,
+          travelStartDate: dbQuo.travelStartDate?.toISOString() || null,
+          travelEndDate: dbQuo.travelEndDate?.toISOString() || null,
+          hotelCategory: dbQuo.hotelCategory,
+          mealPlan: dbQuo.mealPlan,
+          transportType: dbQuo.transportType,
           adultsCount: flightDetails?.adultsCount || dbQuo.adultsCount || 2,
           childrenCount: flightDetails?.childrenCount ?? dbQuo.childrenCount ?? 0,
           infantsCount: flightDetails?.infantsCount ?? 0,
-          currency: flightDetails?.currency || 'INR',
+          roomsCount: dbQuo.roomsCount || 1,
+          currency: flightDetails?.currency || dbQuo.currency || 'INR',
           flightDetails,
+          packageOptions: (dbQuo.packageOptionsJson as any) || [],
+          selectedOptionIndex: dbQuo.selectedOptionIndex ?? null,
+          itineraryDays: (dbQuo.itineraryJson as any) || [],
+          hotelDetails: (dbQuo.hotelDetailsJson as any) || undefined,
+          cancellationPolicy: dbQuo.cancellationPolicy || null,
+          customerModificationRequest: dbQuo.customerModificationRequest || null,
+          customerNotes: dbQuo.customerNotes || null,
           attachments: dbQuo.attachments.map((a) => ({
             ...a,
             createdAt: a.createdAt.toISOString(),
@@ -955,7 +1108,11 @@ export async function getQuotationDetailsAction(quotationId: string, accessToken
   }
 }
 
-export async function acceptQuotationByTokenAction(quotationId: string, accessToken: string) {
+export async function selectQuotationOptionByTokenAction(
+  quotationId: string,
+  accessToken: string,
+  optionIndex: number
+) {
   try {
     if (!verifyQuotationAccessToken(quotationId, accessToken)) {
       return { success: false, error: 'Invalid or expired quotation access token.' };
@@ -965,7 +1122,68 @@ export async function acceptQuotationByTokenAction(quotationId: string, accessTo
         OR: [{ id: quotationId }, { quotationReference: quotationId }],
         isDeleted: false,
       },
-      select: { id: true, quotationReference: true, status: true },
+    });
+    if (!existing) return { success: false, error: 'Quotation not found.' };
+    if (existing.status === 'EXPIRED' || existing.validUntil < new Date()) {
+      return { success: false, error: 'This quotation has expired and can no longer be modified.' };
+    }
+    if (!['DRAFT', 'SENT'].includes(existing.status)) {
+      return { success: false, error: `Quotation in status "${existing.status}" cannot be modified.` };
+    }
+    const options = Array.isArray(existing.packageOptionsJson)
+      ? (existing.packageOptionsJson as any[])
+      : [];
+    const chosen = options[optionIndex];
+    if (!chosen) return { success: false, error: 'Invalid option selected.' };
+
+    const nextPrice = Number(chosen.priceInr || 0);
+    await prisma.quotation.update({
+      where: { id: existing.id },
+      data: {
+        selectedOptionIndex: optionIndex,
+        hotelCategory: chosen.hotelCategory || existing.hotelCategory,
+        transportType: chosen.transportType || existing.transportType,
+        mealPlan: chosen.mealPlan || existing.mealPlan,
+        ...(nextPrice > 0 ? { totalAmountInr: nextPrice } : {}),
+      },
+    });
+
+    return {
+      success: true,
+      selectedOptionIndex: optionIndex,
+      totalAmountInr: nextPrice > 0 ? nextPrice : Number(existing.totalAmountInr),
+    };
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Failed to save option selection.' };
+  }
+}
+
+export async function acceptQuotationByTokenAction(
+  quotationId: string,
+  accessToken: string,
+  selectedOptionIndex?: number
+) {
+  try {
+    if (!verifyQuotationAccessToken(quotationId, accessToken)) {
+      return { success: false, error: 'Invalid or expired quotation access token.' };
+    }
+    const existing = await prisma.quotation.findFirst({
+      where: {
+        OR: [{ id: quotationId }, { quotationReference: quotationId }],
+        isDeleted: false,
+      },
+      select: {
+        id: true,
+        quotationReference: true,
+        status: true,
+        validUntil: true,
+        customerId: true,
+        leadId: true,
+        createdByUserId: true,
+        packageOptionsJson: true,
+        selectedOptionIndex: true,
+        totalAmountInr: true,
+      },
     });
     if (!existing) {
       return { success: false, error: 'Quotation not found.' };
@@ -973,30 +1191,139 @@ export async function acceptQuotationByTokenAction(quotationId: string, accessTo
     if (existing.status === 'ACCEPTED') {
       return { success: true, alreadyAccepted: true, status: 'ACCEPTED' };
     }
+    if (existing.status === 'EXPIRED' || existing.validUntil < new Date()) {
+      return { success: false, error: 'This quotation has expired and cannot be accepted.' };
+    }
     if (!['DRAFT', 'SENT'].includes(existing.status)) {
       return { success: false, error: `Quotation in status "${existing.status}" cannot be accepted.` };
     }
+
+    const options = Array.isArray(existing.packageOptionsJson)
+      ? (existing.packageOptionsJson as any[])
+      : [];
+    const finalOptionIdx =
+      selectedOptionIndex !== undefined ? selectedOptionIndex : existing.selectedOptionIndex;
+    const chosenOpt =
+      finalOptionIdx !== null && finalOptionIdx !== undefined ? options[finalOptionIdx] : null;
+    const nextTotal =
+      chosenOpt && Number(chosenOpt.priceInr || 0) > 0
+        ? Number(chosenOpt.priceInr)
+        : Number(existing.totalAmountInr);
 
     await prisma.quotation.update({
       where: { id: existing.id },
       data: {
         status: 'ACCEPTED',
         customerAcceptedAt: new Date(),
+        ...(finalOptionIdx !== null && finalOptionIdx !== undefined
+          ? { selectedOptionIndex: finalOptionIdx }
+          : {}),
+        totalAmountInr: nextTotal,
       },
     });
+
+    // Idempotent booking-processing StaffTask
+    const existingTask = await prisma.staffTask.findFirst({
+      where: {
+        quotationId: existing.id,
+        status: { in: ['NEW', 'ASSIGNED', 'IN_PROGRESS'] },
+      },
+      select: { id: true },
+    });
+    if (!existingTask) {
+      await prisma.staffTask
+        .create({
+          data: {
+            taskNumber: `TSK-${Date.now().toString().slice(-6)}-${Math.floor(10 + Math.random() * 89)}`,
+            title: `Process booking for accepted quotation ${existing.quotationReference}`,
+            description: `Customer accepted proposal${chosenOpt ? ` (${chosenOpt.label})` : ''}. Convert to booking and collect advance.`,
+            priority: 'HIGH',
+            status: 'ASSIGNED',
+            quotationId: existing.id,
+            leadId: existing.leadId,
+            customerId: existing.customerId,
+            createdById: existing.createdByUserId,
+            assignedToId: existing.createdByUserId,
+            dueDate: new Date(Date.now() + 24 * 60 * 60 * 1000),
+          },
+        })
+        .catch(() => {});
+    }
 
     await prisma.auditLog.create({
       data: {
         action: 'QUOTATION_ACCEPTED',
         entityType: 'Quotation',
         entityId: existing.id,
-        afterDataJson: { quotationReference: existing.quotationReference, status: 'ACCEPTED', via: 'PUBLIC_TOKEN' },
+        afterDataJson: {
+          quotationReference: existing.quotationReference,
+          status: 'ACCEPTED',
+          selectedOptionIndex: finalOptionIdx ?? null,
+          totalAmountInr: nextTotal,
+          via: 'PUBLIC_TOKEN',
+        },
       },
     });
 
-    return { success: true, status: 'ACCEPTED' };
+    return { success: true, status: 'ACCEPTED', selectedOptionIndex: finalOptionIdx ?? null };
   } catch (err: any) {
     return { success: false, error: err.message || 'Failed to accept quotation.' };
+  }
+}
+
+export async function requestQuotationChangesByTokenAction(
+  quotationId: string,
+  accessToken: string,
+  message: string
+) {
+  try {
+    if (!verifyQuotationAccessToken(quotationId, accessToken)) {
+      return { success: false, error: 'Invalid or expired quotation access token.' };
+    }
+    const cleanMsg = (message || '').trim();
+    if (cleanMsg.length < 3) {
+      return { success: false, error: 'Please describe the changes or clarification you need.' };
+    }
+    const existing = await prisma.quotation.findFirst({
+      where: {
+        OR: [{ id: quotationId }, { quotationReference: quotationId }],
+        isDeleted: false,
+      },
+    });
+    if (!existing) return { success: false, error: 'Quotation not found.' };
+    if (existing.status === 'EXPIRED' || existing.validUntil < new Date()) {
+      return { success: false, error: 'This quotation has expired and can no longer be modified.' };
+    }
+    if (!['DRAFT', 'SENT'].includes(existing.status)) {
+      return { success: false, error: `Quotation in status "${existing.status}" cannot be modified.` };
+    }
+
+    await prisma.quotation.update({
+      where: { id: existing.id },
+      data: { customerModificationRequest: cleanMsg },
+    });
+
+    await prisma.staffTask
+      .create({
+        data: {
+          taskNumber: `TSK-${Date.now().toString().slice(-6)}-${Math.floor(10 + Math.random() * 89)}`,
+          title: `Modification requested on ${existing.quotationReference}`,
+          description: cleanMsg,
+          priority: 'HIGH',
+          status: 'ASSIGNED',
+          quotationId: existing.id,
+          leadId: existing.leadId,
+          customerId: existing.customerId,
+          createdById: existing.createdByUserId,
+          assignedToId: existing.createdByUserId,
+          dueDate: new Date(Date.now() + 12 * 60 * 60 * 1000),
+        },
+      })
+      .catch(() => {});
+
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Failed to submit change request.' };
   }
 }
 

@@ -96,6 +96,10 @@ export const ALL_PERMISSIONS = [
   // Settings & Integrations
   { code: 'settings.manage', category: 'SETTINGS', description: 'Manage company contact info, destinations, and Google Sheets integrations' },
 
+  // Holiday Packages Catalogue
+  { code: 'packages.view', category: 'PACKAGES', description: 'View holiday packages, drafts, and rate cards in admin CRM' },
+  { code: 'packages.manage', category: 'PACKAGES', description: 'Create, edit, publish, unpublish, and archive holiday packages' },
+
   // Security & Audit
   { code: 'security.manage', category: 'SECURITY', description: 'Manage TOTP MFA policies and enterprise security settings' },
   { code: 'audit_logs.view', category: 'SECURITY', description: 'View immutable security audit logs and staff activity feeds' },
@@ -132,6 +136,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
     'finance.view',
     'payments.record',
     'settings.manage',
+    'packages.view',
+    'packages.manage',
     'audit_logs.view',
   ],
   SALES_MANAGER: [
@@ -147,6 +153,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
     'quotations.view',
     'quotations.create',
     'quotations.send',
+    'packages.view',
     'finance.view',
     'payments.record',
   ],
