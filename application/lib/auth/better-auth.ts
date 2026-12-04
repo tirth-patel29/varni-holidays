@@ -63,11 +63,6 @@ export const auth = betterAuth({
         required: false,
         defaultValue: 'ACTIVE',
       },
-      role: {
-        type: 'string',
-        required: false,
-        defaultValue: 'SALES_EXECUTIVE',
-      },
     },
   },
 });
