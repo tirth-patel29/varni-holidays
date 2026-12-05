@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import PageHeader from '@/components/admin/PageHeader';
 import StatusBadge from '@/components/admin/StatusBadge';
 import { getBookingDetailsAction, updateBookingStatusAction, recordPaymentAction } from '@/app/actions/phase3';
+import { assignBookingManagerAction } from '@/app/actions/crm-unified';
 import { useCrm } from '@/components/crm/CrmContext';
 import {
   BookmarkCheck,
@@ -27,7 +28,7 @@ import {
 export default function BookingDetailPage() {
   const params = useParams();
   const router = useRouter();
-  const { currentUser } = useCrm();
+  const { currentUser, allUsers, staffLoading } = useCrm();
   const bookingId = params.id as string;
 
   const [booking, setBooking] = useState<any>(null);
@@ -37,7 +38,7 @@ export default function BookingDetailPage() {
   // Quick Payment Modal
   const [showPayModal, setShowPayModal] = useState(false);
   const [payAmount, setPayAmount] = useState('');
-  const [payMethod, setPayMethod] = useState<'BANK_TRANSFER' | 'UPI' | 'CREDIT_CARD' | 'CASH'>('BANK_TRANSFER');
+  const [payMethod, setPayMethod] = useState<'BANK_TRANSFER' | 'UPI' | 'CARD' | 'CASH'>('BANK_TRANSFER');
   const [payRef, setPayRef] = useState('');
   const [payLoading, setPayLoading] = useState(false);
 
@@ -155,9 +156,29 @@ export default function BookingDetailPage() {
             <div className="mt-1">
               <StatusBadge status={booking.status} type="booking" size="md" />
             </div>
-            <p className="text-[11px] text-[#718096] mt-1 font-mono">
-              Operational state
-            </p>
+            <div className="mt-2">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-[#718096] block mb-1">
+                Assigned Manager
+              </label>
+              <select
+                disabled={staffLoading}
+                value={booking.managedByUserId || ''}
+                onChange={async (e) => {
+                  const val = e.target.value;
+                  if (!val) return;
+                  const res = await assignBookingManagerAction(booking.id, val);
+                  if (res.success) await loadData();
+                }}
+                className="w-full h-7 px-2 bg-[#F8FAFC] border border-[#E5E8ED] text-[11px] text-slate-700"
+              >
+                <option value="">{staffLoading ? 'Loading staff...' : 'Select Manager'}</option>
+                {allUsers.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.fullName}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="bg-[#FFFFFF] border border-[#E5E8ED] p-4 rounded-none shadow-xs">

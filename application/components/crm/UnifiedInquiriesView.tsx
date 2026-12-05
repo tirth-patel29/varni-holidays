@@ -1,0 +1,507 @@
+'use client';
+
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import Link from 'next/link';
+import { useCrm } from '@/components/crm/CrmContext';
+import { getUnifiedInquiriesAction, assignLeadAction } from '@/app/actions/crm-unified';
+import { getCrmCache, setCrmCache, invalidateCrmCache } from '@/lib/crm/client-cache';
+import {
+  Search,
+  RefreshCw,
+  ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  AlertCircle,
+  Loader2,
+  Users,
+  Calendar,
+  MapPin,
+} from 'lucide-react';
+
+interface UnifiedInquiriesViewProps {
+  title: string;
+  subtitle: string;
+  defaultSource?: string;
+}
+
+const STAGE_STYLES: Record<string, string> = {
+  NEW: 'bg-blue-50 text-blue-700 border-blue-200',
+  REQUESTS: 'bg-blue-50 text-blue-700 border-blue-200',
+  CONTACTED: 'bg-amber-50 text-amber-800 border-amber-200',
+  QUOTED: 'bg-purple-50 text-purple-700 border-purple-200',
+  NEGOTIATION: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  WON: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  CONVERTED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  LOST: 'bg-rose-50 text-rose-700 border-rose-200',
+  CLOSED: 'bg-slate-100 text-slate-600 border-slate-200',
+};
+
+function resolveRouteOrDestination(item: any): string {
+  if (item.flightDetail?.segments?.length) {
+    const segs = item.flightDetail.segments;
+    return `${segs[0].originAirport} → ${segs[segs.length - 1].destinationAirport}`;
+  }
+  if (item.origin && item.destination) return `${item.origin} → ${item.destination}`;
+  if (item.destination) return item.destination;
+  if (item.packageDetail?.package?.title) return item.packageDetail.package.title;
+  if (item.visaDetail?.destinationCountry) return item.visaDetail.destinationCountry;
+  if (item.customHolidayDetail?.destinations?.length) return item.customHolidayDetail.destinations.join(', ');
+  if (item.insuranceDetail?.destinationCountry) return item.insuranceDetail.destinationCountry;
+  return item.title || '—';
+}
+
+function resolveTravelDate(item: any): string {
+  const raw =
+    item.travelStartDate ||
+    item.flightDetail?.segments?.[0]?.departureDate ||
+    item.packageDetail?.preferredTravelDate ||
+    item.visaDetail?.plannedTravelDate ||
+    item.customHolidayDetail?.departureDate ||
+    item.insuranceDetail?.travelDate;
+  if (!raw) return 'Flexible';
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime()) ? 'Flexible' : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function formatDate(raw: string | Date): string {
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime())
+    ? '—'
+    : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+export default function UnifiedInquiriesView({
+  title,
+  subtitle,
+  defaultSource = 'ALL',
+}: UnifiedInquiriesViewProps) {
+  const { currentUser, allUsers, staffLoading, staffError, refreshStaff } = useCrm();
+
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
+  const [source, setSource] = useState(defaultSource);
+  const [serviceType, setServiceType] = useState('ALL');
+  const [stage, setStage] = useState('ALL');
+  const [assignedUserId, setAssignedUserId] = useState('ALL');
+  const [sortBy, setSortBy] = useState<'updatedAt' | 'createdAt' | 'travelStartDate' | 'stage'>('updatedAt');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [page, setPage] = useState(1);
+  const pageSize = 25;
+
+  const [items, setItems] = useState<any[]>([]);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [assigningId, setAssigningId] = useState<string | null>(null);
+
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleSearchChange = (val: string) => {
+    setSearchInput(val);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      setPage(1);
+      setSearch(val);
+    }, 300);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, []);
+
+  const fetchInquiries = useCallback(
+    async (forceRefresh = false) => {
+      const cacheKey = `inquiries:${page}:${pageSize}:${search}:${source}:${serviceType}:${stage}:${assignedUserId}:${sortBy}:${sortDir}`;
+      const cached = !forceRefresh ? getCrmCache<any>(cacheKey, currentUser.id) : null;
+
+      if (cached) {
+        setItems(cached.data.items);
+        setTotal(cached.data.total);
+        setTotalPages(cached.data.totalPages);
+        setLoading(false);
+        if (!cached.isStale) return;
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+
+      setError(null);
+      try {
+        const res = await getUnifiedInquiriesAction({
+          page,
+          pageSize,
+          search,
+          source,
+          serviceType,
+          stage,
+          assignedUserId,
+          sortBy,
+          sortDir,
+        });
+        if (res.success && res.data) {
+          setItems(res.data.items);
+          setTotal(res.data.total);
+          setTotalPages(res.data.totalPages);
+          setCrmCache(cacheKey, currentUser.id, res.data);
+        } else {
+          setError(res.error || 'Failed to load inquiries.');
+        }
+      } catch (err: any) {
+        setError(err?.message || 'Unexpected error loading inquiries.');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [currentUser.id, page, pageSize, search, source, serviceType, stage, assignedUserId, sortBy, sortDir]
+  );
+
+  useEffect(() => {
+    fetchInquiries(false);
+  }, [fetchInquiries]);
+
+  const handleAssign = async (leadId: string, newAssigneeId: string) => {
+    setAssigningId(leadId);
+    setError(null);
+    const targetId = newAssigneeId === 'UNASSIGNED' ? null : newAssigneeId;
+    try {
+      const res = await assignLeadAction(leadId, targetId);
+      if (!res.success) {
+        setError(res.error || 'Failed to assign staff member.');
+        return;
+      }
+      const matchedUser = allUsers.find((u) => u.id === targetId) || null;
+      setItems((prev) =>
+        prev.map((row) =>
+          row.id === leadId
+            ? {
+                ...row,
+                assignedUserId: targetId,
+                assignedTo: matchedUser
+                  ? { id: matchedUser.id, fullName: matchedUser.fullName, email: matchedUser.email }
+                  : null,
+              }
+            : row
+        )
+      );
+      invalidateCrmCache('inquiries');
+    } catch (err: any) {
+      setError(err?.message || 'Failed to assign inquiry.');
+    } finally {
+      setAssigningId(null);
+    }
+  };
+
+  const toggleSort = (col: 'updatedAt' | 'createdAt' | 'travelStartDate' | 'stage') => {
+    if (sortBy === col) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(col);
+      setSortDir('desc');
+    }
+    setPage(1);
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-[#153650] tracking-tight">{title}</h1>
+          <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/admin/workflow-guide"
+            className="px-3 py-1.5 bg-white border border-[#E5E8ED] text-xs font-semibold text-[#153650] hover:bg-slate-50"
+          >
+            Workflow Guide
+          </Link>
+          <button
+            type="button"
+            onClick={() => fetchInquiries(true)}
+            disabled={refreshing}
+            className="px-3 py-1.5 bg-[#153650] hover:bg-[#1E4565] text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-60"
+          >
+            <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
+            <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Staff loading / error banner if any */}
+      {staffError && (
+        <div className="p-2.5 bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center justify-between">
+          <span className="flex items-center gap-1.5">
+            <AlertCircle size={14} />
+            Staff list warning: {staffError}
+          </span>
+          <button type="button" onClick={refreshStaff} className="underline font-semibold">
+            Retry
+          </button>
+        </div>
+      )}
+
+      {error && (
+        <div className="p-3 bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2">
+          <AlertCircle size={14} />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {/* Filters Bar */}
+      <div className="bg-white border border-[#E5E8ED] p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+        <div className="relative lg:col-span-2">
+          <Search size={13} className="text-slate-400 absolute left-2.5 top-2.5" />
+          <input
+            type="text"
+            value={searchInput}
+            onChange={(e) => handleSearchChange(e.target.value)}
+            placeholder="Search reference, customer, phone, destination..."
+            className="w-full pl-8 pr-3 py-1.5 text-xs bg-[#F8FAFC] border border-[#E5E8ED] focus:outline-none focus:border-[#153650]"
+          />
+        </div>
+
+        <select
+          value={source}
+          onChange={(e) => {
+            setSource(e.target.value);
+            setPage(1);
+          }}
+          className="h-8 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-700 focus:outline-none"
+        >
+          <option value="ALL">All Sources</option>
+          <option value="WHATSAPP_ALL">WhatsApp (All)</option>
+          <option value="WEBSITE_ALL">Website (All)</option>
+          <option value="CRM_MANUAL">Manual CRM</option>
+        </select>
+
+        <select
+          value={serviceType}
+          onChange={(e) => {
+            setServiceType(e.target.value);
+            setPage(1);
+          }}
+          className="h-8 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-700 focus:outline-none"
+        >
+          <option value="ALL">All Services</option>
+          <option value="PACKAGE">Tour Package</option>
+          <option value="FLIGHT">Flight</option>
+          <option value="HOTEL">Hotel</option>
+          <option value="CUSTOM_HOLIDAY">Custom Holiday</option>
+          <option value="VISA">Visa</option>
+          <option value="TRAVEL_INSURANCE">Travel Insurance</option>
+          <option value="GENERAL">General</option>
+        </select>
+
+        <select
+          value={stage}
+          onChange={(e) => {
+            setStage(e.target.value);
+            setPage(1);
+          }}
+          className="h-8 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-700 focus:outline-none"
+        >
+          <option value="ALL">All Stages</option>
+          <option value="NEW">New</option>
+          <option value="CONTACTED">Contacted</option>
+          <option value="QUOTED">Quoted</option>
+          <option value="NEGOTIATION">Negotiation</option>
+          <option value="WON">Won / Converted</option>
+          <option value="LOST">Lost</option>
+        </select>
+
+        <select
+          value={assignedUserId}
+          onChange={(e) => {
+            setAssignedUserId(e.target.value);
+            setPage(1);
+          }}
+          className="h-8 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-700 focus:outline-none"
+        >
+          <option value="ALL">All Assignees</option>
+          <option value="UNASSIGNED">Unassigned Only</option>
+          {allUsers.map((u) => (
+            <option key={u.id} value={u.id}>
+              {u.fullName}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Inquiries Table */}
+      <div className="bg-white border border-[#E5E8ED] overflow-x-auto">
+        <table className="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr className="bg-[#F8FAFC] border-b border-[#E5E8ED] text-[10px] uppercase tracking-wider text-slate-500 font-bold">
+              <th className="py-2.5 px-3">Reference</th>
+              <th className="py-2.5 px-3">Customer</th>
+              <th className="py-2.5 px-3">Phone</th>
+              <th className="py-2.5 px-3">Source</th>
+              <th className="py-2.5 px-3">Service</th>
+              <th className="py-2.5 px-3">Destination / Route</th>
+              <th className="py-2.5 px-3 cursor-pointer" onClick={() => toggleSort('travelStartDate')}>
+                <span className="inline-flex items-center gap-1">
+                  Travel Date <ArrowUpDown size={11} />
+                </span>
+              </th>
+              <th className="py-2.5 px-3">Pax</th>
+              <th className="py-2.5 px-3">Assigned Staff</th>
+              <th className="py-2.5 px-3 cursor-pointer" onClick={() => toggleSort('stage')}>
+                <span className="inline-flex items-center gap-1">
+                  Stage <ArrowUpDown size={11} />
+                </span>
+              </th>
+              <th className="py-2.5 px-3 cursor-pointer" onClick={() => toggleSort('createdAt')}>
+                <span className="inline-flex items-center gap-1">
+                  Created <ArrowUpDown size={11} />
+                </span>
+              </th>
+              <th className="py-2.5 px-3 cursor-pointer" onClick={() => toggleSort('updatedAt')}>
+                <span className="inline-flex items-center gap-1">
+                  Updated <ArrowUpDown size={11} />
+                </span>
+              </th>
+              <th className="py-2.5 px-3 text-right">Dossier</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#E5E8ED]">
+            {loading ? (
+              Array.from({ length: 6 }).map((_, idx) => (
+                <tr key={idx} className="animate-pulse">
+                  <td colSpan={13} className="py-3 px-3">
+                    <div className="h-4 bg-slate-100 rounded w-full" />
+                  </td>
+                </tr>
+              ))
+            ) : items.length === 0 ? (
+              <tr>
+                <td colSpan={13} className="py-10 text-center text-slate-400">
+                  No inquiries matched the selected filters.
+                </td>
+              </tr>
+            ) : (
+              items.map((item) => {
+                const pax =
+                  item.passengerCount ||
+                  (item.adultsCount || 0) + (item.childrenCount || 0) + (item.infantsCount || 0) ||
+                  1;
+                const phone = item.customer
+                  ? `${item.customer.phoneCountryCode || ''} ${item.customer.phoneNumber || ''}`.trim()
+                  : '—';
+                return (
+                  <tr key={item.id} className="hover:bg-[#F8FAFC] transition-colors">
+                    <td className="py-2.5 px-3 font-mono font-bold text-[#153650] whitespace-nowrap">
+                      <Link href={`/admin/leads/${item.id}`} className="hover:underline">
+                        {item.referenceId}
+                      </Link>
+                    </td>
+                    <td className="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">
+                      {item.customer?.fullName || 'Unknown'}
+                    </td>
+                    <td className="py-2.5 px-3 font-mono text-slate-600 whitespace-nowrap">{phone}</td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      <span className="px-1.5 py-0.5 bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                        {item.source || 'WEBSITE'}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap text-slate-700">{item.serviceType}</td>
+                    <td className="py-2.5 px-3 max-w-[200px] truncate text-slate-700" title={resolveRouteOrDestination(item)}>
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin size={11} className="text-slate-400 shrink-0" />
+                        <span className="truncate">{resolveRouteOrDestination(item)}</span>
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap text-slate-600">
+                      <span className="inline-flex items-center gap-1">
+                        <Calendar size={11} className="text-slate-400" />
+                        {resolveTravelDate(item)}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap text-slate-700">
+                      <span className="inline-flex items-center gap-1">
+                        <Users size={11} className="text-slate-400" />
+                        {pax}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      <div className="flex items-center gap-1">
+                        <select
+                          aria-label={`Assign staff for ${item.referenceId}`}
+                          disabled={staffLoading || assigningId === item.id}
+                          value={item.assignedUserId || 'UNASSIGNED'}
+                          onChange={(e) => handleAssign(item.id, e.target.value)}
+                          className="h-7 px-1.5 bg-white border border-[#E5E8ED] text-[11px] text-slate-700 focus:outline-none focus:border-[#153650] max-w-[140px]"
+                        >
+                          <option value="UNASSIGNED">
+                            {staffLoading ? 'Loading staff...' : 'Unassigned'}
+                          </option>
+                          {allUsers.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.fullName}
+                            </option>
+                          ))}
+                        </select>
+                        {assigningId === item.id && <Loader2 size={12} className="animate-spin text-[#153650]" />}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      <span
+                        className={`px-2 py-0.5 text-[10px] font-bold border ${
+                          STAGE_STYLES[item.stage] || 'bg-slate-100 text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        {item.stage}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap text-slate-500">{formatDate(item.createdAt)}</td>
+                    <td className="py-2.5 px-3 whitespace-nowrap text-slate-500">{formatDate(item.updatedAt)}</td>
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                      <Link
+                        href={`/admin/leads/${item.id}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#153650] hover:bg-[#1E4565] text-white text-[11px] font-semibold"
+                      >
+                        <span>Open Dossier</span>
+                        <ExternalLink size={11} />
+                      </Link>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Server-side Pagination Bar */}
+      <div className="flex items-center justify-between bg-white border border-[#E5E8ED] px-3 py-2 text-xs text-slate-600">
+        <span>
+          Showing <strong>{items.length}</strong> of <strong>{total}</strong> inquiries (Page {page} of {totalPages})
+        </span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={page <= 1 || loading}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            className="px-2.5 py-1 border border-[#E5E8ED] bg-white hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
+          >
+            <ChevronLeft size={13} /> Prev
+          </button>
+          <button
+            type="button"
+            disabled={page >= totalPages || loading}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            className="px-2.5 py-1 border border-[#E5E8ED] bg-white hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
+          >
+            Next <ChevronRight size={13} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

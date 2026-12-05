@@ -649,34 +649,35 @@ export async function getEmployeesListAction() {
   try {
     await requirePermission('employees.view');
 
-    const employees = await prisma.user.findMany({
-      where: { isDeleted: false },
-      select: {
-        id: true,
-        email: true,
-        fullName: true,
-        phone: true,
-        status: true,
-        twoFactorEnabled: true,
-        lastLoginAt: true,
-        createdAt: true,
-        userRoles: {
-          include: {
-            role: true,
+    const [employees, pendingInvitations] = await Promise.all([
+      prisma.user.findMany({
+        where: { isDeleted: false },
+        select: {
+          id: true,
+          email: true,
+          fullName: true,
+          phone: true,
+          status: true,
+          twoFactorEnabled: true,
+          lastLoginAt: true,
+          createdAt: true,
+          userRoles: {
+            include: {
+              role: true,
+            },
+          },
+          userPermissionOverrides: {
+            include: {
+              permission: true,
+            },
           },
         },
-        userPermissionOverrides: {
-          include: {
-            permission: true,
-          },
-        },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    const pendingInvitations = await prisma.employeeInvitation.findMany({
-      orderBy: { createdAt: 'desc' },
-    });
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.employeeInvitation.findMany({
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
 
     return {
       success: true,

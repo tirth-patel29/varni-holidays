@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { UserSession } from '@/lib/auth/types';
 import { getCurrentAuthUserAction } from '@/app/actions/auth';
 import { getActiveStaffUsersAction } from '@/app/actions/crm-unified';
+import { clearUserCrmCache } from '@/lib/crm/client-cache';
 
 interface CrmContextType {
   currentUser: UserSession;
@@ -16,6 +17,9 @@ interface CrmContextType {
     avatarUrl: string;
   }>;
   setCurrentUserId: (id: string) => void;
+  staffLoading: boolean;
+  staffError: string | null;
+  refreshStaff: () => Promise<void>;
   isSuperAdmin: boolean;
   isAdmin: boolean;
   hasServiceAccess: (service: 'FLIGHT' | 'PACKAGE' | 'VISA' | 'GENERAL') => boolean;
@@ -46,40 +50,70 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
     role: string;
     avatarUrl: string;
   }>>([]);
+  const [staffLoading, setStaffLoading] = useState(true);
+  const [staffError, setStaffError] = useState<string | null>(null);
+
+  const loadStaffList = async () => {
+    setStaffLoading(true);
+    setStaffError(null);
+    try {
+      const staffRes = await getActiveStaffUsersAction();
+      if (staffRes.success && Array.isArray(staffRes.data)) {
+        setAllUsers(staffRes.data);
+      } else {
+        setStaffError(staffRes.error || 'Unable to load assignable staff');
+      }
+    } catch (err: any) {
+      setStaffError(err?.message || 'Unable to load assignable staff');
+    } finally {
+      setStaffLoading(false);
+    }
+  };
 
   useEffect(() => {
+    let active = true;
     async function loadAuth() {
-      try {
-        const [authUser, staffRes] = await Promise.all([
-          getCurrentAuthUserAction(),
-          getActiveStaffUsersAction(),
-        ]);
+      const [authRes, staffRes] = await Promise.all([
+        getCurrentAuthUserAction().catch(() => null),
+        getActiveStaffUsersAction().catch((err: any) => ({ success: false, error: err?.message, data: [] })),
+      ]);
 
-        if (authUser) {
-          setCurrentUser({
-            id: authUser.id,
-            email: authUser.email,
-            fullName: authUser.fullName,
-            role: authUser.role as any,
-            phone: authUser.phone || '',
-            avatarUrl: authUser.avatarUrl || '',
+      if (!active) return;
+
+      if (authRes) {
+        setCurrentUser((prev) => {
+          if (prev.id && prev.id !== authRes.id) {
+            clearUserCrmCache(prev.id);
+          }
+          return {
+            id: authRes.id,
+            email: authRes.email,
+            fullName: authRes.fullName,
+            role: authRes.role as any,
+            phone: authRes.phone || '',
+            avatarUrl: authRes.avatarUrl || '',
             servicePermissions: ['FLIGHT', 'PACKAGE', 'VISA', 'GENERAL', 'CUSTOM_HOLIDAY', 'TRAVEL_INSURANCE'],
-            canViewSupplierCosts: authUser.isSuperAdmin || authUser.role === 'ADMIN',
-            canApprovePricing: authUser.isSuperAdmin,
-            canMergeCustomers: authUser.isSuperAdmin || authUser.role === 'ADMIN',
-            canManageUsers: authUser.isSuperAdmin,
-            canViewAuditLogs: authUser.isSuperAdmin || authUser.permissions.includes('audit_logs.view'),
-          });
-        }
-
-        if (staffRes.success && staffRes.data) {
-          setAllUsers(staffRes.data);
-        }
-      } catch (err) {
-        console.warn('Failed to load current authenticated user or staff list:', err);
+            canViewSupplierCosts: authRes.isSuperAdmin || authRes.role === 'ADMIN',
+            canApprovePricing: authRes.isSuperAdmin,
+            canMergeCustomers: authRes.isSuperAdmin || authRes.role === 'ADMIN',
+            canManageUsers: authRes.isSuperAdmin,
+            canViewAuditLogs: authRes.isSuperAdmin || authRes.permissions.includes('audit_logs.view'),
+          };
+        });
       }
+
+      if (staffRes.success && Array.isArray(staffRes.data)) {
+        setAllUsers(staffRes.data);
+        setStaffError(null);
+      } else {
+        setStaffError((staffRes as any)?.error || 'Unable to load assignable staff');
+      }
+      setStaffLoading(false);
     }
     loadAuth();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const isSuperAdmin = currentUser.role === 'OWNER' || (currentUser.role as any) === 'SUPER_ADMIN';
@@ -96,6 +130,9 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
         currentUser,
         allUsers,
         setCurrentUserId: () => {},
+        staffLoading,
+        staffError,
+        refreshStaff: loadStaffList,
         isSuperAdmin,
         isAdmin,
         hasServiceAccess,

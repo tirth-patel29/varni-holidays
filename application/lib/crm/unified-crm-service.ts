@@ -4,6 +4,7 @@ import { validatePhoneNumber } from '@/lib/validation/phone';
 import { sendCustomerWhatsApp } from '@/lib/integrations/whatsapp-service';
 import { googleSheetsSync } from '@/lib/integrations/google-sheets';
 import { crmRepo } from './store';
+import { createLeadWithUniqueReference } from './reference-generator';
 import crypto from 'crypto';
 
 export interface UserContext {
@@ -844,24 +845,61 @@ export async function getLeadsFiltered(
 
   const leads = await prisma.lead.findMany({
     where,
-    include: {
-      customer: true,
-      assignedTo: { select: { id: true, fullName: true, email: true, phone: true } },
+    select: {
+      id: true,
+      referenceId: true,
+      serviceType: true,
+      stage: true,
+      priorityLevel: true,
+      source: true,
+      title: true,
+      description: true,
+      origin: true,
+      destination: true,
+      travelStartDate: true,
+      travelEndDate: true,
+      passengerCount: true,
+      estimatedBudgetInr: true,
+      expectedValueInr: true,
+      lossReason: true,
+      customerId: true,
+      assignedUserId: true,
+      createdAt: true,
+      updatedAt: true,
+      customer: {
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          phoneCountryCode: true,
+          phoneNumber: true,
+          city: true,
+        },
+      },
+      assignedTo: { select: { id: true, fullName: true, email: true } },
       flightDetail: {
-        include: {
-          segments: { orderBy: { segmentOrder: 'asc' } },
+        select: {
+          tripType: true,
+          cabinClass: true,
+          segments: {
+            select: { originAirport: true, destinationAirport: true, departureDate: true },
+            orderBy: { segmentOrder: 'asc' },
+            take: 2,
+          },
         },
       },
       packageDetail: {
-        include: {
-          package: true,
+        select: {
+          preferredTravelDate: true,
+          package: { select: { id: true, title: true, slug: true } },
         },
       },
-      visaDetail: true,
-      customHolidayDetail: true,
-      insuranceDetail: true,
+      visaDetail: { select: { destinationCountry: true, visaType: true, plannedTravelDate: true } },
+      customHolidayDetail: { select: { destinations: true, departureDate: true, returnDate: true } },
+      insuranceDetail: { select: { destinationCountry: true, travelDate: true } },
       followUps: {
         where: { status: 'PENDING' },
+        select: { id: true, title: true, dueDate: true, status: true },
         orderBy: { dueDate: 'asc' },
         take: 1,
       },
@@ -874,6 +912,8 @@ export async function getLeadsFiltered(
       },
     },
     orderBy: { createdAt: 'desc' },
+    ...(typeof (filters as any)?.skip === 'number' ? { skip: (filters as any).skip } : {}),
+    ...(typeof (filters as any)?.take === 'number' ? { take: (filters as any).take } : {}),
   });
 
   return sanitizeRecord(leads);
@@ -1926,13 +1966,11 @@ export async function convertWhatsAppLeadToCrmLead(
     customerId = existingCust.id;
   }
 
-  const referenceId = `LEAD-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
   const leadTitle = options?.title || `WhatsApp Enquiry - ${options?.destination || conv.senderName}`;
   const validAssignee = conv.assignedUserId || (staffUser?.id ? await resolveValidUserId(staffUser.id) : null);
 
-  const lead = await prisma.lead.create({
+  const createdLead = await createLeadWithUniqueReference('WP-LEAD', () => ({
     data: {
-      referenceId,
       customerId,
       serviceType: options?.serviceType || 'GENERAL',
       stage: 'NEW',
@@ -1942,6 +1980,9 @@ export async function convertWhatsAppLeadToCrmLead(
       title: leadTitle,
       description: conv.lastMessageSnippet || 'Inbound WhatsApp enquiry',
     },
+  }));
+  const lead = await prisma.lead.findUniqueOrThrow({
+    where: { id: createdLead.id },
     include: {
       customer: true,
       assignedTo: { select: { id: true, fullName: true, email: true } },
@@ -2422,16 +2463,38 @@ export async function getCrmAnalyticsMetrics(
     percentage: totalLeads > 0 ? Math.round((s._count.id / totalLeads) * 100) : 0,
   }));
 
-  // Employee-wise performance calculation
-  const employeeLeads = await prisma.lead.findMany({
-    where: baseLeadWhere,
-    select: { assignedUserId: true, stage: true },
-  });
+  // Fetch all leads with amounts and bookings in parallel (also reused for employee-wise performance)
+  const [allLeadsWithAmounts, allBookingsWithAmounts] = await Promise.all([
+    prisma.lead.findMany({
+      where: baseLeadWhere,
+      select: {
+        id: true,
+        stage: true,
+        source: true,
+        lossReason: true,
+        expectedValueInr: true,
+        estimatedBudgetInr: true,
+        assignedUserId: true,
+      },
+    }),
+    prisma.booking.findMany({
+      where: {
+        isDeleted: false,
+        ...(gteDate ? { createdAt: { gte: gteDate } } : {}),
+      },
+      select: {
+        id: true,
+        totalAmountInr: true,
+        managedByUserId: true,
+        status: true,
+      },
+    }),
+  ]);
 
   const employeePerformance = users
     .filter(u => u.userRoles.some(r => ['SALES_MANAGER', 'SALES_EXECUTIVE', 'ADMIN', 'SUPER_ADMIN'].includes(r.role.code)))
     .map((u) => {
-      const myLeads = employeeLeads.filter(l => l.assignedUserId === u.id);
+      const myLeads = allLeadsWithAmounts.filter(l => l.assignedUserId === u.id);
       const total = myLeads.length;
       const won = myLeads.filter(l => ['WON', 'CONVERTED'].includes(l.stage)).length;
       const lost = myLeads.filter(l => ['LOST', 'CLOSED'].includes(l.stage)).length;
@@ -2450,33 +2513,6 @@ export async function getCrmAnalyticsMetrics(
       };
     })
     .sort((a, b) => b.totalAssigned - a.totalAssigned);
-
-  // Fetch all leads with amounts and bookings for financial KPIs
-  const allLeadsWithAmounts = await prisma.lead.findMany({
-    where: baseLeadWhere,
-    select: {
-      id: true,
-      stage: true,
-      source: true,
-      lossReason: true,
-      expectedValueInr: true,
-      estimatedBudgetInr: true,
-      assignedUserId: true,
-    },
-  });
-
-  const allBookingsWithAmounts = await prisma.booking.findMany({
-    where: {
-      isDeleted: false,
-      ...(gteDate ? { createdAt: { gte: gteDate } } : {}),
-    },
-    select: {
-      id: true,
-      totalAmountInr: true,
-      managedByUserId: true,
-      status: true,
-    },
-  });
 
   const pipelineValueInr = allLeadsWithAmounts
     .filter(l => ['NEW', 'CONTACTED', 'QUOTED', 'NEGOTIATION', 'REQUESTS', 'GENERAL', 'PRIORITY'].includes(l.stage))
@@ -2611,5 +2647,276 @@ export async function getWhatsAppWebhookDiagnostics() {
       errorCount,
     },
     recentEvents,
+  });
+}
+
+// ==========================================
+// 7. UNIFIED INQUIRIES (SERVER-SIDE PAGINATED) & 360 DOSSIER
+// ==========================================
+
+export interface UnifiedInquiriesQuery {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  source?: string;
+  serviceType?: string;
+  stage?: string;
+  assignedUserId?: string;
+  sortBy?: 'createdAt' | 'updatedAt' | 'travelStartDate' | 'stage';
+  sortDir?: 'asc' | 'desc';
+}
+
+export async function getUnifiedInquiriesPaginated(
+  params: UnifiedInquiriesQuery,
+  staffUser: UserContext
+) {
+  const page = Math.max(1, params.page || 1);
+  const pageSize = Math.min(100, Math.max(10, params.pageSize || 25));
+  const skip = (page - 1) * pageSize;
+
+  const where: Prisma.LeadWhereInput = { isDeleted: false };
+
+  if (!['OWNER', 'SUPER_ADMIN', 'ADMIN', 'MANAGER', 'SALES_MANAGER', 'OPERATIONS_MANAGER'].includes(staffUser.role)) {
+    where.OR = [{ assignedUserId: staffUser.id }, { assignedUserId: null }];
+  }
+
+  if (params.serviceType && params.serviceType !== 'ALL') {
+    where.serviceType = params.serviceType as ServiceType;
+  }
+
+  if (params.stage && params.stage !== 'ALL') {
+    where.stage = params.stage as PipelineStage;
+  }
+
+  if (params.assignedUserId === 'UNASSIGNED') {
+    where.assignedUserId = null;
+  } else if (params.assignedUserId && params.assignedUserId !== 'ALL') {
+    where.assignedUserId = params.assignedUserId;
+  }
+
+  if (params.source && params.source !== 'ALL') {
+    if (params.source === 'WHATSAPP_ALL') {
+      where.source = { in: ['WHATSAPP', 'WHATSAPP_BOT'] };
+    } else if (params.source === 'WEBSITE_ALL') {
+      where.source = { in: ['WEBSITE', 'WEBSITE_PACKAGE', 'WEBSITE_FLIGHT', 'WEBSITE_HOTEL', 'WEBSITE_CUSTOM', 'WEBSITE_VISA', 'WEBSITE_INSURANCE'] };
+    } else {
+      where.source = { contains: params.source, mode: 'insensitive' };
+    }
+  }
+
+  if (params.search && params.search.trim()) {
+    const q = params.search.trim();
+    const searchOr: Prisma.LeadWhereInput[] = [
+      { referenceId: { contains: q, mode: 'insensitive' } },
+      { title: { contains: q, mode: 'insensitive' } },
+      { destination: { contains: q, mode: 'insensitive' } },
+      { origin: { contains: q, mode: 'insensitive' } },
+      { customer: { fullName: { contains: q, mode: 'insensitive' } } },
+      { customer: { phoneNumber: { contains: q } } },
+      { customer: { email: { contains: q, mode: 'insensitive' } } },
+    ];
+    where.AND = [...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []), { OR: searchOr }];
+  }
+
+  const sortBy = params.sortBy || 'updatedAt';
+  const sortDir = params.sortDir || 'desc';
+  const orderBy: Prisma.LeadOrderByWithRelationInput = { [sortBy]: sortDir };
+
+  const [total, items] = await Promise.all([
+    prisma.lead.count({ where }),
+    prisma.lead.findMany({
+      where,
+      select: {
+        id: true,
+        referenceId: true,
+        serviceType: true,
+        stage: true,
+        priorityLevel: true,
+        source: true,
+        title: true,
+        origin: true,
+        destination: true,
+        travelStartDate: true,
+        travelEndDate: true,
+        passengerCount: true,
+        assignedUserId: true,
+        createdAt: true,
+        updatedAt: true,
+        customer: {
+          select: {
+            id: true,
+            fullName: true,
+            phoneCountryCode: true,
+            phoneNumber: true,
+            email: true,
+          },
+        },
+        assignedTo: {
+          select: { id: true, fullName: true, email: true },
+        },
+        flightDetail: {
+          select: {
+            segments: {
+              select: { originAirport: true, destinationAirport: true, departureDate: true },
+              orderBy: { segmentOrder: 'asc' },
+              take: 2,
+            },
+          },
+        },
+        packageDetail: {
+          select: {
+            preferredTravelDate: true,
+            package: { select: { title: true } },
+          },
+        },
+        visaDetail: {
+          select: { destinationCountry: true, plannedTravelDate: true },
+        },
+        customHolidayDetail: {
+          select: { destinations: true, departureDate: true },
+        },
+        insuranceDetail: {
+          select: { destinationCountry: true, travelDate: true },
+        },
+        booking: {
+          select: { id: true, bookingReference: true, status: true },
+        },
+        _count: {
+          select: { quotations: true, followUps: true },
+        },
+      },
+      orderBy,
+      skip,
+      take: pageSize,
+    }),
+  ]);
+
+  return sanitizeRecord({
+    items,
+    total,
+    page,
+    pageSize,
+    totalPages: Math.max(1, Math.ceil(total / pageSize)),
+  });
+}
+
+export async function getInquiryDossierById(leadId: string) {
+  const lead = await prisma.lead.findFirst({
+    where: { id: leadId, isDeleted: false },
+    include: {
+      customer: {
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          phoneCountryCode: true,
+          phoneNumber: true,
+          city: true,
+          country: true,
+          preferredChannel: true,
+          createdAt: true,
+        },
+      },
+      assignedTo: { select: { id: true, fullName: true, email: true, phone: true } },
+      flightDetail: { include: { segments: { orderBy: { segmentOrder: 'asc' } } } },
+      packageDetail: { include: { package: { select: { id: true, title: true, slug: true } } } },
+      visaDetail: true,
+      customHolidayDetail: true,
+      insuranceDetail: true,
+      followUps: {
+        include: { user: { select: { id: true, fullName: true } } },
+        orderBy: { dueDate: 'asc' },
+        take: 30,
+      },
+      quotations: {
+        select: {
+          id: true,
+          quotationReference: true,
+          title: true,
+          totalAmountInr: true,
+          status: true,
+          validUntil: true,
+          createdAt: true,
+          createdByUser: { select: { id: true, fullName: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+      },
+      booking: {
+        include: {
+          payments: {
+            orderBy: { createdAt: 'desc' },
+            take: 20,
+          },
+          managedBy: { select: { id: true, fullName: true } },
+        },
+      },
+      activities: {
+        include: { user: { select: { id: true, fullName: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      },
+      inboxConversations: {
+        select: {
+          id: true,
+          channel: true,
+          status: true,
+          senderIdentity: true,
+          lastMessageAt: true,
+          messages: {
+            select: {
+              id: true,
+              direction: true,
+              senderType: true,
+              senderName: true,
+              content: true,
+              createdAt: true,
+            },
+            orderBy: { createdAt: 'desc' },
+            take: 30,
+          },
+        },
+        orderBy: { lastMessageAt: 'desc' },
+        take: 3,
+      },
+    },
+  });
+
+  if (!lead) return null;
+
+  const [customerUpdates, staffTasks] = await Promise.all([
+    prisma.customerUpdate.findMany({
+      where: { customerId: lead.customerId },
+      select: {
+        id: true,
+        channel: true,
+        subject: true,
+        messageContent: true,
+        status: true,
+        createdAt: true,
+        sentBy: { select: { id: true, fullName: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    }),
+    prisma.staffTask.findMany({
+      where: { leadId: lead.id },
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        priority: true,
+        dueDate: true,
+        assignedTo: { select: { id: true, fullName: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    }),
+  ]);
+
+  return sanitizeRecord({
+    ...lead,
+    customerUpdates,
+    staffTasks,
   });
 }

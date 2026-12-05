@@ -1,23 +1,25 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCrm } from '@/components/crm/CrmContext';
 import {
-  getLeadByIdAction,
+  getInquiryDossierAction,
+  assignLeadAction,
   updateLeadStageAction,
+  createFollowUpAction,
+  convertLeadToBookingAction,
+} from '@/app/actions/crm-unified';
+import {
   updateLeadPriorityAction,
   logCallActivityAction,
   recordWhatsAppClickAction,
   addGeneralNoteAction,
-  getQuotationsAction,
-  getLeadActivitiesAction,
 } from '@/app/actions/crm';
-import { assignLeadAction, createFollowUpAction } from '@/app/actions/crm-unified';
+import { invalidateCrmCache } from '@/lib/crm/client-cache';
 import { PipelineStageCode, PriorityLevelCode } from '@/lib/auth/types';
 import { Breadcrumbs } from '@/components/admin/Breadcrumbs';
-import { resolveLeadDisplayDetails } from '@/lib/crm/lead-display';
 import {
   ArrowLeft,
   MessageSquare,
@@ -27,25 +29,23 @@ import {
   Calendar,
   AlertTriangle,
   User,
-  Compass,
-  Plane,
-  Stamp,
   ExternalLink,
   Clock,
-  Send,
-  Plus,
-  PlusCircle,
   CheckCircle2,
-  ShieldCheck,
-  RotateCw,
+  CreditCard,
+  Briefcase,
+  MapPin,
+  Users,
+  Plus,
 } from 'lucide-react';
 
-const STAGES: { code: PipelineStageCode; label: string }[] = [
-  { code: 'REQUESTS', label: 'Fresh Requests' },
-  { code: 'GENERAL', label: 'General Discussions' },
-  { code: 'PRIORITY', label: 'Priority / High Intent' },
-  { code: 'CONVERTED', label: 'Converted to Booking' },
-  { code: 'CLOSED', label: 'Closed / Lost' },
+const STAGES: { code: string; label: string }[] = [
+  { code: 'NEW', label: 'New Inquiry' },
+  { code: 'CONTACTED', label: 'Contacted' },
+  { code: 'QUOTED', label: 'Quoted' },
+  { code: 'NEGOTIATION', label: 'Negotiation' },
+  { code: 'WON', label: 'Won / Converted' },
+  { code: 'LOST', label: 'Lost' },
 ];
 
 const PRIORITIES: { code: PriorityLevelCode; label: string }[] = [
@@ -55,80 +55,84 @@ const PRIORITIES: { code: PriorityLevelCode; label: string }[] = [
   { code: 'URGENT', label: 'Urgent' },
 ];
 
+function formatInr(val: any): string {
+  const num = Number(val || 0);
+  return `₹${num.toLocaleString('en-IN')}`;
+}
+
 export default function AdminLeadDetailPage() {
   const params = useParams();
   const router = useRouter();
   const leadId = params.id as string;
-  const { currentUser, allUsers } = useCrm();
+  const { currentUser, allUsers, staffLoading } = useCrm();
 
-  const [lead, setLead] = useState<any>(null);
-  const [activities, setActivities] = useState<any[]>([]);
-  const [quotations, setQuotations] = useState<any[]>([]);
+  const [dossier, setDossier] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [actionLoading, setActionLoading] = useState(false);
+  const [notFound, setNotFound] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  // Touchpoint logger state
-  const [activeTab, setActiveTab] = useState<'CALL' | 'NOTE' | 'FOLLOWUP'>('CALL');
-  const [callDuration, setCallDuration] = useState('300');
-  const [callOutcome, setCallOutcome] = useState<'CONNECTED' | 'BUSY' | 'UNANSWERED' | 'CALLBACK_REQUESTED'>('CONNECTED');
-  const [callNotes, setCallNotes] = useState('');
+  const [activeTab, setActiveTab] = useState<'NOTE' | 'FOLLOWUP' | 'CALL'>('NOTE');
   const [generalNote, setGeneralNote] = useState('');
   const [followUpDate, setFollowUpDate] = useState('');
   const [followUpNote, setFollowUpNote] = useState('');
-  const [actionLoading, setActionLoading] = useState(false);
-  const [notFound, setNotFound] = useState(false);
+  const [callDuration, setCallDuration] = useState('300');
+  const [callOutcome, setCallOutcome] = useState<'CONNECTED' | 'BUSY' | 'UNANSWERED' | 'CALLBACK_REQUESTED'>('CONNECTED');
+  const [callNotes, setCallNotes] = useState('');
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     setNotFound(false);
     try {
-      const data = await getLeadByIdAction(leadId);
-      if (!data) {
+      const res = await getInquiryDossierAction(leadId);
+      if (!res.success || !res.data) {
         setNotFound(true);
-        setLoading(false);
         return;
       }
-      setLead(data);
-      const acts = await getLeadActivitiesAction(data.id || leadId);
-      setActivities(acts || []);
-      const quotes = await getQuotationsAction(data.id || leadId);
-      setQuotations(quotes || []);
-    } catch (err) {
-      console.error('Failed to load lead details:', err);
+      setDossier(res.data);
+    } catch (err: any) {
+      setFeedback({ type: 'err', text: err?.message || 'Failed to load inquiry dossier.' });
     } finally {
       setLoading(false);
     }
-  };
+  }, [leadId]);
 
   useEffect(() => {
     if (leadId) loadData();
-  }, [leadId]);
+  }, [leadId, loadData]);
 
-  const handleStageChange = async (newStage: PipelineStageCode) => {
+  const handleStageChange = async (newStage: string) => {
     setActionLoading(true);
-    await updateLeadStageAction(leadId, newStage, `Stage updated to ${newStage} from Admin Dossier`, currentUser.id);
-    await loadData();
+    setFeedback(null);
+    const res = await updateLeadStageAction(leadId, newStage as any);
+    if (res.success) {
+      invalidateCrmCache('inquiries');
+      setFeedback({ type: 'ok', text: `Stage updated to ${newStage}.` });
+      await loadData();
+    } else {
+      setFeedback({ type: 'err', text: res.error || 'Failed to update stage.' });
+    }
     setActionLoading(false);
   };
 
   const handleAssigneeChange = async (newUserId: string) => {
     setActionLoading(true);
-    await assignLeadAction(leadId, newUserId === 'UNASSIGNED' ? null : newUserId);
-    await loadData();
+    setFeedback(null);
+    const res = await assignLeadAction(leadId, newUserId === 'UNASSIGNED' ? null : newUserId);
+    if (res.success) {
+      invalidateCrmCache('inquiries');
+      setFeedback({ type: 'ok', text: 'Assigned consultant updated.' });
+      await loadData();
+    } else {
+      setFeedback({ type: 'err', text: res.error || 'Failed to assign consultant.' });
+    }
     setActionLoading(false);
   };
 
   const handlePriorityChange = async (newPriority: PriorityLevelCode) => {
     setActionLoading(true);
     await updateLeadPriorityAction(leadId, newPriority, currentUser.id);
-    await loadData();
-    setActionLoading(false);
-  };
-
-  const submitCall = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setActionLoading(true);
-    await logCallActivityAction(leadId, parseInt(callDuration, 10), callOutcome, callNotes || 'Call completed.', currentUser.id);
-    setCallNotes('');
+    invalidateCrmCache('inquiries');
     await loadData();
     setActionLoading(false);
   };
@@ -139,6 +143,7 @@ export default function AdminLeadDetailPage() {
     setActionLoading(true);
     await addGeneralNoteAction(leadId, generalNote.trim(), currentUser.id);
     setGeneralNote('');
+    setFeedback({ type: 'ok', text: 'Internal note added.' });
     await loadData();
     setActionLoading(false);
   };
@@ -148,753 +153,593 @@ export default function AdminLeadDetailPage() {
     if (!followUpDate) return;
     setActionLoading(true);
     const res = await createFollowUpAction({
-      leadId: lead?.id || leadId,
-      customerId: lead?.customer?.id,
+      leadId: dossier?.id || leadId,
+      customerId: dossier?.customer?.id,
       dueDate: followUpDate,
-      title: followUpNote || 'Scheduled client contact checkpoint.',
+      title: followUpNote || 'Follow-up checkpoint',
       notes: followUpNote,
       priority: 'MEDIUM',
-      assignedUserId: currentUser.id,
+      assignedUserId: dossier?.assignedUserId || currentUser.id,
     });
     if (res.success) {
       setFollowUpNote('');
       setFollowUpDate('');
+      invalidateCrmCache('followups');
+      setFeedback({ type: 'ok', text: 'Follow-up scheduled.' });
       await loadData();
     } else {
-      alert(res.error || 'Failed to schedule follow-up');
+      setFeedback({ type: 'err', text: res.error || 'Failed to schedule follow-up.' });
+    }
+    setActionLoading(false);
+  };
+
+  const submitCall = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setActionLoading(true);
+    await logCallActivityAction(leadId, parseInt(callDuration, 10) || 60, callOutcome, callNotes || 'Call logged.', currentUser.id);
+    setCallNotes('');
+    setFeedback({ type: 'ok', text: 'Call logged.' });
+    await loadData();
+    setActionLoading(false);
+  };
+
+  const handleConvertToBooking = async () => {
+    if (!dossier) return;
+    setActionLoading(true);
+    setFeedback(null);
+    const dest =
+      dossier.destination ||
+      dossier.packageDetail?.package?.title ||
+      dossier.visaDetail?.destinationCountry ||
+      dossier.customHolidayDetail?.destinations?.join(', ') ||
+      dossier.title ||
+      'Custom Travel Booking';
+    const tDate = dossier.travelStartDate
+      ? new Date(dossier.travelStartDate).toISOString().slice(0, 10)
+      : new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    const totalAmt = Number(dossier.expectedValueInr || dossier.estimatedBudgetInr || dossier.quotations?.[0]?.totalAmountInr || 0);
+    const res = await convertLeadToBookingAction(leadId, {
+      serviceType: dossier.serviceType || 'PACKAGE',
+      travelDestination: dest,
+      totalAmountInr: totalAmt > 0 ? totalAmt : 1,
+      travelDate: tDate,
+      passengerCount: dossier.passengerCount || 1,
+    });
+    if (res.success && res.data) {
+      invalidateCrmCache('inquiries');
+      invalidateCrmCache('bookings');
+      setFeedback({ type: 'ok', text: `Converted to booking ${res.data.bookingReference || ''}.` });
+      await loadData();
+    } else {
+      setFeedback({ type: 'err', text: res.error || 'Failed to convert inquiry to booking.' });
     }
     setActionLoading(false);
   };
 
   const triggerWhatsApp = async () => {
-    if (!lead?.customer?.phoneNumber) return;
-    const cleanPhone = (lead.customer.phoneCountryCode || '+91').replace('+', '') + lead.customer.phoneNumber.replace(/\D/g, '');
-    await recordWhatsAppClickAction(lead.id, `${lead.customer.phoneCountryCode} ${lead.customer.phoneNumber}`, currentUser.id);
-    window.open(`https://wa.me/${cleanPhone}?text=Hello%20${encodeURIComponent(lead.customer.fullName)}%2C%20greetings%20from%20Varni%20Holidays%20Anand%20HQ%20regarding%20enquiry%20${lead.referenceId}`, '_blank');
-    await loadData();
+    if (!dossier?.customer?.phoneNumber) return;
+    const cleanPhone = (dossier.customer.phoneCountryCode || '+91').replace('+', '') + dossier.customer.phoneNumber.replace(/\D/g, '');
+    await recordWhatsAppClickAction(dossier.id, `${dossier.customer.phoneCountryCode} ${dossier.customer.phoneNumber}`, currentUser.id);
+    window.open(
+      `https://wa.me/${cleanPhone}?text=Hello%20${encodeURIComponent(dossier.customer.fullName)}%2C%20regarding%20your%20Varni%20Holidays%20enquiry%20${dossier.referenceId}`,
+      '_blank'
+    );
   };
 
   if (loading) {
     return (
-      <div className="flex-1 flex items-center justify-center p-12 bg-[#F7F8FA]">
-        <div className="text-center text-[#718096]">
-          <div className="w-6 h-6 border-2 border-[#153650] border-t-transparent rounded-none animate-spin mx-auto mb-3" />
-          <p className="text-xs font-semibold tracking-wide uppercase font-mono">
-            Loading Customer Dossier...
-          </p>
+      <div className="p-8 space-y-4 animate-pulse">
+        <div className="h-8 bg-slate-200 w-1/3" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="h-64 bg-slate-100" />
+          <div className="h-64 bg-slate-100" />
+          <div className="h-64 bg-slate-100" />
         </div>
       </div>
     );
   }
 
-  if (notFound || !lead) {
+  if (notFound || !dossier) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center p-12 bg-[#F7F8FA] space-y-3">
-        <AlertTriangle size={32} className="text-[#D54747]" />
-        <h2 className="text-base font-bold text-[#153650]">Customer Dossier Not Found</h2>
-        <p className="text-xs text-[#718096]">Enquiry ID or reference &ldquo;{leadId}&rdquo; does not exist in the database.</p>
-        <Link href="/admin/leads" className="px-4 py-2 bg-[#153650] text-[#FFFFFF] text-xs font-bold rounded-none">
-          Return to Pipeline
+      <div className="p-12 text-center bg-white border border-[#E5E8ED]">
+        <AlertTriangle className="mx-auto text-amber-500 mb-3" size={28} />
+        <h2 className="text-lg font-bold text-[#153650]">Inquiry Not Found</h2>
+        <p className="text-xs text-slate-500 mt-1 mb-4">This inquiry may have been archived or removed.</p>
+        <Link href="/admin/enquiries" className="px-4 py-2 bg-[#153650] text-white text-xs font-semibold">
+          Back to All Inquiries
         </Link>
       </div>
     );
   }
 
+  const customer = dossier.customer;
+  const pax = dossier.passengerCount || (dossier.adultsCount || 0) + (dossier.childrenCount || 0) + (dossier.infantsCount || 0) || 1;
+  const internalNotes = (dossier.activities || []).filter((a: any) => a.activityType === 'NOTE' || a.activityType === 'INTERNAL_NOTE');
+  const whatsappMessages = (dossier.inboxConversations || []).flatMap((c: any) => c.messages || []);
+  const routeLabel = dossier.flightDetail?.segments?.length
+    ? `${dossier.flightDetail.segments[0].originAirport} → ${dossier.flightDetail.segments[dossier.flightDetail.segments.length - 1].destinationAirport}`
+    : dossier.destination || dossier.packageDetail?.package?.title || dossier.visaDetail?.destinationCountry || dossier.customHolidayDetail?.destinations?.join(', ') || '—';
+
   return (
-    <div className="flex-1 flex flex-col min-w-0 bg-[#F7F8FA] text-[#172B45]">
-      <main className="p-4 sm:p-6 lg:p-8 flex-1 flex flex-col min-w-0 space-y-6 max-w-7xl mx-auto w-full">
-        <Breadcrumbs items={[{ label: 'Customers & CRM', href: '/admin/customers' }, { label: 'Lead Pipeline', href: '/admin/leads' }, { label: lead.referenceId || 'Dossier' }]} />
-        
-        {/* Navigation Breadcrumb & Master Controls Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#E5E8ED]">
-          <div className="flex items-center gap-3 min-w-0">
-            <Link
-              href="/admin/leads"
-              className="w-8 h-8 flex items-center justify-center bg-[#FFFFFF] hover:bg-[#F4F6F9] border border-[#E5E8ED] text-[#153650] rounded-none transition-colors shrink-0 shadow-xs"
-              title="Return to Pipeline"
-            >
-              <ArrowLeft size={15} />
+    <div className="space-y-4">
+      <Breadcrumbs
+        items={[
+          { label: 'CRM', href: '/admin/enquiries' },
+          { label: 'All Inquiries', href: '/admin/enquiries' },
+          { label: dossier.referenceId },
+        ]}
+      />
+
+      {/* Top Action Header */}
+      <div className="bg-white border border-[#E5E8ED] p-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Link href="/admin/enquiries" className="text-slate-500 hover:text-[#153650]">
+              <ArrowLeft size={16} />
             </Link>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-mono font-bold text-[#153650]">{lead.referenceId}</span>
-                <span className="inline-block px-2 py-0.5 rounded-none text-[10px] font-bold uppercase tracking-wider bg-[#F1F5F9] text-[#153650] border border-[#CBD5E1]">
-                  {lead.serviceType}
-                </span>
-              </div>
-              <h1 className="font-headline text-xl sm:text-2xl font-bold text-[#153650] leading-tight truncate">
-                {lead.customer?.fullName || 'Valued Traveler'}
-              </h1>
+            <span className="font-mono text-sm font-extrabold text-[#153650]">{dossier.referenceId}</span>
+            <span className="px-2 py-0.5 text-[10px] font-bold bg-slate-100 text-slate-700">{dossier.source}</span>
+            <span className="px-2 py-0.5 text-[10px] font-bold bg-blue-50 text-blue-700">{dossier.serviceType}</span>
+          </div>
+          <h1 className="text-lg font-bold text-slate-900">{dossier.title || customer?.fullName}</h1>
+        </div>
+
+        {/* Primary Workflow Controls */}
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Assigned Consultant"
+            disabled={actionLoading || staffLoading}
+            value={dossier.assignedUserId || 'UNASSIGNED'}
+            onChange={(e) => handleAssigneeChange(e.target.value)}
+            className="h-8 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-800"
+          >
+            <option value="UNASSIGNED">{staffLoading ? 'Loading staff...' : 'Unassigned'}</option>
+            {allUsers.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.fullName}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Workflow Stage"
+            disabled={actionLoading}
+            value={dossier.stage}
+            onChange={(e) => handleStageChange(e.target.value)}
+            className="h-8 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] font-semibold text-[#153650]"
+          >
+            {STAGES.map((s) => (
+              <option key={s.code} value={s.code}>
+                {s.label}
+              </option>
+            ))}
+            {!STAGES.some((s) => s.code === dossier.stage) && (
+              <option value={dossier.stage}>{dossier.stage}</option>
+            )}
+          </select>
+
+          <select
+            aria-label="Priority"
+            disabled={actionLoading}
+            value={dossier.priorityLevel}
+            onChange={(e) => handlePriorityChange(e.target.value as PriorityLevelCode)}
+            className="h-8 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-700"
+          >
+            {PRIORITIES.map((p) => (
+              <option key={p.code} value={p.code}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+
+          <Link
+            href={`/admin/quotations/create?leadId=${dossier.id}&customerId=${customer?.id || ''}`}
+            className="h-8 px-3 bg-[#153650] hover:bg-[#1E4565] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+          >
+            <Plus size={13} /> Create Quotation
+          </Link>
+
+          {!dossier.booking ? (
+            <button
+              type="button"
+              disabled={actionLoading}
+              onClick={handleConvertToBooking}
+              className="h-8 px-3 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+            >
+              <CheckCircle2 size={13} /> Convert to Booking
+            </button>
+          ) : (
+            <Link
+              href={`/admin/bookings/${dossier.booking.id}`}
+              className="h-8 px-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold inline-flex items-center gap-1.5"
+            >
+              <Briefcase size={13} /> {dossier.booking.bookingReference}
+            </Link>
+          )}
+        </div>
+      </div>
+
+      {feedback && (
+        <div
+          className={`p-3 border text-xs ${
+            feedback.type === 'ok'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-700'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+
+      {/* 3-Column 360 Dossier Layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* Column 1: Customer, Travel Specs & Booking/Payment */}
+        <div className="space-y-4">
+          {/* 1. Customer Profile */}
+          <div className="bg-white border border-[#E5E8ED] p-4 space-y-2.5">
+            <div className="flex items-center justify-between border-b border-[#E5E8ED] pb-2">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-[#153650] flex items-center gap-1.5">
+                <User size={14} /> Customer Profile
+              </h2>
+              {customer?.id && (
+                <Link
+                  href={`/admin/customers/${customer.id}`}
+                  className="text-[11px] font-semibold text-[#24689B] hover:underline inline-flex items-center gap-1"
+                >
+                  Open Customer Dossier <ExternalLink size={11} />
+                </Link>
+              )}
+            </div>
+            <div className="text-xs space-y-1.5 text-slate-700">
+              <p className="font-bold text-sm text-slate-900">{customer?.fullName || 'Unknown'}</p>
+              <p className="flex items-center gap-1.5">
+                <Phone size={12} className="text-slate-400" />
+                {customer ? `${customer.phoneCountryCode} ${customer.phoneNumber}` : '—'}
+              </p>
+              <p className="flex items-center gap-1.5">
+                <Mail size={12} className="text-slate-400" />
+                {customer?.email || 'No email'}
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Location: {[customer?.city, customer?.country].filter(Boolean).join(', ') || '—'}
+              </p>
+              {customer?.phoneNumber && (
+                <button
+                  type="button"
+                  onClick={triggerWhatsApp}
+                  className="mt-2 px-3 py-1.5 bg-[#168653] hover:bg-[#136f45] text-white text-[11px] font-semibold inline-flex items-center gap-1.5"
+                >
+                  <MessageSquare size={12} /> Open WhatsApp Chat
+                </button>
+              )}
             </div>
           </div>
 
-          {/* Quick Stage, Priority & Assignee Controls */}
-          <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
-            {/* Stage Selector */}
-            <div className="flex items-center gap-1.5 bg-[#FFFFFF] border border-[#E5E8ED] px-2.5 py-1 rounded-none shadow-xs">
-              <span className="text-[10px] font-bold uppercase text-[#718096]">Stage:</span>
-              <select
-                value={lead.stage}
-                onChange={(e) => handleStageChange(e.target.value as PipelineStageCode)}
-                disabled={actionLoading}
-                className="text-xs font-bold text-[#153650] bg-transparent focus:outline-none cursor-pointer"
-              >
-                {STAGES.map((s) => (
-                  <option key={s.code} value={s.code}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
+          {/* 2 & 3. Destination, Dates, Travellers & Requirements */}
+          <div className="bg-white border border-[#E5E8ED] p-4 space-y-2.5">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[#153650] border-b border-[#E5E8ED] pb-2 flex items-center gap-1.5">
+              <MapPin size={14} /> Travel Requirements
+            </h2>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div>
+                <span className="text-[10px] text-slate-400 uppercase block">Destination / Route</span>
+                <span className="font-semibold text-slate-800">{routeLabel}</span>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-400 uppercase block">Travellers</span>
+                <span className="font-semibold text-slate-800 inline-flex items-center gap-1">
+                  <Users size={12} /> {pax} Pax
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-400 uppercase block">Travel Date</span>
+                <span className="text-slate-700">
+                  {dossier.travelStartDate ? new Date(dossier.travelStartDate).toLocaleDateString('en-IN') : 'Flexible'}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-400 uppercase block">Estimated Value</span>
+                <span className="font-semibold text-slate-800">
+                  {dossier.expectedValueInr || dossier.estimatedBudgetInr
+                    ? formatInr(dossier.expectedValueInr || dossier.estimatedBudgetInr)
+                    : '—'}
+                </span>
+              </div>
             </div>
+            {dossier.description && (
+              <div className="pt-2 border-t border-slate-100">
+                <span className="text-[10px] text-slate-400 uppercase block mb-1">Original Inquiry Message</span>
+                <p className="text-xs text-slate-700 whitespace-pre-wrap bg-[#F8FAFC] p-2.5 border border-[#E5E8ED]">
+                  {dossier.description}
+                </p>
+              </div>
+            )}
+          </div>
 
-            {/* Priority Selector */}
-            <div className="flex items-center gap-1.5 bg-[#FFFFFF] border border-[#E5E8ED] px-2.5 py-1 rounded-none shadow-xs">
-              <span className="text-[10px] font-bold uppercase text-[#718096]">Priority:</span>
-              <select
-                value={lead.priorityLevel}
-                onChange={(e) => handlePriorityChange(e.target.value as PriorityLevelCode)}
-                disabled={actionLoading}
-                className="text-xs font-bold text-[#153650] bg-transparent focus:outline-none cursor-pointer"
-              >
-                {PRIORITIES.map((p) => (
-                  <option key={p.code} value={p.code}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Assignee Selector */}
-            <div className="flex items-center gap-1.5 bg-[#FFFFFF] border border-[#E5E8ED] px-2.5 py-1 rounded-none shadow-xs">
-              <span className="text-[10px] font-bold uppercase text-[#718096]">Desk:</span>
-              <select
-                value={lead.assignedUserId || 'UNASSIGNED'}
-                onChange={(e) => handleAssigneeChange(e.target.value)}
-                disabled={actionLoading}
-                className="text-xs font-bold text-[#153650] bg-transparent focus:outline-none cursor-pointer"
-              >
-                <option value="UNASSIGNED">Unassigned</option>
-                {allUsers.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.fullName}
-                  </option>
-                ))}
-              </select>
-            </div>
+          {/* 10 & 11. Booking & Payment Summary */}
+          <div className="bg-white border border-[#E5E8ED] p-4 space-y-2.5">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[#153650] border-b border-[#E5E8ED] pb-2 flex items-center gap-1.5">
+              <CreditCard size={14} /> Booking & Payments
+            </h2>
+            {dossier.booking ? (
+              <div className="space-y-2 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Booking Ref</span>
+                  <Link href={`/admin/bookings/${dossier.booking.id}`} className="font-mono font-bold text-[#153650] hover:underline">
+                    {dossier.booking.bookingReference}
+                  </Link>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Status</span>
+                  <span className="font-semibold">{dossier.booking.status}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Total / Paid / Balance</span>
+                  <span className="font-mono">
+                    {formatInr(dossier.booking.totalAmountInr)} / {formatInr(dossier.booking.paidAmountInr)} / {formatInr(dossier.booking.balanceAmountInr)}
+                  </span>
+                </div>
+                {dossier.booking.payments?.length > 0 && (
+                  <div className="pt-2 border-t border-slate-100 space-y-1">
+                    {dossier.booking.payments.map((p: any) => (
+                      <div key={p.id} className="flex justify-between text-[11px] text-slate-600">
+                        <span>{p.paymentReference} ({p.paymentMethod})</span>
+                        <span>{formatInr(p.amount)} · {p.paymentStatus}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-400">No booking created yet. Use "Convert to Booking" or create a quotation first.</p>
+            )}
           </div>
         </div>
 
-        {/* 3-Column Dossier Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          
-          {/* Column 1: Customer Profile & Travel Requirements (4 cols) */}
-          <div className="lg:col-span-4 space-y-5">
-            
-            {/* Customer Contact Card */}
-            <div className="bg-[#FFFFFF] border border-[#E5E8ED] rounded-none p-5 shadow-xs space-y-4">
-              <div className="border-b border-[#E5E8ED] pb-3 flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider font-mono text-[#153650]">
-                  Client Identity & Contact
-                </span>
-                <span className="text-[10px] text-[#718096] font-mono">Verified ID</span>
-              </div>
-
-              <div className="space-y-3 text-xs">
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-[#718096] block">Full Name</span>
-                  <span className="font-bold text-[#153650] text-sm block mt-0.5">{lead.customer?.fullName}</span>
-                </div>
-
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-[#718096] block">Contact Phone</span>
-                  <div className="flex items-center justify-between mt-0.5">
-                    <span className="font-mono font-bold text-[#153650]">
-                      {lead.customer?.phoneCountryCode} {lead.customer?.phoneNumber}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={triggerWhatsApp}
-                      className="px-2 py-0.5 bg-[#F0FDF4] hover:bg-[#DCFCE7] text-[#168653] border border-[#D1F0E0] rounded-none text-[10px] font-bold inline-flex items-center gap-1"
-                    >
-                      <MessageSquare size={11} />
-                      <span>WhatsApp</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-[#718096] block">Email Address</span>
-                  <span className="font-mono text-[#172B45] block mt-0.5">
-                    {lead.customer?.email || 'Not specified'}
-                  </span>
-                </div>
-
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-[#718096] block">City & State</span>
-                  <span className="text-[#172B45] block mt-0.5 font-medium">
-                    {lead.customer?.city || 'Anand'}, Gujarat
-                  </span>
-                </div>
-              </div>
+        {/* Column 2: Quotations, Follow-ups, Notes & Logger */}
+        <div className="space-y-4">
+          {/* Touchpoint Logger */}
+          <div className="bg-white border border-[#E5E8ED] p-4 space-y-3">
+            <div className="flex border-b border-[#E5E8ED] gap-4 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setActiveTab('NOTE')}
+                className={`pb-2 border-b-2 ${activeTab === 'NOTE' ? 'border-[#153650] text-[#153650]' : 'border-transparent text-slate-400'}`}
+              >
+                Add Internal Note
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('FOLLOWUP')}
+                className={`pb-2 border-b-2 ${activeTab === 'FOLLOWUP' ? 'border-[#153650] text-[#153650]' : 'border-transparent text-slate-400'}`}
+              >
+                Schedule Follow-up
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('CALL')}
+                className={`pb-2 border-b-2 ${activeTab === 'CALL' ? 'border-[#153650] text-[#153650]' : 'border-transparent text-slate-400'}`}
+              >
+                Log Call
+              </button>
             </div>
 
-            {/* Service Requirements Dossier Card */}
-            <div className="bg-[#FFFFFF] border border-[#E5E8ED] rounded-none p-5 shadow-xs space-y-4">
-              <div className="border-b border-[#E5E8ED] pb-3 flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider font-mono text-[#153650]">
-                  Travel Scope & Requirements
-                </span>
-                <span className="inline-block px-1.5 py-0.2 rounded-none text-[9px] font-bold uppercase bg-[#F1F5F9] text-[#153650] border border-[#CBD5E1]">
-                  {lead.serviceType}
-                </span>
-              </div>
-
-              {/* Package Details */}
-              {lead.serviceType === 'PACKAGE' && lead.packageDetail && (
-                <div className="space-y-3 text-xs">
-                  <div className="p-3 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none space-y-1">
-                    <span className="text-[10px] font-bold uppercase text-[#718096]">Package Name</span>
-                    <p className="font-bold text-[#153650]">{lead.packageDetail.packageName}</p>
-                    <p className="text-[11px] text-[#718096]">
-                      {lead.packageDetail.duration || '6N/7D'} • {lead.packageDetail.adultsCount} Adults
-                      {(lead.packageDetail.childrenWithBedCount || 0) + (lead.packageDetail.childrenNoBedCount || 0) > 0
-                        ? `, ${(lead.packageDetail.childrenWithBedCount || 0) + (lead.packageDetail.childrenNoBedCount || 0)} Children`
-                        : ''}
-                      {' • '}
-                      {lead.packageDetail.hotelTier}
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
-                      <span className="text-[10px] uppercase font-bold text-[#718096] block">Preferred Date</span>
-                      <span className="font-bold text-[#153650] mt-0.5 block">
-                        {lead.packageDetail.preferredTravelDate || 'Flexible'}
-                      </span>
-                    </div>
-                    <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
-                      <span className="text-[10px] uppercase font-bold text-[#718096] block">Rooms & Vehicle</span>
-                      <span className="font-bold text-[#153650] mt-0.5 block truncate">
-                        {lead.packageDetail.roomsCount || 1} Room(s)
-                      </span>
-                    </div>
-                  </div>
-                  {lead.packageDetail.quotedTotalPriceInr && (
-                    <div className="p-3 bg-[#F0FDF4] border border-[#D1F0E0] rounded-none flex items-center justify-between">
-                      <span className="text-xs font-bold text-[#168653]">Calculated Quote:</span>
-                      <span className="text-sm font-bold font-mono text-[#168653]">
-                        ₹{lead.packageDetail.quotedTotalPriceInr.toLocaleString('en-IN')}
-                      </span>
-                    </div>
-                  )}
-                  {(lead.packageDetail.specialRequests || lead.description) && (
-                    <div className="p-2.5 bg-[#FFFBEB] border border-[#FDE68A] rounded-none text-[11px]">
-                      <span className="text-[10px] uppercase font-bold text-[#92400E] block">Customer Remarks</span>
-                      <p className="text-[#172B45] mt-0.5 whitespace-pre-wrap">
-                        {lead.packageDetail.specialRequests || lead.description}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Flight Details */}
-              {lead.serviceType === 'FLIGHT' && (() => {
-                const details = resolveLeadDisplayDetails(lead);
-                const fd = lead.flightDetail || {};
-                const adults = fd.adultsCount ?? 1;
-                const children = fd.childrenCount ?? 0;
-                const infants = fd.infantsCount ?? 0;
-                const mealLabel =
-                  fd.mealPreferenceCode && fd.mealPreferenceCode !== 'NO_PREFERENCE'
-                    ? `${fd.mealPreferenceCode}${fd.mealPreferenceDescription ? ` — ${fd.mealPreferenceDescription}` : ''}`
-                    : 'No Preference';
-                const assistLabel =
-                  fd.wheelchairAssistanceCode &&
-                  fd.wheelchairAssistanceCode !== 'NO_ASSISTANCE' &&
-                  fd.wheelchairAssistanceCode !== 'NONE'
-                    ? `${fd.wheelchairAssistanceCode}${fd.wheelchairAssistanceDescription ? ` — ${fd.wheelchairAssistanceDescription}` : ''}`
-                    : 'None Required';
-
-                return (
-                  <div className="space-y-3 text-xs">
-                    <div className="p-3 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none space-y-2">
-                      <div className="flex items-center justify-between gap-2 font-bold text-[#153650]">
-                        <span className="truncate">{details.origin || 'Origin'}</span>
-                        <Plane size={14} className="text-[#24689B] shrink-0" />
-                        <span className="truncate text-right">{details.destination || 'Destination'}</span>
-                      </div>
-                      <div className="text-[11px] text-[#718096] flex items-center justify-between">
-                        <span>Trip: <strong className="text-[#153650]">{fd.tripType || 'ONE_WAY'}</strong></span>
-                        <span>Class: <strong className="text-[#153650]">{fd.cabinClass || 'ECONOMY'}</strong></span>
-                      </div>
-                    </div>
-
-                    {/* Multi-city segments if any */}
-                    {details.flightSegments.length > 1 && fd.tripType === 'MULTI_CITY' && (
-                      <div className="p-2.5 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none space-y-1.5">
-                        <span className="text-[10px] uppercase font-bold text-[#718096] block">Multi-City Legs</span>
-                        {details.flightSegments.map((seg) => (
-                          <div key={seg.segmentOrder} className="flex items-center justify-between text-[11px] text-[#153650]">
-                            <span className="font-semibold">
-                              Leg {seg.segmentOrder}: {seg.originAirport} → {seg.destinationAirport}
-                            </span>
-                            <span className="font-mono text-[#718096]">{seg.departureDate}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Dates & Passengers */}
-                    <div className="grid grid-cols-2 gap-2 text-[11px]">
-                      <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
-                        <span className="text-[10px] uppercase font-bold text-[#718096] block">Departure Date</span>
-                        <span className="font-bold text-[#153650] mt-0.5 block font-mono">
-                          {details.departureDate || 'Flexible'}
-                        </span>
-                      </div>
-                      <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
-                        <span className="text-[10px] uppercase font-bold text-[#718096] block">Return Date</span>
-                        <span className="font-bold text-[#153650] mt-0.5 block font-mono">
-                          {fd.tripType === 'ONE_WAY' ? 'One Way' : details.returnDate || 'Flexible'}
-                        </span>
-                      </div>
-                      <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
-                        <span className="text-[10px] uppercase font-bold text-[#718096] block">Total Travellers</span>
-                        <span className="font-bold text-[#153650] mt-0.5 block">
-                          {details.totalPassengers} Pax
-                        </span>
-                      </div>
-                      <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
-                        <span className="text-[10px] uppercase font-bold text-[#718096] block">Pax Breakdown</span>
-                        <span className="font-bold text-[#153650] mt-0.5 block">
-                          {adults}A / {children}C / {infants}I
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Meal & Assistance */}
-                    <div className="grid grid-cols-2 gap-2 text-[11px]">
-                      <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
-                        <span className="text-[10px] uppercase font-bold text-[#718096] block">In-flight Meal</span>
-                        <span className="font-bold text-[#153650] mt-0.5 block" title={mealLabel}>
-                          {mealLabel}
-                        </span>
-                      </div>
-                      <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
-                        <span className="text-[10px] uppercase font-bold text-[#718096] block">Assistance</span>
-                        <span className="font-bold text-[#153650] mt-0.5 block" title={assistLabel}>
-                          {assistLabel}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Passenger Remarks / Special Requirements */}
-                    <div className={`p-2.5 border rounded-none text-[11px] ${
-                      details.specialRemarks
-                        ? 'bg-[#FFFBEB] border-[#FDE68A]'
-                        : 'bg-[#F8FAFC] border-[#E5E8ED]'
-                    }`}>
-                      <span className={`text-[10px] uppercase font-bold block ${
-                        details.specialRemarks ? 'text-[#92400E]' : 'text-[#718096]'
-                      }`}>
-                        Passenger Remarks / Travel Notes
-                      </span>
-                      <p className="text-[#172B45] mt-0.5 whitespace-pre-wrap">
-                        {details.specialRemarks || 'No special remarks submitted.'}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* Visa Details */}
-              {lead.serviceType === 'VISA' && lead.visaDetail && (
-                <div className="space-y-3 text-xs">
-                  <div className="p-3 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none space-y-1">
-                    <span className="text-[10px] font-bold uppercase text-[#718096]">Destination & Category</span>
-                    <p className="font-bold text-[#153650] text-sm">
-                      {lead.visaDetail.destinationCountry} Visa ({lead.visaDetail.visaCategory})
-                    </p>
-                    {lead.visaDetail.visaType && (
-                      <p className="text-[11px] text-[#24689B] font-semibold">
-                        Specific Subtype: {lead.visaDetail.visaType}
-                      </p>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
-                      <span className="text-[10px] uppercase font-bold text-[#718096] block">Travel Date</span>
-                      <span className="font-bold text-[#153650] font-mono">{lead.visaDetail.plannedTravelDate || 'Tentative'}</span>
-                    </div>
-                    <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
-                      <span className="text-[10px] uppercase font-bold text-[#718096] block">Applicants</span>
-                      <span className="font-bold text-[#153650]">{lead.visaDetail.applicantCount || 1} Persons</span>
-                    </div>
-                  </div>
-                  {(lead.visaDetail.specialCircumstances || lead.visaDetail.travelPurpose) && (
-                    <div className="p-2.5 bg-[#FFFBEB] border border-[#FDE68A] rounded-none text-[11px]">
-                      <span className="text-[10px] uppercase font-bold text-[#92400E] block">Visa Remarks</span>
-                      <p className="text-[#172B45] mt-0.5 whitespace-pre-wrap">
-                        {lead.visaDetail.specialCircumstances || lead.visaDetail.travelPurpose}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Custom Holiday Details */}
-              {lead.serviceType === 'CUSTOM_HOLIDAY' && lead.customHolidayDetail && (
-                <div className="space-y-3 text-xs">
-                  <div className="p-3 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none space-y-1">
-                    <span className="text-[10px] font-bold uppercase text-[#718096]">Destinations</span>
-                    <p className="font-bold text-[#153650] text-sm">{lead.customHolidayDetail.destinations}</p>
-                    <p className="text-[11px] text-[#718096]">
-                      {lead.customHolidayDetail.adultsCount}A / {lead.customHolidayDetail.childrenCount}C / {lead.customHolidayDetail.infantsCount}I • {lead.customHolidayDetail.hotelCategory?.replace('_', ' ')} • {lead.customHolidayDetail.mealPlan}
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
-                      <span className="text-[10px] uppercase font-bold text-[#718096] block">Departure</span>
-                      <span className="font-bold text-[#153650] font-mono">{lead.customHolidayDetail.departureDate || 'Flexible'}</span>
-                    </div>
-                    <div className="p-2 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none">
-                      <span className="text-[10px] uppercase font-bold text-[#718096] block">Return</span>
-                      <span className="font-bold text-[#153650] font-mono">{lead.customHolidayDetail.returnDate || 'Flexible'}</span>
-                    </div>
-                  </div>
-                  {lead.customHolidayDetail.specialRequirements && (
-                    <div className="p-2.5 bg-[#FFFBEB] border border-[#FDE68A] rounded-none text-[11px]">
-                      <span className="text-[10px] uppercase font-bold text-[#92400E] block">Special Remarks</span>
-                      <p className="text-[#172B45] mt-0.5 whitespace-pre-wrap">
-                        {lead.customHolidayDetail.specialRequirements}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Travel Insurance Details & Confidentiality Badge */}
-              {lead.serviceType === 'TRAVEL_INSURANCE' && lead.insuranceDetail && (
-                <div className="space-y-3 text-xs">
-                  <div className="p-3 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none space-y-1">
-                    <span className="text-[10px] font-bold uppercase text-[#718096]">Destination & Travel Date</span>
-                    <p className="font-bold text-[#153650] text-sm">
-                      {lead.insuranceDetail.destinationCountry}
-                    </p>
-                    <p className="text-[11px] text-[#718096]">
-                      Departure: {lead.insuranceDetail.departureDate} • DOB: {lead.insuranceDetail.dateOfBirth}
-                    </p>
-                  </div>
-
-                  {lead.insuranceDetail.hasPreExistingDisease && (
-                    <div className="p-3 bg-[#FEF2F2] border border-[#FCDAD7] rounded-none space-y-1.5 text-[#D54747]">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-[10px] uppercase font-mono tracking-wider">
-                          Declared Pre-Existing Condition
-                        </span>
-                        <span className="px-1.5 py-0.2 bg-[#FFFFFF] border border-[#FCDAD7] text-[#D54747] text-[9px] font-bold">
-                          Confidential
-                        </span>
-                      </div>
-                      <p className="text-xs text-[#172B45] font-medium leading-relaxed">
-                        {lead.insuranceDetail.preExistingDiseaseDetails}
-                      </p>
-                      <span className="text-[9px] text-[#718096] block italic">
-                        Access restricted to authorized insurance underwriting desk.
-                      </span>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-          </div>
-
-          {/* Column 2: Touchpoint Logger & Activity Timeline (5 cols) */}
-          <div className="lg:col-span-5 space-y-5">
-            
-            {/* Record Touchpoint Card */}
-            <div className="bg-[#FFFFFF] border border-[#E5E8ED] rounded-none p-5 shadow-xs space-y-4">
-              <div className="border-b border-[#E5E8ED] pb-3 flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider font-mono text-[#153650]">
-                  Record Operations Touchpoint
-                </span>
-                <span className="text-[10px] text-[#718096]">Audit Stamped</span>
-              </div>
-
-              {/* Tabs */}
-              <div className="flex border-b border-[#E5E8ED]">
+            {activeTab === 'NOTE' && (
+              <form onSubmit={submitNote} className="space-y-2">
+                <textarea
+                  rows={3}
+                  value={generalNote}
+                  onChange={(e) => setGeneralNote(e.target.value)}
+                  placeholder="Write an internal staff note..."
+                  className="w-full p-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] focus:outline-none"
+                />
                 <button
-                  type="button"
-                  onClick={() => setActiveTab('CALL')}
-                  className={`px-3 py-2 text-xs font-bold border-b-2 transition-colors ${
-                    activeTab === 'CALL'
-                      ? 'border-[#24689B] text-[#153650] bg-[#F8FAFC]'
-                      : 'border-transparent text-[#718096] hover:text-[#153650]'
-                  }`}
+                  type="submit"
+                  disabled={actionLoading || !generalNote.trim()}
+                  className="px-3 py-1.5 bg-[#153650] text-white text-xs font-semibold disabled:opacity-50"
                 >
-                  Log Phone Call
+                  Save Note
                 </button>
+              </form>
+            )}
+
+            {activeTab === 'FOLLOWUP' && (
+              <form onSubmit={submitFollowUp} className="space-y-2">
+                <input
+                  type="datetime-local"
+                  required
+                  value={followUpDate}
+                  onChange={(e) => setFollowUpDate(e.target.value)}
+                  className="w-full p-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED]"
+                />
+                <input
+                  type="text"
+                  value={followUpNote}
+                  onChange={(e) => setFollowUpNote(e.target.value)}
+                  placeholder="Follow-up checkpoint summary..."
+                  className="w-full p-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED]"
+                />
                 <button
-                  type="button"
-                  onClick={() => setActiveTab('NOTE')}
-                  className={`px-3 py-2 text-xs font-bold border-b-2 transition-colors ${
-                    activeTab === 'NOTE'
-                      ? 'border-[#24689B] text-[#153650] bg-[#F8FAFC]'
-                      : 'border-transparent text-[#718096] hover:text-[#153650]'
-                  }`}
-                >
-                  General Note
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('FOLLOWUP')}
-                  className={`px-3 py-2 text-xs font-bold border-b-2 transition-colors ${
-                    activeTab === 'FOLLOWUP'
-                      ? 'border-[#24689B] text-[#153650] bg-[#F8FAFC]'
-                      : 'border-transparent text-[#718096] hover:text-[#153650]'
-                  }`}
+                  type="submit"
+                  disabled={actionLoading || !followUpDate}
+                  className="px-3 py-1.5 bg-[#153650] text-white text-xs font-semibold disabled:opacity-50"
                 >
                   Schedule Follow-up
                 </button>
-              </div>
+              </form>
+            )}
 
-              {/* Form Tab 1: Call */}
-              {activeTab === 'CALL' && (
-                <form onSubmit={submitCall} className="space-y-3">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">Duration</label>
-                      <select
-                        value={callDuration}
-                        onChange={(e) => setCallDuration(e.target.value)}
-                        className="w-full text-xs font-medium bg-[#F8FAFC] border border-[#E5E8ED] px-2 py-1.5 rounded-none"
-                      >
-                        <option value="60">1 Minute</option>
-                        <option value="300">5 Minutes</option>
-                        <option value="600">10 Minutes</option>
-                        <option value="1200">20 Minutes</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">Outcome</label>
-                      <select
-                        value={callOutcome}
-                        onChange={(e) => setCallOutcome(e.target.value as any)}
-                        className="w-full text-xs font-medium bg-[#F8FAFC] border border-[#E5E8ED] px-2 py-1.5 rounded-none"
-                      >
-                        <option value="CONNECTED">Connected / Discussed</option>
-                        <option value="BUSY">Line Busy</option>
-                        <option value="UNANSWERED">Ringing / Unanswered</option>
-                        <option value="CALLBACK_REQUESTED">Callback Requested</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">Call Notes & Summary</label>
-                    <textarea
-                      rows={2}
-                      value={callNotes}
-                      onChange={(e) => setCallNotes(e.target.value)}
-                      placeholder="Discussed travel dates, hotel preferences, passenger meal requests..."
-                      className="w-full text-xs bg-[#F8FAFC] border border-[#E5E8ED] p-2.5 rounded-none focus:outline-none focus:bg-[#FFFFFF] focus:border-[#24689B]"
-                    />
-                  </div>
-
-                  <div className="flex justify-end">
-                    <button
-                      type="submit"
-                      disabled={actionLoading}
-                      className="px-4 py-1.5 bg-[#153650] hover:bg-[#24689B] text-[#FFFFFF] text-xs font-bold rounded-none transition-colors"
-                    >
-                      Save Call Log
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {/* Form Tab 2: Note */}
-              {activeTab === 'NOTE' && (
-                <form onSubmit={submitNote} className="space-y-3">
-                  <div>
-                    <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">Internal Team Note</label>
-                    <textarea
-                      rows={3}
-                      required
-                      value={generalNote}
-                      onChange={(e) => setGeneralNote(e.target.value)}
-                      placeholder="Add an internal observation, dietary request, or passport renewal status..."
-                      className="w-full text-xs bg-[#F8FAFC] border border-[#E5E8ED] p-2.5 rounded-none focus:outline-none focus:bg-[#FFFFFF] focus:border-[#24689B]"
-                    />
-                  </div>
-                  <div className="flex justify-end">
-                    <button
-                      type="submit"
-                      disabled={actionLoading}
-                      className="px-4 py-1.5 bg-[#153650] hover:bg-[#24689B] text-[#FFFFFF] text-xs font-bold rounded-none transition-colors"
-                    >
-                      Save Note
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {/* Form Tab 3: Follow-up */}
-              {activeTab === 'FOLLOWUP' && (
-                <form onSubmit={submitFollowUp} className="space-y-3">
-                  <div>
-                    <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">Target Checkpoint Date</label>
-                    <input
-                      type="date"
-                      required
-                      value={followUpDate}
-                      onChange={(e) => setFollowUpDate(e.target.value)}
-                      className="w-full text-xs bg-[#F8FAFC] border border-[#E5E8ED] p-2 rounded-none focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">Follow-up Goal</label>
-                    <input
-                      type="text"
-                      value={followUpNote}
-                      onChange={(e) => setFollowUpNote(e.target.value)}
-                      placeholder="e.g. Call back after client reviews Kerala hotel tiers"
-                      className="w-full text-xs bg-[#F8FAFC] border border-[#E5E8ED] p-2 rounded-none focus:outline-none"
-                    />
-                  </div>
-                  <div className="flex justify-end">
-                    <button
-                      type="submit"
-                      disabled={actionLoading}
-                      className="px-4 py-1.5 bg-[#153650] hover:bg-[#24689B] text-[#FFFFFF] text-xs font-bold rounded-none transition-colors"
-                    >
-                      Schedule Task
-                    </button>
-                  </div>
-                </form>
-              )}
-            </div>
-
-            {/* Historical Activity Audit Timeline Card */}
-            <div className="bg-[#FFFFFF] border border-[#E5E8ED] rounded-none p-5 shadow-xs space-y-4">
-              <div className="border-b border-[#E5E8ED] pb-3 flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider font-mono text-[#153650]">
-                  Activity Trail & Milestones
-                </span>
-                <span className="text-xs font-mono font-bold text-[#718096]">{activities.length} Events</span>
-              </div>
-
-              <div className="space-y-3 max-h-96 overflow-y-auto crm-scrollbar pr-1">
-                {activities.length === 0 ? (
-                  <p className="text-xs text-[#718096] py-6 text-center">No recorded activity touchpoints yet.</p>
-                ) : (
-                  activities.map((act) => (
-                    <div key={act.id} className="p-3 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none space-y-1 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-[#153650]">{act.title}</span>
-                        <span className="text-[10px] font-mono text-[#718096]">
-                          {new Date(act.createdAt).toLocaleString('en-US', {
-                            month: 'short',
-                            day: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                      </div>
-                      <p className="text-[#172B45] text-xs leading-relaxed">{act.description}</p>
-                      <span className="text-[10px] text-[#718096] block pt-1">By {act.userName}</span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-          </div>
-
-          {/* Column 3: Commercial Proposals & Quotations (3 cols) */}
-          <div className="lg:col-span-3 space-y-5">
-            <div className="bg-[#FFFFFF] border border-[#E5E8ED] rounded-none p-5 shadow-xs space-y-4">
-              <div className="border-b border-[#E5E8ED] pb-3 flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider font-mono text-[#153650]">
-                  Quotations & Proposals
-                </span>
-                <Link
-                  href={`/admin/quotations/create?leadId=${lead.id}&customerId=${lead.customerId || ''}&customerName=${encodeURIComponent(lead.customerName || '')}&customerPhone=${encodeURIComponent(lead.customerPhone || '')}&destination=${encodeURIComponent(lead.destination || '')}`}
-                  className="text-[11px] font-bold text-[#168653] hover:underline inline-flex items-center gap-1"
-                >
-                  <Plus size={12} />
-                  <span>Draft Quote</span>
-                </Link>
-              </div>
-
-              {quotations.length === 0 ? (
-                <div className="p-4 border border-dashed border-[#E5E8ED] text-center space-y-2 rounded-none">
-                  <p className="text-xs text-[#718096]">No formal PDF quotes generated for this enquiry.</p>
-                  <Link
-                    href={`/admin/quotations/create?leadId=${lead.id}&customerId=${lead.customerId || ''}&customerName=${encodeURIComponent(lead.customerName || '')}&customerPhone=${encodeURIComponent(lead.customerPhone || '')}&destination=${encodeURIComponent(lead.destination || '')}`}
-                    className="inline-block px-3 py-1 bg-[#168653] text-[#FFFFFF] text-xs font-bold rounded-none hover:bg-[#126b42] transition-colors"
+            {activeTab === 'CALL' && (
+              <form onSubmit={submitCall} className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={callOutcome}
+                    onChange={(e) => setCallOutcome(e.target.value as any)}
+                    className="p-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED]"
                   >
-                    Draft Quotation
-                  </Link>
+                    <option value="CONNECTED">Connected</option>
+                    <option value="CALLBACK_REQUESTED">Callback Requested</option>
+                    <option value="BUSY">Busy</option>
+                    <option value="UNANSWERED">Unanswered</option>
+                  </select>
+                  <input
+                    type="number"
+                    value={callDuration}
+                    onChange={(e) => setCallDuration(e.target.value)}
+                    placeholder="Duration (sec)"
+                    className="p-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED]"
+                  />
                 </div>
-              ) : (
-                <div className="space-y-3">
-                  {quotations.map((q) => (
-                    <div key={q.id} className="p-3 bg-[#F8FAFC] border border-[#E5E8ED] rounded-none space-y-1.5 text-xs">
-                      <div className="flex items-center justify-between font-bold text-[#153650]">
-                        <span>{q.quotationReference}</span>
-                        <span className="text-[#168653] font-mono">₹{q.totalAmountInr?.toLocaleString('en-IN')}</span>
-                      </div>
-                      <p className="text-[11px] text-[#718096]">{q.packageTitle || 'Bespoke Itinerary'}</p>
-                      <Link
-                        href={`/quotation/${q.quotationReference}`}
-                        target="_blank"
-                        className="text-xs font-bold text-[#24689B] hover:underline inline-flex items-center gap-1 pt-1"
-                      >
-                        <span>View Client PDF Proposal</span>
-                        <ExternalLink size={11} />
-                      </Link>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Quick Links Card */}
-            <div className="bg-[#FFFFFF] border border-[#E5E8ED] rounded-none p-4 shadow-xs space-y-2 text-xs">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#718096] block font-mono">
-                Admin Quick Links
-              </span>
-              <div className="space-y-1">
-                <Link
-                  href="/admin/leads"
-                  className="block p-2 bg-[#F8FAFC] hover:bg-[#E5E8ED] text-[#153650] font-semibold transition-colors"
+                <input
+                  type="text"
+                  value={callNotes}
+                  onChange={(e) => setCallNotes(e.target.value)}
+                  placeholder="Call summary..."
+                  className="w-full p-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED]"
+                />
+                <button
+                  type="submit"
+                  disabled={actionLoading}
+                  className="px-3 py-1.5 bg-[#153650] text-white text-xs font-semibold disabled:opacity-50"
                 >
-                  ← Back to Lead Pipeline
-                </Link>
-                <Link
-                  href="/admin/users"
-                  className="block p-2 bg-[#F8FAFC] hover:bg-[#E5E8ED] text-[#153650] font-semibold transition-colors"
-                >
-                  Staff Workload Allocations
-                </Link>
-                <Link
-                  href="/admin/google-sheets"
-                  className="block p-2 bg-[#F8FAFC] hover:bg-[#E5E8ED] text-[#153650] font-semibold transition-colors"
-                >
-                  Google Sheets Live Outbox
-                </Link>
-              </div>
-            </div>
-
+                  Log Call
+                </button>
+              </form>
+            )}
           </div>
 
+          {/* 9. Quotations */}
+          <div className="bg-white border border-[#E5E8ED] p-4 space-y-2">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[#153650] border-b border-[#E5E8ED] pb-2 flex items-center gap-1.5">
+              <FileText size={14} /> Quotations ({dossier.quotations?.length || 0})
+            </h2>
+            {dossier.quotations?.length ? (
+              <div className="space-y-2">
+                {dossier.quotations.map((q: any) => (
+                  <Link
+                    key={q.id}
+                    href={`/admin/quotations/${q.id}`}
+                    className="block p-2.5 border border-[#E5E8ED] hover:bg-[#F8FAFC] text-xs"
+                  >
+                    <div className="flex justify-between font-bold text-[#153650]">
+                      <span className="font-mono">{q.quotationReference}</span>
+                      <span>{formatInr(q.totalAmountInr)}</span>
+                    </div>
+                    <div className="flex justify-between text-[11px] text-slate-500 mt-1">
+                      <span>{q.title}</span>
+                      <span>{q.status}</span>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-400">No quotations generated for this inquiry yet.</p>
+            )}
+          </div>
+
+          {/* 8. Follow-ups */}
+          <div className="bg-white border border-[#E5E8ED] p-4 space-y-2">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[#153650] border-b border-[#E5E8ED] pb-2 flex items-center gap-1.5">
+              <Calendar size={14} /> Follow-ups & Reminders ({dossier.followUps?.length || 0})
+            </h2>
+            {dossier.followUps?.length ? (
+              <div className="space-y-2 max-h-56 overflow-y-auto">
+                {dossier.followUps.map((f: any) => (
+                  <div key={f.id} className="p-2 border border-[#E5E8ED] text-xs">
+                    <div className="flex justify-between font-semibold text-slate-800">
+                      <span>{f.title}</span>
+                      <span className="text-[10px] px-1.5 py-0.5 bg-slate-100">{f.status}</span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Due: {new Date(f.dueDate).toLocaleString('en-IN')} · {f.user?.fullName || 'Unassigned'}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-400">No follow-ups scheduled.</p>
+            )}
+          </div>
         </div>
 
-      </main>
+        {/* Column 3: WhatsApp History, Internal Notes, Comms & Timeline */}
+        <div className="space-y-4">
+          {/* 5. WhatsApp Conversation History */}
+          <div className="bg-white border border-[#E5E8ED] p-4 space-y-2">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[#168653] border-b border-[#E5E8ED] pb-2 flex items-center gap-1.5">
+              <MessageSquare size={14} /> WhatsApp History ({whatsappMessages.length})
+            </h2>
+            {whatsappMessages.length > 0 ? (
+              <div className="space-y-2 max-h-56 overflow-y-auto">
+                {whatsappMessages.map((m: any) => (
+                  <div
+                    key={m.id}
+                    className={`p-2 text-xs border ${
+                      m.direction === 'INBOUND' ? 'bg-slate-50 border-slate-200' : 'bg-emerald-50 border-emerald-200'
+                    }`}
+                  >
+                    <div className="flex justify-between text-[10px] text-slate-500 mb-0.5">
+                      <span className="font-bold">{m.senderName || m.senderType} ({m.direction})</span>
+                      <span>{new Date(m.createdAt).toLocaleString('en-IN')}</span>
+                    </div>
+                    <p className="text-slate-800 whitespace-pre-wrap">{m.content}</p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-400">No WhatsApp messages linked to this inquiry.</p>
+            )}
+          </div>
+
+          {/* 6. Internal Notes */}
+          <div className="bg-white border border-[#E5E8ED] p-4 space-y-2">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[#153650] border-b border-[#E5E8ED] pb-2">
+              Internal Staff Notes ({internalNotes.length})
+            </h2>
+            {internalNotes.length > 0 ? (
+              <div className="space-y-2 max-h-44 overflow-y-auto">
+                {internalNotes.map((n: any) => (
+                  <div key={n.id} className="p-2 bg-amber-50/50 border border-amber-200 text-xs">
+                    <p className="text-slate-800">{n.description}</p>
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      {n.user?.fullName || 'Staff'} · {new Date(n.createdAt).toLocaleString('en-IN')}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-400">No internal notes yet.</p>
+            )}
+          </div>
+
+          {/* 4 & 12. Communication Logs & Timeline */}
+          <div className="bg-white border border-[#E5E8ED] p-4 space-y-2">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[#153650] border-b border-[#E5E8ED] pb-2 flex items-center gap-1.5">
+              <Clock size={14} /> Inquiry Timeline ({(dossier.activities?.length || 0) + (dossier.customerUpdates?.length || 0)})
+            </h2>
+            <div className="space-y-2 max-h-72 overflow-y-auto">
+              {(dossier.activities || []).map((a: any) => (
+                <div key={a.id} className="p-2 border-l-2 border-[#153650] bg-[#F8FAFC] text-xs">
+                  <div className="flex justify-between text-[10px] text-slate-500">
+                    <span className="font-bold text-[#153650]">{a.activityType}</span>
+                    <span>{new Date(a.createdAt).toLocaleString('en-IN')}</span>
+                  </div>
+                  <p className="text-slate-700 mt-0.5">{a.description}</p>
+                </div>
+              ))}
+              {(dossier.customerUpdates || []).map((u: any) => (
+                <div key={u.id} className="p-2 border-l-2 border-blue-500 bg-blue-50/40 text-xs">
+                  <div className="flex justify-between text-[10px] text-slate-500">
+                    <span className="font-bold text-blue-800">{u.channel} · {u.status}</span>
+                    <span>{new Date(u.createdAt).toLocaleString('en-IN')}</span>
+                  </div>
+                  <p className="text-slate-700 mt-0.5">{u.subject || u.messageContent}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
-

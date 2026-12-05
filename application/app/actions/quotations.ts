@@ -38,8 +38,12 @@ export async function getQuotationsDashboardAction(filters?: {
     try {
       const dbQ = await prisma.quotation.findMany({
         where: { isDeleted: false },
-        include: { customer: true, createdByUser: true },
+        include: {
+          customer: { select: { id: true, fullName: true, phoneNumber: true, email: true } },
+          createdByUser: { select: { id: true, fullName: true, email: true } },
+        },
         orderBy: { createdAt: 'desc' },
+        take: 200,
       });
       dbQuotes = dbQ.map((q) => ({
         id: q.id,

@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { prisma } from '@/lib/prisma';
 import { googleSheetsSync } from '@/lib/integrations/google-sheets';
+import { createLeadWithUniqueReference } from '@/lib/crm/reference-generator';
 import { sendCustomerWhatsApp } from '@/lib/integrations/whatsapp-service';
 import { processIncomingWhatsAppMessage } from './bot-engine';
 import { syncWhatsAppPartialProgressToDb } from './crm-db-sync';
@@ -610,10 +611,8 @@ async function processInboundMessage(params: {
   if (!conversation) {
     let leadId: string | null = null;
     if (customer) {
-      const referenceId = `WA-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
-      const lead = await prisma.lead.create({
+      const lead = await createLeadWithUniqueReference('WP-LEAD', () => ({
         data: {
-          referenceId,
           serviceType: 'GENERAL',
           stage: 'NEW',
           priorityLevel: 'MEDIUM',
@@ -622,7 +621,7 @@ async function processInboundMessage(params: {
           title: `WhatsApp Enquiry - ${displayName}`,
           description: textContent,
         },
-      });
+      }));
       leadId = lead.id;
 
       // Best-effort real-time Google Sheets sync for new WhatsApp lead

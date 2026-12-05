@@ -25,6 +25,9 @@ import {
   sendInboxMessageReply,
   createManualEnquiry,
   getCrmAnalyticsMetrics,
+  getUnifiedInquiriesPaginated,
+  getInquiryDossierById,
+  UnifiedInquiriesQuery,
   sanitizeRecord,
   CreateCustomerInput,
   CreateLeadInput,
@@ -381,11 +384,39 @@ export async function convertLeadToBookingAction(
 
 export async function getActiveStaffUsersAction() {
   try {
+    await getStaffUserContext();
     const staffList = await getActiveStaffUsersList();
     return { success: true, data: staffList };
   } catch (err: any) {
     console.error('[getActiveStaffUsersAction error]:', err);
     return { success: false, error: err.message || 'Failed to retrieve active staff', data: [] };
+  }
+}
+
+export async function getUnifiedInquiriesAction(query: UnifiedInquiriesQuery = {}) {
+  try {
+    const staff = await getStaffUserContext('leads.view');
+    const data = await getUnifiedInquiriesPaginated(query, staff);
+    return { success: true, data };
+  } catch (err: any) {
+    console.error('[getUnifiedInquiriesAction error]:', err);
+    return {
+      success: false,
+      error: err.message || 'Failed to load inquiries',
+      data: { items: [], total: 0, page: 1, pageSize: 25, totalPages: 1 },
+    };
+  }
+}
+
+export async function getInquiryDossierAction(leadId: string) {
+  try {
+    await getStaffUserContext('leads.view');
+    const dossier = await getInquiryDossierById(leadId);
+    if (!dossier) return { success: false, error: 'Inquiry not found' };
+    return { success: true, data: dossier };
+  } catch (err: any) {
+    console.error('[getInquiryDossierAction error]:', err);
+    return { success: false, error: err.message || 'Failed to load inquiry dossier' };
   }
 }
 
@@ -591,17 +622,58 @@ export async function updateInboxStatusAction(conversationId: string, status: In
 
 export async function assignInboxConversationAction(conversationId: string, assignedUserId: string | null) {
   try {
+    await getStaffUserContext('leads.assign');
+    let validUserId: string | null = null;
+    if (assignedUserId && assignedUserId !== 'UNASSIGNED') {
+      const targetUser = await prisma.user.findFirst({
+        where: { id: assignedUserId, status: 'ACTIVE', isDeleted: false },
+        select: { id: true },
+      });
+      if (!targetUser) {
+        return { success: false, error: 'Selected staff member is not active or does not exist.' };
+      }
+      validUserId = targetUser.id;
+    }
+
     const updated = await prisma.inboxConversation.update({
       where: { id: conversationId },
-      data: { assignedUserId },
+      data: { assignedUserId: validUserId },
+      include: { assignedTo: { select: { id: true, fullName: true, email: true } } },
     });
     try {
       revalidatePath('/admin/inbox');
+      revalidatePath('/admin/wp-leads');
     } catch {}
     return { success: true, data: sanitizeRecord(updated) };
   } catch (err: any) {
     console.error('[assignInboxConversationAction error]:', err);
     return { success: false, error: err.message || 'Failed to assign conversation' };
+  }
+}
+
+export async function assignBookingManagerAction(bookingId: string, managedByUserId: string) {
+  try {
+    await getStaffUserContext('bookings.edit');
+    const targetUser = await prisma.user.findFirst({
+      where: { id: managedByUserId, status: 'ACTIVE', isDeleted: false },
+      select: { id: true, fullName: true },
+    });
+    if (!targetUser) {
+      return { success: false, error: 'Selected staff member is not active or does not exist.' };
+    }
+    const updated = await prisma.booking.update({
+      where: { id: bookingId },
+      data: { managedByUserId: targetUser.id },
+      select: { id: true, managedByUserId: true, managedBy: { select: { id: true, fullName: true } } },
+    });
+    try {
+      revalidatePath('/admin/bookings');
+      revalidatePath(`/admin/bookings/${bookingId}`);
+    } catch {}
+    return { success: true, data: sanitizeRecord(updated) };
+  } catch (err: any) {
+    console.error('[assignBookingManagerAction error]:', err);
+    return { success: false, error: err.message || 'Failed to assign booking manager' };
   }
 }
 

@@ -121,7 +121,6 @@ function AdminSidebarInner({
         { label: 'Staff Tasks', href: '/admin/tasks' },
         { label: 'Follow-ups & Reminders', href: '/admin/follow-ups' },
         { label: 'Customer Segments', href: '/admin/customers/segments' },
-        { label: 'Customer Activity', href: '/admin/activity' },
       ],
     },
     {

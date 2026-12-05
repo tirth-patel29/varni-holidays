@@ -854,6 +854,7 @@ export async function getCustomersAction() {
     const dbCustomers = await prisma.customer.findMany({
       where: { isDeleted: false },
       orderBy: { createdAt: 'desc' },
+      take: 150,
     });
     if (dbCustomers && dbCustomers.length > 0) {
       return dbCustomers.map((c) => ({
@@ -937,11 +938,12 @@ export async function getQuotationsAction(leadId?: string) {
     const dbQuotations = await prisma.quotation.findMany({
       where: whereClause,
       include: {
-        customer: true,
-        createdByUser: true,
+        customer: { select: { id: true, fullName: true, email: true, phoneCountryCode: true, phoneNumber: true } },
+        createdByUser: { select: { id: true, fullName: true, email: true } },
         lineItems: true,
       },
       orderBy: { createdAt: 'desc' },
+      take: 150,
     });
     const mappedDbQuotes = (dbQuotations || []).map((q) => {
       const snap = q.pricingSnapshotJson as any;

@@ -622,9 +622,14 @@ export async function getBookingsAction(customerId?: string) {
         customer: { select: { id: true, fullName: true, phoneNumber: true, email: true } },
         managedBy: { select: { id: true, fullName: true } },
         lead: { select: { id: true, referenceId: true, serviceType: true, destination: true, title: true } },
-        payments: { orderBy: { createdAt: 'desc' } },
+        payments: {
+          select: { id: true, paymentReference: true, transactionReference: true, amount: true, paymentMethod: true, paymentStatus: true, receivedDate: true, createdAt: true },
+          orderBy: { createdAt: 'desc' },
+          take: 10,
+        },
       },
       orderBy: { createdAt: 'desc' },
+      take: 150,
     });
 
     const mapped = dbBookings.map((b) => ({

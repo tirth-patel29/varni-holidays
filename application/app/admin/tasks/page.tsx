@@ -87,22 +87,16 @@ export default function StaffTasksPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [tRes, lRes] = await Promise.all([
-        getStaffTasksAction({
-          viewTab,
-          status: statusFilter,
-          priority: priorityFilter,
-          assignedToId: assigneeFilter,
-        }),
-        getUnifiedLeadsAction({}),
-      ]);
+      const tRes = await getStaffTasksAction({
+        viewTab,
+        status: statusFilter,
+        priority: priorityFilter,
+        assignedToId: assigneeFilter,
+      });
 
       if (tRes.success && tRes.data) {
         setTasks(tRes.data.tasks || []);
         setCounts(tRes.data.counts || { total: 0, myTasks: 0, assignedByMe: 0, today: 0, overdue: 0, completed: 0 });
-      }
-      if (lRes.success && lRes.data) {
-        setLeadsList(lRes.data || []);
       }
     } catch (err) {
       console.error('Failed to load tasks:', err);
@@ -110,6 +104,16 @@ export default function StaffTasksPage() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (showCreateModal && leadsList.length === 0) {
+      getUnifiedLeadsAction({ take: 50 } as any)
+        .then((lRes) => {
+          if (lRes.success && lRes.data) setLeadsList(lRes.data || []);
+        })
+        .catch(() => {});
+    }
+  }, [showCreateModal, leadsList.length]);
 
   useEffect(() => {
     loadData();

@@ -85,16 +85,9 @@ export default function FollowUpsWorkspacePage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [fRes, lRes] = await Promise.all([
-        getFollowUpsDashboardAction({ userId: userFilter }),
-        getUnifiedLeadsAction({}),
-      ]);
-
+      const fRes = await getFollowUpsDashboardAction({ userId: userFilter });
       if (fRes.success && fRes.data) {
         setData(fRes.data);
-      }
-      if (lRes.success && lRes.data) {
-        setLeads(lRes.data);
       }
     } catch (err) {
       console.error('Failed to load follow-ups:', err);
@@ -106,6 +99,16 @@ export default function FollowUpsWorkspacePage() {
   useEffect(() => {
     loadData();
   }, [userFilter]);
+
+  useEffect(() => {
+    if (showCreateModal && leads.length === 0) {
+      getUnifiedLeadsAction({ take: 50 } as any)
+        .then((lRes) => {
+          if (lRes.success && lRes.data) setLeads(lRes.data);
+        })
+        .catch(() => {});
+    }
+  }, [showCreateModal, leads.length]);
 
   const handleComplete = async (id: string) => {
     setCompletingId(id);

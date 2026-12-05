@@ -107,6 +107,7 @@ async function routeIncomingWhatsAppMessage(
     lower.includes('status') ||
     lower.includes('track') ||
     /^(?:PKG|FLT|VIS|HOL|INS)-\d{8}-\d{4}$/i.test(text) ||
+    /^WP-LEAD-\d{8}-\d{4}$/i.test(text) ||
     /^VH-BKG-\d{6}-\d{4}$/i.test(text) ||
     /^VH-QUO-\d{6}-\d{4}$/i.test(text)
   ) {
