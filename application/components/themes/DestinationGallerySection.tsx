@@ -92,6 +92,7 @@ export default function DestinationGallerySection() {
                 src={activePhoto.url}
                 alt={activePhoto.title}
                 fill
+                sizes="(max-width: 768px) 100vw, 896px"
                 className="object-cover"
               />
               <button

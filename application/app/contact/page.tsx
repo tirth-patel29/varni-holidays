@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import CountryPhoneInput from '@/components/CountryPhoneInput';
 import EnquirySuccessModal from '@/components/EnquirySuccessModal';
 import { COMPANY_CONTACT } from '@/lib/config/contact';
+import { safeSubmitContactEnquiry } from '@/lib/enquirySubmitter';
 
 export default function ContactPage() {
   const [formData, setFormData] = useState({
@@ -40,22 +41,21 @@ export default function ContactPage() {
         throw new Error('Please enter a valid phone number.');
       }
 
-      // Simulate contact submission / call action
-      const response = await fetch('/api/packages/kerala-price', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          hotelTier: 'STANDARD',
-          paxCount: 2,
-          travelDate: new Date(Date.now() + 86400000 * 14).toISOString().split('T')[0],
-        }),
+      const result = await safeSubmitContactEnquiry({
+        fullName: formData.fullName.trim(),
+        email: formData.email.trim(),
+        phoneCountryCode: formData.phoneCountryCode,
+        phoneNumber: formData.phoneNumber.trim(),
+        serviceInterest: formData.serviceInterest,
+        message: formData.message.trim(),
       });
 
-      // Generate a client contact reference
-      const refId = `CON-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+      if (!result.success || !result.referenceId) {
+        throw new Error(result.error || 'Unable to save your enquiry. Please try again.');
+      }
 
       setSuccessData({
-        referenceId: refId,
+        referenceId: result.referenceId,
         customerName: formData.fullName,
         serviceType: 'Contact',
         details: {

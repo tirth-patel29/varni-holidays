@@ -1,6 +1,8 @@
 'use server';
 
+import { headers } from 'next/headers';
 import { prisma } from '@/lib/prisma';
+import { checkRateLimit } from '@/lib/auth/rate-limit';
 import { NewsletterSubscriptionSchema } from '@/lib/validation/schemas';
 import { sendCustomerEmail, buildNewsletterWelcomeEmailHtml } from '@/lib/integrations/email-service';
 
@@ -13,6 +15,20 @@ export interface NewsletterResult {
 
 export async function subscribeNewsletterAction(emailInput: unknown): Promise<NewsletterResult> {
   try {
+    let ip = 'unknown';
+    try {
+      const h = headers();
+      ip = h.get('x-forwarded-for')?.split(',')[0]?.trim() || h.get('x-real-ip') || 'unknown';
+    } catch {}
+    const rl = await checkRateLimit(`newsletter:${ip}`, 10, 60);
+    if (!rl.allowed) {
+      return {
+        success: false,
+        message: 'Too many requests. Please wait a minute and try again.',
+        error: 'Rate limit exceeded',
+      };
+    }
+
     const rawEmail = typeof emailInput === 'string' ? emailInput : (emailInput as any)?.email;
     const parsed = NewsletterSubscriptionSchema.safeParse({ email: rawEmail });
 
@@ -60,8 +76,13 @@ export async function subscribeNewsletterAction(emailInput: unknown): Promise<Ne
           },
         });
       }
-    } catch (dbErr) {
-      console.warn('Prisma newsletter storage skipped (fallback active):', dbErr);
+    } catch (dbErr: any) {
+      console.error(`[EnquiryMonitor] DB_ERROR service=NEWSLETTER code=${dbErr?.code || dbErr?.name || 'DB_ERROR'}`);
+      return {
+        success: false,
+        message: 'Unable to save subscription right now. Please try again shortly.',
+        error: 'Database error',
+      };
     }
 
     // Dispatch branded Light Theme Welcome Email via Resend (with automatic onboarding@resend.dev retry fallback)

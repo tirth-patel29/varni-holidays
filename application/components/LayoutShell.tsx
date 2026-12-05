@@ -1,11 +1,15 @@
 'use client';
 
 import React from 'react';
+import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
 import Header from './Header';
 import Footer from './Footer';
 import VarniLoader from './VarniLoader';
-import WebsiteChatbot from './chatbot/WebsiteChatbot';
+
+const WebsiteChatbot = dynamic(() => import('./chatbot/WebsiteChatbot'), {
+  ssr: false,
+});
 
 export default function LayoutShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || '';

@@ -6,10 +6,12 @@ import {
   submitTravelInsuranceEnquiryAction,
   submitCustomHolidayEnquiryAction,
   submitHotelEnquiry,
+  submitContactEnquiry,
 } from "@/app/actions/enquiries";
 import { checkRateLimit } from "@/lib/auth/rate-limit";
 
 export async function POST(req: NextRequest) {
+  const startedAt = Date.now();
   try {
     const ip =
       req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
@@ -17,6 +19,7 @@ export async function POST(req: NextRequest) {
       "unknown";
     const rl = await checkRateLimit(`api:enquiries:${ip}`, 15, 60);
     if (!rl.allowed) {
+      console.warn(`[EnquiryMonitor] RATE_LIMITED endpoint=/api/enquiries retryAfterSec=${rl.retryAfterSeconds}`);
       return NextResponse.json(
         { success: false, error: "Too many requests. Please try again shortly." },
         { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
@@ -25,20 +28,23 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const type = body.type || body.serviceType || "PACKAGE";
+    const opts = { skipRateLimit: true };
 
     let result;
     if (type === "FLIGHT") {
-      result = await submitFlightEnquiry(body);
+      result = await submitFlightEnquiry(body, opts);
     } else if (type === "HOTEL") {
-      result = await submitHotelEnquiry(body);
+      result = await submitHotelEnquiry(body, opts);
     } else if (type === "CUSTOM_HOLIDAY") {
-      result = await submitCustomHolidayEnquiryAction(body);
+      result = await submitCustomHolidayEnquiryAction(body, opts);
     } else if (type === "VISA") {
-      result = await submitVisaEnquiry(body);
+      result = await submitVisaEnquiry(body, opts);
     } else if (type === "TRAVEL_INSURANCE") {
-      result = await submitTravelInsuranceEnquiryAction(body);
+      result = await submitTravelInsuranceEnquiryAction(body, opts);
+    } else if (type === "CONTACT") {
+      result = await submitContactEnquiry(body, opts);
     } else {
-      result = await submitPackageEnquiry(body);
+      result = await submitPackageEnquiry(body, opts);
     }
 
     if (result.success) {
@@ -47,9 +53,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(result, { status: 400 });
     }
   } catch (err: any) {
-    console.error("API enquiry submission error:", err);
+    console.error(`[EnquiryMonitor] API_ERROR endpoint=/api/enquiries durationMs=${Date.now() - startedAt} code=${err?.name || "Error"}`);
     return NextResponse.json(
-      { success: false, error: err.message || "Failed to process enquiry" },
+      { success: false, error: "Unable to process enquiry right now. Please try again shortly." },
       { status: 500 }
     );
   }

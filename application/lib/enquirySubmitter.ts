@@ -3,8 +3,29 @@ import {
   submitPackageEnquiry,
   submitVisaEnquiry,
   submitTravelInsuranceEnquiryAction,
+  submitContactEnquiry,
   EnquirySubmissionResult,
 } from "@/app/actions/enquiries";
+
+export async function safeSubmitContactEnquiry(payload: any): Promise<EnquirySubmissionResult> {
+  try {
+    return await submitContactEnquiry(payload);
+  } catch (actionErr) {
+    console.warn("Contact server action failed, falling back to /api/enquiries:", actionErr);
+    try {
+      const apiRes = await fetch("/api/enquiries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...payload, type: "CONTACT" }),
+      });
+      const data = await apiRes.json();
+      if (apiRes.ok) return data;
+      return { success: false, error: data.error || "Submission failed" };
+    } catch (fetchErr: any) {
+      return { success: false, error: fetchErr.message || "Network error. Please try again." };
+    }
+  }
+}
 
 export async function safeSubmitPackageEnquiry(payload: any): Promise<EnquirySubmissionResult> {
   try {

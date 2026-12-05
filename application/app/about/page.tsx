@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { COMPANY_CONTACT } from '@/lib/config/contact';
 
 export const metadata = {
@@ -50,11 +51,13 @@ export default function AboutPage() {
             </div>
 
             <div className="relative">
-              <div className="clay-card rounded-2xl overflow-hidden aspect-[4/3] shadow-lg border border-gold/20">
-                <img
+              <div className="relative clay-card rounded-2xl overflow-hidden aspect-[4/3] shadow-lg border border-gold/20">
+                <Image
                   src="https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1000&q=80"
                   alt="Varni Holidays Travel Vision"
-                  className="w-full h-full object-cover"
+                  fill
+                  sizes="(max-width: 1024px) 100vw, 50vw"
+                  className="object-cover"
                 />
               </div>
               <div className="absolute -bottom-4 -left-4 clay-card rounded-2xl p-4 bg-sand-light shadow-md border border-gold/30 max-w-xs">

@@ -648,6 +648,7 @@ export async function sendCustomerEmail(options: EmailSendOptions): Promise<Emai
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(emailPayload),
+        signal: AbortSignal.timeout(4500),
       });
 
       // If domain verification error (403), automatically fallback to verified noreply@varnitours.com
@@ -665,6 +666,7 @@ export async function sendCustomerEmail(options: EmailSendOptions): Promise<Emai
               'Content-Type': 'application/json',
             },
             body: JSON.stringify(emailPayload),
+            signal: AbortSignal.timeout(4500),
           });
           if (!response.ok) {
             errText = await response.text();

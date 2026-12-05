@@ -1,9 +1,11 @@
 "use server";
 
 import { z } from "zod";
+import { headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { crmRepo } from "@/lib/crm/store";
 import { validatePhoneNumber } from "@/lib/validation/phone";
+import { checkRateLimit } from "@/lib/auth/rate-limit";
 import {
   FlightEnquirySchema,
   PackageEnquirySchema,
@@ -13,31 +15,118 @@ import {
 } from "@/lib/validation/schemas";
 import { calculateKeralaPrice } from "@/lib/pricing/kerala";
 import { findPackageBySlug } from "@/lib/quotations/catalogue";
-import { sendEnquiryConfirmationEmail } from "@/lib/integrations/email-service";
+import { sendEnquiryConfirmationEmail, EnquiryConfirmationParams } from "@/lib/integrations/email-service";
 import { runSyncQueueInternal as processSyncQueueAction } from "@/lib/integrations/google-sheets-queue";
 import { googleSheetsSync } from "@/lib/integrations/google-sheets";
 import { createOrUpdateInboxConversationForLead } from "@/lib/crm/unified-crm-service";
 
-function generateReference(prefix: "FLT" | "PKG" | "VIS" | "HOL" | "INS" | "HTL"): string {
+export interface EnquiryActionOptions {
+  skipRateLimit?: boolean;
+}
+
+function generateReference(prefix: "FLT" | "PKG" | "VIS" | "HOL" | "INS" | "HTL" | "CON"): string {
   const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
   const randomSuffix = Math.floor(1000 + Math.random() * 9000);
   return `${prefix}-${dateStr}-${randomSuffix}`;
 }
 
+const staffIdCache = new Map<string, { id: string | null; expiresAt: number }>();
+const STAFF_CACHE_TTL_MS = 5 * 60 * 1000;
+
 async function resolveSystemStaffId(preferredEmail?: string): Promise<string | null> {
+  const cacheKey = preferredEmail || "__DEFAULT__";
+  const cached = staffIdCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.id;
+  }
+
+  let resolvedId: string | null = null;
   if (preferredEmail) {
     const preferred = await prisma.user.findFirst({
       where: { isDeleted: false, status: "ACTIVE", email: preferredEmail },
       select: { id: true },
     });
-    if (preferred) return preferred.id;
+    if (preferred) resolvedId = preferred.id;
   }
-  const fallback = await prisma.user.findFirst({
-    where: { isDeleted: false, status: "ACTIVE" },
-    orderBy: { createdAt: "asc" },
-    select: { id: true },
+  if (!resolvedId) {
+    const fallback = await prisma.user.findFirst({
+      where: { isDeleted: false, status: "ACTIVE" },
+      orderBy: { createdAt: "asc" },
+      select: { id: true },
+    });
+    resolvedId = fallback?.id || null;
+  }
+
+  staffIdCache.set(cacheKey, { id: resolvedId, expiresAt: Date.now() + STAFF_CACHE_TTL_MS });
+  return resolvedId;
+}
+
+function getClientIpSafely(): string {
+  try {
+    const hdrs = headers();
+    const forwarded = hdrs.get("x-forwarded-for")?.split(",")[0]?.trim();
+    const realIp = hdrs.get("x-real-ip")?.trim();
+    return forwarded || realIp || "unknown";
+  } catch {
+    return "cli-or-internal";
+  }
+}
+
+async function enforceEnquiryRateLimit(
+  scope: string,
+  skipRateLimit?: boolean
+): Promise<{ allowed: boolean; error?: string }> {
+  if (skipRateLimit) return { allowed: true };
+  const ip = getClientIpSafely();
+  const rl = await checkRateLimit(`enquiry:${scope}:${ip}`, 15, 60);
+  if (!rl.allowed) {
+    console.warn(`[EnquiryMonitor] RATE_LIMITED service=${scope} retryAfterSec=${rl.retryAfterSeconds}`);
+    return {
+      allowed: false,
+      error: `Too many requests. Please wait ${rl.retryAfterSeconds}s and try again.`,
+    };
+  }
+  return { allowed: true };
+}
+
+async function findRecentDuplicateLead(
+  customerId: string,
+  serviceType: "FLIGHT" | "PACKAGE" | "VISA" | "CUSTOM_HOLIDAY" | "TRAVEL_INSURANCE",
+  title: string
+): Promise<string | null> {
+  const cutoff = new Date(Date.now() - 45_000);
+  const existing = await prisma.lead.findFirst({
+    where: {
+      customerId,
+      serviceType,
+      title,
+      isDeleted: false,
+      createdAt: { gte: cutoff },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { referenceId: true },
   });
-  return fallback?.id || null;
+  return existing?.referenceId || null;
+}
+
+async function dispatchEnquiryEmailSafely(
+  params: EnquiryConfirmationParams,
+  serviceTag: string
+): Promise<void> {
+  try {
+    const res = await sendEnquiryConfirmationEmail(params);
+    if (!res.success) {
+      console.warn(`[EnquiryMonitor] EMAIL_FAILED service=${serviceTag} ref=${params.referenceId} status=${res.providerStatus}`);
+    }
+  } catch (err: any) {
+    console.warn(`[EnquiryMonitor] EMAIL_EXCEPTION service=${serviceTag} ref=${params.referenceId} err=${err?.name || "Error"}`);
+  }
+}
+
+function logDbFailure(serviceTag: string, startedAt: number, dbError: any): void {
+  const durationMs = Date.now() - startedAt;
+  const code = dbError?.code || dbError?.name || "DB_ERROR";
+  console.error(`[EnquiryMonitor] DB_ERROR service=${serviceTag} durationMs=${durationMs} code=${code}`);
 }
 
 export interface EnquirySubmissionResult {
@@ -50,8 +139,15 @@ export interface EnquirySubmissionResult {
 // ----------------------------------------------------
 // 1. FLIGHT ENQUIRY SUBMISSION
 // ----------------------------------------------------
-export async function submitFlightEnquiry(formData: unknown): Promise<EnquirySubmissionResult> {
+export async function submitFlightEnquiry(
+  formData: unknown,
+  options?: EnquiryActionOptions
+): Promise<EnquirySubmissionResult> {
+  const startedAt = Date.now();
   try {
+    const rl = await enforceEnquiryRateLimit("FLIGHT", options?.skipRateLimit);
+    if (!rl.allowed) return { success: false, error: rl.error };
+
     const parsed = FlightEnquirySchema.safeParse(formData);
     if (!parsed.success) {
       return { success: false, error: parsed.error.errors[0]?.message || "Validation failed" };
@@ -68,7 +164,6 @@ export async function submitFlightEnquiry(formData: unknown): Promise<EnquirySub
     let dbCustomer: any = null;
     let dbCreatedLead: any = null;
 
-    // Optional Prisma sync
     try {
       dbCustomer = await prisma.customer.findFirst({
         where: { normalizedPhone: phoneValidation.normalized },
@@ -131,6 +226,18 @@ export async function submitFlightEnquiry(formData: unknown): Promise<EnquirySub
 
       const activitySummaryDetails = `Route: ${routeSummary} (${data.tripType}, ${data.cabinClass}). Dep: ${data.departureDate}${data.returnDate ? `, Ret: ${data.returnDate}` : ""}. Passengers: ${data.adultsCount} Adults, ${data.childrenCount} Children, ${data.infantsCount} Infants.${data.specialRequirements ? ` Remarks: ${data.specialRequirements}` : ""}`;
 
+      const flightTitle = `${routeSummary} (${data.tripType})`;
+      const duplicateRef = await findRecentDuplicateLead(dbCustomer.id, "FLIGHT", flightTitle);
+      if (duplicateRef) {
+        return {
+          success: true,
+          referenceId: duplicateRef,
+          message: "Flight enquiry already received! A Varni Holidays flight specialist will contact you shortly.",
+        };
+      }
+
+      const flightStaffId = await resolveSystemStaffId("priya@varniholidays.com");
+
       dbCreatedLead = await prisma.lead.create({
         data: {
           referenceId,
@@ -139,7 +246,7 @@ export async function submitFlightEnquiry(formData: unknown): Promise<EnquirySub
           priorityLevel: "MEDIUM",
           source: "WEBSITE_FLIGHT_FORM",
           customerId: dbCustomer.id,
-          title: `${routeSummary} (${data.tripType})`,
+          title: flightTitle,
           description: activitySummaryDetails,
           origin: data.originAirport,
           destination: segmentsToCreate[segmentsToCreate.length - 1]?.destinationAirport || data.destinationAirport,
@@ -163,10 +270,10 @@ export async function submitFlightEnquiry(formData: unknown): Promise<EnquirySub
               },
             },
           },
-          activities: (await resolveSystemStaffId("priya@varniholidays.com"))
+          activities: flightStaffId
             ? {
                 create: {
-                  userId: (await resolveSystemStaffId("priya@varniholidays.com"))!,
+                  userId: flightStaffId,
                   activityType: "INTERNAL_NOTE",
                   summary: "Flight Enquiry received via website",
                   details: activitySummaryDetails,
@@ -200,11 +307,15 @@ export async function submitFlightEnquiry(formData: unknown): Promise<EnquirySub
         })
         .catch(() => {});
     } catch (dbError) {
-      console.warn("Prisma storage skipped (offline dev fallback):", dbError);
+      logDbFailure("FLIGHT", startedAt, dbError);
+      return {
+        success: false,
+        error: "Unable to save your flight enquiry right now. Please try again or call our desk directly.",
+      };
     }
 
-    // Direct CRM Store Synchronization
-    try {
+    // Direct CRM Store Synchronization (local dev fallback only)
+    if (process.env.VERCEL !== "1") try {
       let cust = crmRepo.findCustomerByPhoneOrEmail(phoneValidation.normalized, data.email);
       if (!cust) {
         cust = crmRepo.saveCustomer({
@@ -283,10 +394,10 @@ export async function submitFlightEnquiry(formData: unknown): Promise<EnquirySub
       console.warn("CRM store sync failed:", crmErr);
     }
 
-    // Automated instant customer acknowledgement email via Resend
+    // Automated instant customer acknowledgement email via Resend (non-fatal, timeout-bounded)
     if (data.email) {
-      try {
-        await sendEnquiryConfirmationEmail({
+      await dispatchEnquiryEmailSafely(
+        {
           to: data.email,
           customerName: data.fullName,
           referenceId,
@@ -305,12 +416,12 @@ export async function submitFlightEnquiry(formData: unknown): Promise<EnquirySub
             wheelchairAssistance: data.wheelchairAssistanceDescription,
             specialRequirements: data.specialRequirements,
           },
-        });
-      } catch (emailErr) {
-        console.warn('[Enquiry Confirmation Email Warning]:', emailErr);
-      }
+        },
+        "FLIGHT"
+      );
     }
 
+    console.info(`[EnquiryMonitor] ENQUIRY_SAVED service=FLIGHT ref=${referenceId} durationMs=${Date.now() - startedAt}`);
     return {
       success: true,
       referenceId,
@@ -324,8 +435,15 @@ export async function submitFlightEnquiry(formData: unknown): Promise<EnquirySub
 // ----------------------------------------------------
 // 2. TOUR PACKAGE ENQUIRY SUBMISSION
 // ----------------------------------------------------
-export async function submitPackageEnquiry(formData: unknown): Promise<EnquirySubmissionResult> {
+export async function submitPackageEnquiry(
+  formData: unknown,
+  options?: EnquiryActionOptions
+): Promise<EnquirySubmissionResult> {
+  const startedAt = Date.now();
   try {
+    const rl = await enforceEnquiryRateLimit("PACKAGE", options?.skipRateLimit);
+    if (!rl.allowed) return { success: false, error: rl.error };
+
     const parsed = PackageEnquirySchema.safeParse(formData);
     if (!parsed.success) {
       return { success: false, error: parsed.error.errors[0]?.message || "Validation failed" };
@@ -417,6 +535,17 @@ export async function submitPackageEnquiry(formData: unknown): Promise<EnquirySu
       }
 
       const pkgPax = data.adultsCount + (data.childrenWithBedCount || 0) + (data.childrenNoBedCount || 0) + (data.infantsCount || 0);
+      const duplicateRef = await findRecentDuplicateLead(dbCustomer.id, "PACKAGE", pkg.title);
+      if (duplicateRef) {
+        return {
+          success: true,
+          referenceId: duplicateRef,
+          message: `Package enquiry already received! Reference: ${duplicateRef}.`,
+        };
+      }
+
+      const pkgStaffId = await resolveSystemStaffId("harshil@varniholidays.com");
+
       dbCreatedLead = await prisma.lead.create({
         data: {
           referenceId,
@@ -449,10 +578,10 @@ export async function submitPackageEnquiry(formData: unknown): Promise<EnquirySu
               specialRequests: data.specialRequests || null,
             },
           },
-          activities: (await resolveSystemStaffId("harshil@varniholidays.com"))
+          activities: pkgStaffId
             ? {
                 create: {
-                  userId: (await resolveSystemStaffId("harshil@varniholidays.com"))!,
+                  userId: pkgStaffId,
                   activityType: "INTERNAL_NOTE",
                   summary: "Package Enquiry submitted",
                   details: `Package: ${pkg.title} (${data.hotelTier}). Estimate: ₹${pricingResult.totalEstimate ? pricingResult.totalEstimate.toLocaleString("en-IN") : "Custom Quote Required"}.`,
@@ -469,11 +598,15 @@ export async function submitPackageEnquiry(formData: unknown): Promise<EnquirySu
         }).catch(() => {});
       }
     } catch (dbError) {
-      console.warn("Prisma storage skipped (offline dev fallback):", dbError);
+      logDbFailure("FLIGHT", startedAt, dbError);
+      return {
+        success: false,
+        error: "Unable to save your flight enquiry right now. Please try again or call our desk directly.",
+      };
     }
 
-    // Direct CRM Store Synchronization
-    try {
+    // Direct CRM Store Synchronization (local dev fallback only)
+    if (process.env.VERCEL !== "1") try {
       let cust = crmRepo.findCustomerByPhoneOrEmail(phoneValidation.normalized, data.email);
       if (!cust) {
         cust = crmRepo.saveCustomer({
@@ -544,10 +677,10 @@ export async function submitPackageEnquiry(formData: unknown): Promise<EnquirySu
       console.warn("CRM store sync failed:", crmErr);
     }
 
-    // Automated instant customer acknowledgement email via Resend
+    // Automated instant customer acknowledgement email via Resend (non-fatal, timeout-bounded)
     if (data.email) {
-      try {
-        await sendEnquiryConfirmationEmail({
+      await dispatchEnquiryEmailSafely(
+        {
           to: data.email,
           customerName: data.fullName,
           referenceId,
@@ -565,12 +698,12 @@ export async function submitPackageEnquiry(formData: unknown): Promise<EnquirySu
             totalEstimate: pricingResult.totalEstimate || undefined,
             specialRequirements: data.specialRequests,
           },
-        });
-      } catch (emailErr) {
-        console.warn('[Enquiry Confirmation Email Warning]:', emailErr);
-      }
+        },
+        "PACKAGE"
+      );
     }
 
+    console.info(`[EnquiryMonitor] ENQUIRY_SAVED service=PACKAGE ref=${referenceId} durationMs=${Date.now() - startedAt}`);
     return {
       success: true,
       referenceId,
@@ -587,8 +720,15 @@ export async function submitPackageEnquiry(formData: unknown): Promise<EnquirySu
 // ----------------------------------------------------
 // 3. VISA ASSISTANCE ENQUIRY SUBMISSION
 // ----------------------------------------------------
-export async function submitVisaEnquiry(formData: unknown): Promise<EnquirySubmissionResult> {
+export async function submitVisaEnquiry(
+  formData: unknown,
+  options?: EnquiryActionOptions
+): Promise<EnquirySubmissionResult> {
+  const startedAt = Date.now();
   try {
+    const rl = await enforceEnquiryRateLimit("VISA", options?.skipRateLimit);
+    if (!rl.allowed) return { success: false, error: rl.error };
+
     const parsed = VisaEnquirySchema.safeParse(formData);
     if (!parsed.success) {
       return { success: false, error: parsed.error.errors[0]?.message || "Validation failed" };
@@ -628,6 +768,18 @@ export async function submitVisaEnquiry(formData: unknown): Promise<EnquirySubmi
         });
       }
 
+      const visaTitle = `${effectiveCountry} Visa (${data.visaCategory})`;
+      const duplicateRef = await findRecentDuplicateLead(dbCustomer.id, "VISA", visaTitle);
+      if (duplicateRef) {
+        return {
+          success: true,
+          referenceId: duplicateRef,
+          message: `Visa assistance request already received! Reference: ${duplicateRef}.`,
+        };
+      }
+
+      const visaStaffId = await resolveSystemStaffId("ananya@varniholidays.com");
+
       dbCreatedLead = await prisma.lead.create({
         data: {
           referenceId,
@@ -636,7 +788,7 @@ export async function submitVisaEnquiry(formData: unknown): Promise<EnquirySubmi
           priorityLevel: "MEDIUM",
           source: "WEBSITE_VISA_PAGE",
           customerId: dbCustomer.id,
-          title: `${effectiveCountry} Visa (${data.visaCategory})`,
+          title: visaTitle,
           destination: effectiveCountry,
           travelStartDate: data.plannedTravelDate ? new Date(data.plannedTravelDate) : null,
           passengerCount: data.applicantCount || 1,
@@ -656,10 +808,10 @@ export async function submitVisaEnquiry(formData: unknown): Promise<EnquirySubmi
               specialCircumstances: data.specialCircumstances || null,
             },
           },
-          activities: (await resolveSystemStaffId("ananya@varniholidays.com"))
+          activities: visaStaffId
             ? {
                 create: {
-                  userId: (await resolveSystemStaffId("ananya@varniholidays.com"))!,
+                  userId: visaStaffId,
                   activityType: "INTERNAL_NOTE",
                   summary: "Visa Assistance Request received",
                   details: `Destination: ${effectiveCountry} (${data.visaCategory} Visa${data.visaType ? ` - ${data.visaType}` : ''}) for ${data.applicantCount} applicants.`,
@@ -676,11 +828,15 @@ export async function submitVisaEnquiry(formData: unknown): Promise<EnquirySubmi
         }).catch(() => {});
       }
     } catch (dbError) {
-      console.warn("Prisma storage skipped (offline dev fallback):", dbError);
+      logDbFailure("FLIGHT", startedAt, dbError);
+      return {
+        success: false,
+        error: "Unable to save your flight enquiry right now. Please try again or call our desk directly.",
+      };
     }
 
-    // Direct CRM Store Synchronization
-    try {
+    // Direct CRM Store Synchronization (local dev fallback only)
+    if (process.env.VERCEL !== "1") try {
       let cust = crmRepo.findCustomerByPhoneOrEmail(phoneValidation.normalized, data.email);
       if (!cust) {
         cust = crmRepo.saveCustomer({
@@ -744,10 +900,10 @@ export async function submitVisaEnquiry(formData: unknown): Promise<EnquirySubmi
       console.warn("CRM store sync failed:", crmErr);
     }
 
-    // Automated instant customer acknowledgement email via Resend
+    // Automated instant customer acknowledgement email via Resend (non-fatal, timeout-bounded)
     if (data.email) {
-      try {
-        await sendEnquiryConfirmationEmail({
+      await dispatchEnquiryEmailSafely(
+        {
           to: data.email,
           customerName: data.fullName,
           referenceId,
@@ -761,12 +917,12 @@ export async function submitVisaEnquiry(formData: unknown): Promise<EnquirySubmi
             stayDurationDays: data.stayDurationDays,
             specialRequirements: data.specialCircumstances,
           },
-        });
-      } catch (emailErr) {
-        console.warn('[Enquiry Confirmation Email Warning]:', emailErr);
-      }
+        },
+        "VISA"
+      );
     }
 
+    console.info(`[EnquiryMonitor] ENQUIRY_SAVED service=VISA ref=${referenceId} durationMs=${Date.now() - startedAt}`);
     return {
       success: true,
       referenceId,
@@ -780,8 +936,15 @@ export async function submitVisaEnquiry(formData: unknown): Promise<EnquirySubmi
 // ----------------------------------------------------
 // 4. CUSTOM HOLIDAY PLANNER ENQUIRY SUBMISSION
 // ----------------------------------------------------
-export async function submitCustomHolidayEnquiryAction(formData: unknown): Promise<EnquirySubmissionResult> {
+export async function submitCustomHolidayEnquiryAction(
+  formData: unknown,
+  options?: EnquiryActionOptions
+): Promise<EnquirySubmissionResult> {
+  const startedAt = Date.now();
   try {
+    const rl = await enforceEnquiryRateLimit("CUSTOM_HOLIDAY", options?.skipRateLimit);
+    if (!rl.allowed) return { success: false, error: rl.error };
+
     const parsed = CustomHolidayEnquirySchema.safeParse(formData);
     if (!parsed.success) {
       return { success: false, error: parsed.error.errors[0]?.message || "Validation failed" };
@@ -829,6 +992,16 @@ export async function submitCustomHolidayEnquiryAction(formData: unknown): Promi
         });
       }
 
+      const customTitle = `Custom Tour: ${data.destinations}`;
+      const duplicateRef = await findRecentDuplicateLead(dbCustomer.id, "CUSTOM_HOLIDAY", customTitle);
+      if (duplicateRef) {
+        return {
+          success: true,
+          referenceId: duplicateRef,
+          message: `Your custom journey inquiry has already been received! Reference: ${duplicateRef}.`,
+        };
+      }
+
       const customStaffId = await resolveSystemStaffId("harshil@varniholidays.com");
       const customPax = (data.adultsCount || 0) + (data.childrenCount || 0) + (data.infantsCount || 0);
       dbCreatedLead = await prisma.lead.create({
@@ -840,7 +1013,7 @@ export async function submitCustomHolidayEnquiryAction(formData: unknown): Promi
           source: "WEBSITE_CUSTOM_PLANNER",
           customerId: dbCustomer.id,
           assignedUserId: customStaffId,
-          title: `Custom Tour: ${data.destinations}`,
+          title: customTitle,
           destination: data.destinations,
           travelStartDate: new Date(data.departureDate),
           travelEndDate: new Date(data.returnDate),
@@ -950,10 +1123,10 @@ export async function submitCustomHolidayEnquiryAction(formData: unknown): Promi
       console.warn("CRM store sync failed:", crmErr);
     }
 
-    // 3. Automated acknowledgement email via Resend
+    // 3. Automated acknowledgement email via Resend (non-fatal, timeout-bounded)
     if (data.email) {
-      try {
-        await sendEnquiryConfirmationEmail({
+      await dispatchEnquiryEmailSafely(
+        {
           to: data.email,
           customerName: data.fullName,
           referenceId,
@@ -967,12 +1140,12 @@ export async function submitCustomHolidayEnquiryAction(formData: unknown): Promi
             infantsCount: data.infantsCount,
             specialRequirements: data.specialRequirements,
           },
-        });
-      } catch (emailErr) {
-        console.warn('[Enquiry Confirmation Email Warning]:', emailErr);
-      }
+        },
+        "CUSTOM_HOLIDAY"
+      );
     }
 
+    console.info(`[EnquiryMonitor] ENQUIRY_SAVED service=CUSTOM_HOLIDAY ref=${referenceId} durationMs=${Date.now() - startedAt}`);
     return {
       success: true,
       referenceId,
@@ -986,8 +1159,15 @@ export async function submitCustomHolidayEnquiryAction(formData: unknown): Promi
 // ----------------------------------------------------
 // 5. TRAVEL INSURANCE ENQUIRY SUBMISSION (BATCH 3)
 // ----------------------------------------------------
-export async function submitTravelInsuranceEnquiryAction(formData: unknown): Promise<EnquirySubmissionResult> {
+export async function submitTravelInsuranceEnquiryAction(
+  formData: unknown,
+  options?: EnquiryActionOptions
+): Promise<EnquirySubmissionResult> {
+  const startedAt = Date.now();
   try {
+    const rl = await enforceEnquiryRateLimit("TRAVEL_INSURANCE", options?.skipRateLimit);
+    if (!rl.allowed) return { success: false, error: rl.error };
+
     const parsed = TravelInsuranceEnquirySchema.safeParse(formData);
     if (!parsed.success) {
       return { success: false, error: parsed.error.errors[0]?.message || "Validation failed" };
@@ -1034,6 +1214,16 @@ export async function submitTravelInsuranceEnquiryAction(formData: unknown): Pro
         });
       }
 
+      const insTitle = `${data.destinationCountry} Travel Insurance`;
+      const duplicateRef = await findRecentDuplicateLead(dbCustomer.id, "TRAVEL_INSURANCE", insTitle);
+      if (duplicateRef) {
+        return {
+          success: true,
+          referenceId: duplicateRef,
+          message: `Your travel insurance consultation request has already been received! Reference: ${duplicateRef}.`,
+        };
+      }
+
       const insStaffId = await resolveSystemStaffId();
       dbCreatedLead = await prisma.lead.create({
         data: {
@@ -1044,7 +1234,7 @@ export async function submitTravelInsuranceEnquiryAction(formData: unknown): Pro
           source: "WEBSITE_TRAVEL_INSURANCE",
           customerId: dbCustomer.id,
           assignedUserId: insStaffId,
-          title: `${data.destinationCountry} Travel Insurance`,
+          title: insTitle,
           destination: data.destinationCountry,
           travelStartDate: new Date(data.travelDate),
           passengerCount: 1,
@@ -1081,11 +1271,15 @@ export async function submitTravelInsuranceEnquiryAction(formData: unknown): Pro
         }).catch(() => {});
       }
     } catch (dbError) {
-      console.warn("Prisma storage skipped (offline dev fallback):", dbError);
+      logDbFailure("FLIGHT", startedAt, dbError);
+      return {
+        success: false,
+        error: "Unable to save your flight enquiry right now. Please try again or call our desk directly.",
+      };
     }
 
-    // Direct CRM Store Synchronization
-    try {
+    // Direct CRM Store Synchronization (local dev fallback only)
+    if (process.env.VERCEL !== "1") try {
       let cust = crmRepo.findCustomerByPhoneOrEmail(phoneValidation.normalized, data.email);
       if (!cust) {
         cust = crmRepo.saveCustomer({
@@ -1143,11 +1337,11 @@ export async function submitTravelInsuranceEnquiryAction(formData: unknown): Pro
       console.warn("CRM store sync failed:", crmErr);
     }
 
-    // Automated customer acknowledgement email via Resend
+    // Automated customer acknowledgement email via Resend (non-fatal, timeout-bounded)
     // PRIVACY SAFEGUARD: Never include DOB, PED response, or PED details in confirmation emails!
     if (data.email) {
-      try {
-        await sendEnquiryConfirmationEmail({
+      await dispatchEnquiryEmailSafely(
+        {
           to: data.email,
           customerName: data.fullName,
           referenceId,
@@ -1156,12 +1350,12 @@ export async function submitTravelInsuranceEnquiryAction(formData: unknown): Pro
             destinationCountry: data.destinationCountry,
             travelDates: data.travelDate,
           },
-        });
-      } catch (emailErr) {
-        console.warn('[Enquiry Confirmation Email Warning]:', emailErr);
-      }
+        },
+        "TRAVEL_INSURANCE"
+      );
     }
 
+    console.info(`[EnquiryMonitor] ENQUIRY_SAVED service=TRAVEL_INSURANCE ref=${referenceId} durationMs=${Date.now() - startedAt}`);
     return {
       success: true,
       referenceId,
@@ -1191,8 +1385,15 @@ const HotelEnquirySchema = z.object({
   specialRequests: z.string().optional(),
 });
 
-export async function submitHotelEnquiry(formData: unknown): Promise<EnquirySubmissionResult> {
+export async function submitHotelEnquiry(
+  formData: unknown,
+  options?: EnquiryActionOptions
+): Promise<EnquirySubmissionResult> {
+  const startedAt = Date.now();
   try {
+    const rl = await enforceEnquiryRateLimit("HOTEL", options?.skipRateLimit);
+    if (!rl.allowed) return { success: false, error: rl.error };
+
     const parsed = HotelEnquirySchema.safeParse(formData);
     if (!parsed.success) {
       return { success: false, error: parsed.error.errors[0]?.message || "Invalid hotel enquiry details." };
@@ -1223,6 +1424,16 @@ export async function submitHotelEnquiry(formData: unknown): Promise<EnquirySubm
       });
     }
 
+    const hotelTitle = `Hotel Stay: ${data.destination}`;
+    const duplicateRef = await findRecentDuplicateLead(dbCustomer.id, "CUSTOM_HOLIDAY", hotelTitle);
+    if (duplicateRef) {
+      return {
+        success: true,
+        referenceId: duplicateRef,
+        message: `Your hotel reservation enquiry (${duplicateRef}) has already been received!`,
+      };
+    }
+
     const paxCount = Math.max(1, data.adultsCount + data.childrenCount);
     const description = `Hotel Stay: ${data.destination} | ${data.roomsCount} Room(s) | ${data.hotelTier} | ${data.mealPlan}${data.specialRequests ? ` | Remarks: ${data.specialRequests}` : ""}`;
 
@@ -1235,7 +1446,7 @@ export async function submitHotelEnquiry(formData: unknown): Promise<EnquirySubm
         source: "WEBSITE_HOTEL_FORM",
         customerId: dbCustomer.id,
         assignedUserId: staffId,
-        title: `Hotel Stay: ${data.destination}`,
+        title: hotelTitle,
         destination: data.destination,
         travelStartDate: new Date(data.checkIn),
         travelEndDate: new Date(data.checkOut),
@@ -1278,8 +1489,8 @@ export async function submitHotelEnquiry(formData: unknown): Promise<EnquirySubm
     } catch {}
 
     if (data.email) {
-      try {
-        await sendEnquiryConfirmationEmail({
+      await dispatchEnquiryEmailSafely(
+        {
           to: data.email,
           customerName: data.fullName,
           referenceId,
@@ -1290,17 +1501,153 @@ export async function submitHotelEnquiry(formData: unknown): Promise<EnquirySubm
             adultsCount: data.adultsCount,
             childrenCount: data.childrenCount,
           },
-        });
-      } catch {}
+        },
+        "HOTEL"
+      );
     }
 
+    console.info(`[EnquiryMonitor] ENQUIRY_SAVED service=HOTEL ref=${referenceId} durationMs=${Date.now() - startedAt}`);
     return {
       success: true,
       referenceId,
       message: `Your hotel reservation enquiry (${referenceId}) has been received!`,
     };
   } catch (error: any) {
-    console.error("submitHotelEnquiry error:", error);
-    return { success: false, error: error.message || "Failed to save hotel enquiry." };
+    logDbFailure("HOTEL", startedAt, error);
+    return { success: false, error: "Unable to save your hotel enquiry right now. Please try again or call our desk directly." };
+  }
+}
+
+// ----------------------------------------------------
+// 7. CONTACT DESK ENQUIRY SUBMISSION
+// ----------------------------------------------------
+const ContactEnquirySchema = z.object({
+  fullName: z.string().trim().min(2, "Full name is required"),
+  email: z.string().trim().email("Valid email address is required").optional().or(z.literal("")),
+  phoneCountryCode: z.string().default("+91"),
+  phoneNumber: z.string().trim().min(6, "Valid phone number is required"),
+  serviceInterest: z.string().trim().min(2, "Service interest is required").default("General Travel Consultation"),
+  message: z.string().trim().max(2000).optional().default(""),
+});
+
+export async function submitContactEnquiry(
+  formData: unknown,
+  options?: EnquiryActionOptions
+): Promise<EnquirySubmissionResult> {
+  const startedAt = Date.now();
+  try {
+    const rl = await enforceEnquiryRateLimit("CONTACT", options?.skipRateLimit);
+    if (!rl.allowed) return { success: false, error: rl.error };
+
+    const parsed = ContactEnquirySchema.safeParse(formData);
+    if (!parsed.success) {
+      return { success: false, error: parsed.error.errors[0]?.message || "Invalid contact enquiry details." };
+    }
+
+    const data = parsed.data;
+    const phoneValidation = validatePhoneNumber(data.phoneCountryCode, data.phoneNumber);
+    if (!phoneValidation.isValid || !phoneValidation.normalized) {
+      return { success: false, error: phoneValidation.error || "Invalid phone number." };
+    }
+
+    const referenceId = generateReference("CON");
+    const staffId = await resolveSystemStaffId("harshil@varniholidays.com");
+
+    let dbCustomer: any;
+    let dbLead: any;
+    try {
+      dbCustomer = await prisma.customer.findFirst({
+        where: { normalizedPhone: phoneValidation.normalized, isDeleted: false },
+      });
+      if (!dbCustomer) {
+        dbCustomer = await prisma.customer.create({
+          data: {
+            fullName: data.fullName,
+            email: data.email || null,
+            phoneCountryCode: data.phoneCountryCode,
+            phoneNumber: data.phoneNumber,
+            normalizedPhone: phoneValidation.normalized,
+            normalizedEmail: data.email ? data.email.toLowerCase().trim() : null,
+          },
+        });
+      }
+
+      const contactTitle = `Contact Desk: ${data.serviceInterest}`;
+      const duplicateRef = await findRecentDuplicateLead(dbCustomer.id, "CUSTOM_HOLIDAY", contactTitle);
+      if (duplicateRef) {
+        return {
+          success: true,
+          referenceId: duplicateRef,
+          message: `Your contact request (${duplicateRef}) has already been received!`,
+        };
+      }
+
+      const description = `Contact Desk Enquiry: ${data.serviceInterest}${data.message ? ` | Message: ${data.message}` : ""}`;
+
+      dbLead = await prisma.lead.create({
+        data: {
+          referenceId,
+          serviceType: "CUSTOM_HOLIDAY",
+          stage: "REQUESTS",
+          priorityLevel: "MEDIUM",
+          source: "WEBSITE_CONTACT_FORM",
+          customerId: dbCustomer.id,
+          assignedUserId: staffId,
+          title: contactTitle,
+          description,
+          passengerCount: 1,
+          activities: staffId
+            ? {
+                create: {
+                  userId: staffId,
+                  activityType: "INTERNAL_NOTE",
+                  summary: "Contact Desk Enquiry submitted via website",
+                  details: description,
+                },
+              }
+            : undefined,
+        },
+      });
+    } catch (dbError) {
+      logDbFailure("CONTACT", startedAt, dbError);
+      return {
+        success: false,
+        error: "Unable to save your message right now. Please try again or call our desk directly.",
+      };
+    }
+
+    if (dbLead && dbCustomer) {
+      createOrUpdateInboxConversationForLead({
+        ...dbLead,
+        customer: dbCustomer,
+        description: dbLead.description || `Contact Desk: ${data.serviceInterest}`,
+      }).catch(() => {});
+    }
+
+    if (data.email) {
+      await dispatchEnquiryEmailSafely(
+        {
+          to: data.email,
+          customerName: data.fullName,
+          referenceId,
+          serviceType: "CONTACT",
+          details: {
+            packageName: data.serviceInterest,
+            specialRequirements: data.message || undefined,
+          },
+        },
+        "CONTACT"
+      );
+    }
+
+    console.info(`[EnquiryMonitor] ENQUIRY_SAVED service=CONTACT ref=${referenceId} durationMs=${Date.now() - startedAt}`);
+    return {
+      success: true,
+      referenceId,
+      message: `Thank you! Your enquiry (${referenceId}) has been saved and routed to our Anand desk.`,
+    };
+  } catch (error: any) {
+    logDbFailure("CONTACT", startedAt, error);
+    return { success: false, error: "Failed to submit contact enquiry." };
   }
 }
