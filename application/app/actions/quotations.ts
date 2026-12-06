@@ -252,20 +252,21 @@ export async function createQuotationAction(payload: {
 
     // Ensure customer exists or create a customer record in CRM
     let customerId = payload.customerId;
-    if (!customerId) {
-      // Find or create customer
-      const existing = crmRepo.findCustomerByPhone(payload.customerPhone);
-      if (existing) {
-        customerId = existing.id;
-      } else {
-        const newCust = crmRepo.createCustomer({
-          fullName: payload.customerName,
-          phoneNumber: payload.customerPhone,
-          email: payload.customerEmail || undefined,
-          city: payload.city || undefined,
-        });
-        customerId = newCust.id;
-      }
+    if (!customerId && process.env.VERCEL !== '1') {
+      try {
+        const existing = crmRepo.findCustomerByPhone(payload.customerPhone);
+        if (existing) {
+          customerId = existing.id;
+        } else {
+          const newCust = crmRepo.createCustomer({
+            fullName: payload.customerName,
+            phoneNumber: payload.customerPhone,
+            email: payload.customerEmail || undefined,
+            city: payload.city || undefined,
+          });
+          customerId = newCust.id;
+        }
+      } catch {}
     }
 
     if (!customerId) {
@@ -408,23 +409,27 @@ export async function createQuotationAction(payload: {
       throw new Error(lastDbErr?.message || 'Failed to persist quotation in PostgreSQL');
     }
 
-    const quote = crmRepo.createQuotation({
+    const quote: QuotationRecord = {
       id: dbQuo.id,
       quotationNumber: dbQuo.quotationReference,
-      quotationType: payload.quotationType,
-      leadId: payload.leadId,
+      quotationType: (dbQuo.quotationType || payload.quotationType || 'PACKAGE') as any,
+      version: dbQuo.version || 1,
+      revisionNumber: dbQuo.revisionNumber || 0,
+      leadId: validLeadId || '',
+      leadReferenceId: undefined,
       customerId: dbCust.id,
       customerName: payload.customerName,
-      customerEmail: payload.customerEmail,
+      customerEmail: payload.customerEmail || null,
       customerPhone: payload.customerPhone,
       createdByUserId: dbUser.id,
       createdByName: actor.fullName,
+      status: 'DRAFT',
       title: payload.title,
       destination: finalDestination,
       durationNights: payload.durationNights,
       durationDays: payload.durationDays,
-      travelStartDate: payload.travelStartDate,
-      travelEndDate: payload.travelEndDate,
+      travelStartDate: payload.travelStartDate || null,
+      travelEndDate: payload.travelEndDate || null,
       adultsCount: normalizedFlight ? normalizedFlight.flightDetails.adultsCount : calc.adultsCount,
       childrenCount: normalizedFlight ? normalizedFlight.flightDetails.childrenCount : calc.childrenCount,
       infantsCount: normalizedFlight ? normalizedFlight.flightDetails.infantsCount : (payload.infantsCount || 0),
@@ -436,7 +441,6 @@ export async function createQuotationAction(payload: {
       transportType: payload.transportType,
       sourcePackageSlug: payload.sourcePackageSlug,
       sourceHotelId: payload.sourceHotelId,
-
       basePriceInr: calc.basePriceInr,
       transportChargesInr: calc.transportChargesInr,
       additionalServicesInr: calc.additionalServicesTotalInr,
@@ -448,7 +452,6 @@ export async function createQuotationAction(payload: {
       taxesInr: finalTaxesInr,
       subtotalInr: finalSubtotalInr,
       totalAmountInr: finalTotalInr,
-
       validUntil: validUntilDate,
       terms: dbQuo.termsAndConditions || '',
       inclusions: payload.inclusions || [],
@@ -459,7 +462,19 @@ export async function createQuotationAction(payload: {
       internalNotes: payload.internalNotes,
       customerNotes: payload.customerNotes,
       lineItems: calc.lineItems,
-    });
+      createdAt: dbQuo.createdAt.toISOString(),
+    };
+
+    if (process.env.VERCEL !== '1') {
+      try {
+        crmRepo.createQuotation({
+          ...quote,
+          leadReferenceId: quote.leadReferenceId || undefined,
+        });
+      } catch (repoErr) {
+        console.warn('[createQuotationAction] local crmRepo notice:', repoErr);
+      }
+    }
 
     // Immediate Google Sheets Sync
     try {
@@ -537,7 +552,7 @@ export async function updateQuotationDraftAction(
     const staff = await requirePermission('quotations.create');
     const loaded = await loadQuotationFull(id);
     if (!loaded.success || !loaded.quotation) {
-      return { success: false, error: 'Quotation not found' };
+      return { success: false, error: loaded.error || 'Quotation not found' };
     }
     const existing = loaded.quotation;
     if (existing.status !== 'DRAFT') {
@@ -888,7 +903,7 @@ export async function updateQuotationStatusAction(
     const actor = await requirePermission('quotations.create');
     const loaded = await loadQuotationFull(id);
     if (!loaded.success || !loaded.quotation) {
-      return { success: false, error: 'Quotation not found' };
+      return { success: false, error: loaded.error || 'Quotation not found' };
     }
     const quote = loaded.quotation;
 
@@ -938,9 +953,16 @@ export async function sendQuotationEmailAction(payload: {
 }) {
   try {
     const actor = await requirePermission('quotations.send');
+    if (!payload?.quotationId || typeof payload.quotationId !== 'string') {
+      return { success: false, error: 'Invalid quotation ID' };
+    }
+    if (!payload?.recipientEmail || !payload.recipientEmail.trim()) {
+      return { success: false, error: 'Recipient email address is required' };
+    }
+
     const loaded = await loadQuotationFull(payload.quotationId);
     if (!loaded.success || !loaded.quotation) {
-      return { success: false, error: 'Quotation not found' };
+      return { success: false, error: loaded.error || 'Quotation not found' };
     }
     const quote = loaded.quotation;
     const customer = loaded.customer;
@@ -1012,24 +1034,28 @@ export async function sendQuotationEmailAction(payload: {
     const pdfBase64 = pdfBuffer.toString('base64');
     const attachmentFilename = `${quote.quotationNumber}.pdf`;
 
-    // 3. Create Immutable Sent Snapshot (in repo + Prisma)
-    const snapshot = crmRepo.createQuotationSnapshot(quote.id, pdfBase64, payload.recipientEmail, actor.id);
-    let dbSnapshotId: string | null = null;
-    try {
-      const dbSnap = await prisma.quotationSnapshot.create({
-        data: {
-          quotationId: quote.id,
-          version: quote.version || 1,
-          revisionNumber: quote.revisionNumber || 0,
-          snapshotDataJson: pdfData as any,
-          totalAmountInr: quote.totalAmountInr || 0,
-          pdfBase64,
-          sentToEmail: payload.recipientEmail,
-        },
-      });
-      dbSnapshotId = dbSnap.id;
-    } catch (snapErr) {
-      console.warn('[Prisma quotationSnapshot Notice]:', snapErr);
+    // 3. Create Immutable Sent Snapshot in PostgreSQL (authoritative) + optional local dev repo
+    const dbSnap = await prisma.quotationSnapshot.create({
+      data: {
+        quotationId: quote.id,
+        version: quote.version || 1,
+        revisionNumber: quote.revisionNumber || 0,
+        snapshotDataJson: pdfData as any,
+        totalAmountInr: quote.totalAmountInr || 0,
+        pdfBase64,
+        sentToEmail: payload.recipientEmail,
+      },
+    });
+    const dbSnapshotId = dbSnap.id;
+
+    let snapshotIdForRepo = dbSnapshotId;
+    if (process.env.VERCEL !== '1') {
+      try {
+        const snapshot = crmRepo.createQuotationSnapshot(quote.id, pdfBase64, payload.recipientEmail, actor.id);
+        snapshotIdForRepo = snapshot.id;
+      } catch (repoErr) {
+        console.warn('[sendQuotationEmailAction] local crmRepo snapshot notice:', repoErr);
+      }
     }
 
     // 4. Build Email Content
@@ -1039,7 +1065,7 @@ export async function sendQuotationEmailAction(payload: {
         ? `Flight Quotation (${quote.quotationNumber}) – ${quote.title} | Varni Holidays`
         : `Official Travel Proposal (${quote.quotationNumber}) – ${quote.title} | Varni Holidays`);
 
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://varni-holidays.vercel.app';
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.varnitours.com';
     const accessToken = createQuotationAccessToken(quote.id);
     const proposalUrl = `${appUrl}/quotation/${quote.id}?token=${accessToken}`;
 
@@ -1075,60 +1101,96 @@ export async function sendQuotationEmailAction(payload: {
       attachments: allAttachments,
     });
 
-    // 6. Record Email Log in Database + Repo
+    // 6. Record Email Log in PostgreSQL (authoritative) + optional local dev repo
     const allAttachmentNames = allAttachments.map((a) => a.filename).join(', ');
-    const log = crmRepo.recordQuotationEmailLog({
-      quotationId: quote.id,
-      snapshotId: snapshot.id,
-      recipientEmail: payload.recipientEmail,
-      recipientName,
-      subject: emailSubject,
-      messageBody: payload.customMessage || 'Standard Proposal Email with PDF Attachment',
-      status: sendResult.success ? (sendResult.providerStatus === 'SIMULATED' ? 'SIMULATED' : 'SENT') : 'FAILED',
-      providerMessageId: sendResult.messageId,
-      errorMessage: sendResult.error,
-      attachmentFilename: allAttachmentNames,
-      sentByUserId: actor.id,
-      sentByName: actor.fullName,
+    const emailStatus = sendResult.success
+      ? sendResult.providerStatus === 'SIMULATED'
+        ? 'SIMULATED'
+        : 'SENT'
+      : 'FAILED';
+
+    const dbEmailLog = await prisma.quotationEmailLog.create({
+      data: {
+        quotationId: quote.id,
+        snapshotId: dbSnapshotId,
+        recipientEmail: payload.recipientEmail,
+        recipientName,
+        subject: emailSubject,
+        messageBody: payload.customMessage || 'Standard Proposal Email with PDF Attachment',
+        status: emailStatus,
+        providerMessageId: sendResult.messageId || null,
+        errorMessage: sendResult.error || null,
+        attachmentFilename: allAttachmentNames,
+      },
     });
 
-    try {
-      await prisma.quotationEmailLog.create({
-        data: {
+    if (process.env.VERCEL !== '1') {
+      try {
+        crmRepo.recordQuotationEmailLog({
           quotationId: quote.id,
-          snapshotId: dbSnapshotId,
+          snapshotId: snapshotIdForRepo,
           recipientEmail: payload.recipientEmail,
           recipientName,
           subject: emailSubject,
           messageBody: payload.customMessage || 'Standard Proposal Email with PDF Attachment',
-          status: sendResult.success ? (sendResult.providerStatus === 'SIMULATED' ? 'SIMULATED' : 'SENT') : 'FAILED',
-          providerMessageId: sendResult.messageId || null,
-          errorMessage: sendResult.error || null,
+          status: emailStatus,
+          providerMessageId: sendResult.messageId,
+          errorMessage: sendResult.error,
           attachmentFilename: allAttachmentNames,
-        },
-      });
-    } catch (logErr) {
-      console.warn('[Prisma quotationEmailLog Notice]:', logErr);
+          sentByUserId: actor.id,
+          sentByName: actor.fullName,
+        });
+      } catch (repoErr) {
+        console.warn('[sendQuotationEmailAction] local crmRepo email log notice:', repoErr);
+      }
     }
 
-    // 7. Transition status to SENT ONLY if email send succeeded
-    if (quote.status === 'DRAFT' && sendResult.success) {
-      try {
-        crmRepo.updateQuotationStatus(quote.id, 'SENT', actor.id, `Dispatched via email to ${payload.recipientEmail}`);
-      } catch {}
-      try {
+    // 7. Transition status to SENT & record CRM activity ONLY if email send succeeded
+    if (sendResult.success) {
+      if (quote.status === 'DRAFT') {
         await prisma.quotation.update({
           where: { id: quote.id },
           data: { status: 'SENT', sentAt: new Date() },
         });
-      } catch {}
+        if (process.env.VERCEL !== '1') {
+          try {
+            crmRepo.updateQuotationStatus(quote.id, 'SENT', actor.id, `Dispatched via email`);
+          } catch {}
+        }
+      }
+
+      await recordCrmAuditEvent({
+        userId: actor.id,
+        userEmail: actor.email,
+        userName: actor.fullName,
+        action: 'QUOTATION_SENT',
+        entityType: 'Quotation',
+        entityId: quote.id,
+        details: `Quotation ${quote.quotationNumber} sent via email (${emailStatus})`,
+        afterDataJson: { status: 'SENT', quotationReference: quote.quotationNumber },
+      });
+
+      if (quote.leadId) {
+        await prisma.leadActivity.create({
+          data: {
+            leadId: quote.leadId,
+            userId: actor.id,
+            activityType: 'EMAIL',
+            summary: `Quotation ${quote.quotationNumber} sent`,
+            details: `Proposal "${quote.title}" (${quote.quotationNumber}) dispatched with PDF attachment.`,
+          },
+        }).catch(() => {});
+      }
     }
 
     return {
       success: sendResult.success,
       providerStatus: sendResult.providerStatus,
       messageId: sendResult.messageId,
-      emailLog: log,
+      emailLog: {
+        ...dbEmailLog,
+        sentAt: dbEmailLog.sentAt.toISOString(),
+      },
       error: sendResult.error,
     };
   } catch (err: any) {

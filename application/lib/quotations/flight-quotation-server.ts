@@ -163,10 +163,14 @@ export async function loadQuotationFull(id: string): Promise<{
   attachments?: QuotationAttachmentMeta[];
   error?: string;
 }> {
+  if (!id || typeof id !== 'string' || !id.trim()) {
+    return { success: false, error: 'Invalid quotation ID' };
+  }
+  const cleanId = id.trim();
   try {
     const dbQuo = await prisma.quotation.findFirst({
       where: {
-        OR: [{ id }, { quotationReference: id }],
+        OR: [{ id: cleanId }, { quotationReference: cleanId }],
         isDeleted: false,
       },
       include: {
@@ -320,23 +324,30 @@ export async function loadQuotationFull(id: string): Promise<{
         attachments,
       };
     }
-  } catch (err) {
-    console.warn('[loadQuotationFull] Prisma lookup failed, falling back to crmRepo:', err);
+  } catch (err: any) {
+    console.error('[loadQuotationFull] Prisma lookup failed:', err?.code || err?.name || 'Error');
+    return {
+      success: false,
+      error: 'Database error loading quotation. Please try again.',
+    };
   }
 
-  const quotation = crmRepo.getQuotationById(id);
-  if (!quotation) {
-    return { success: false, error: 'Quotation not found' };
+  if (process.env.VERCEL !== '1') {
+    const quotation = crmRepo.getQuotationById(cleanId);
+    if (quotation) {
+      return {
+        success: true,
+        quotation,
+        customer: crmRepo.getCustomerById(quotation.customerId),
+        lead: crmRepo.getLeadById(quotation.leadId),
+        emailLogs: crmRepo.getQuotationEmailLogs(quotation.id),
+        snapshots: crmRepo.getQuotationSnapshots(quotation.id),
+        attachments: quotation.attachments || [],
+      };
+    }
   }
-  return {
-    success: true,
-    quotation,
-    customer: crmRepo.getCustomerById(quotation.customerId),
-    lead: crmRepo.getLeadById(quotation.leadId),
-    emailLogs: crmRepo.getQuotationEmailLogs(quotation.id),
-    snapshots: crmRepo.getQuotationSnapshots(quotation.id),
-    attachments: quotation.attachments || [],
-  };
+
+  return { success: false, error: `Quotation not found: ${cleanId}` };
 }
 
 export async function listQuotationsFromDbAndRepo(filters?: {

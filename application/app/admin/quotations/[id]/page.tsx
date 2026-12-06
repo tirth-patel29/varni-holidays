@@ -130,8 +130,15 @@ export default function QuotationDetailsPage() {
 
   const handleSendEmail = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (emailSending) return;
     if (!emailRecipient.trim()) {
       setEmailFeedback({ type: 'error', text: 'Recipient email address is required.' });
+      return;
+    }
+
+    const targetQuotationId = data?.quotation?.id || quotationId;
+    if (!targetQuotationId) {
+      setEmailFeedback({ type: 'error', text: 'Quotation record is not loaded yet.' });
       return;
     }
 
@@ -139,7 +146,7 @@ export default function QuotationDetailsPage() {
     setEmailFeedback(null);
     try {
       const res = await sendQuotationEmailAction({
-        quotationId,
+        quotationId: targetQuotationId,
         recipientEmail: emailRecipient.trim(),
         subject: emailSubject.trim(),
         customMessage: emailMessage.trim(),
