@@ -43,7 +43,15 @@ export default function ChatbotLauncher({
           </button>
 
           <div
+            role="button"
+            tabIndex={0}
             onClick={onToggle}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onToggle();
+              }
+            }}
             className="cursor-pointer flex items-start gap-2.5"
           >
             <div className="w-8 h-8 rounded-full bg-[#153650] text-[#E9B95E] flex items-center justify-center shrink-0 font-bold text-xs shadow-xs">

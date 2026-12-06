@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Playfair_Display, Plus_Jakarta_Sans, Archivo_Black } from "next/font/google";
+import { Playfair_Display, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import LayoutShell from "@/components/LayoutShell";
 import { COMPANY_CONTACT, getTravelAgencyJsonLd } from "@/lib/config/contact";
@@ -16,14 +16,8 @@ const jakarta = Plus_Jakarta_Sans({
   display: "swap",
 });
 
-const archivo = Archivo_Black({
-  weight: "400",
-  subsets: ["latin"],
-  variable: "--font-archivo",
-  display: "swap",
-});
-
 export const metadata: Metadata = {
+  metadataBase: new URL("https://www.varnitours.com"),
   title: "Varni Holidays — Your Gateway to Joyful Holidays | Luxury & Curated Travel",
   description:
     "Bespoke holiday curation, domestic and international tour packages, flight consultation and visa assistance crafted with genuine Gujarat hospitality from Anand.",
@@ -35,11 +29,11 @@ export const metadata: Metadata = {
     "Visa Assistance",
     "Gujarat Tour Operator",
   ],
-  authors: [{ name: "Varni Holidays", url: "https://varni-holidays.vercel.app" }],
+  authors: [{ name: "Varni Holidays", url: "https://www.varnitours.com" }],
   openGraph: {
     title: "Varni Holidays — Your Gateway to Joyful Holidays",
     description: "Bespoke holiday curation, tour packages, flights and visa assistance from Anand, Gujarat.",
-    url: "https://varni-holidays.vercel.app",
+    url: "https://www.varnitours.com",
     siteName: COMPANY_CONTACT.businessName,
     locale: "en_IN",
     type: "website",
@@ -61,7 +55,7 @@ export default function RootLayout({
   const jsonLd = getTravelAgencyJsonLd();
 
   return (
-    <html lang="en" className={`${playfair.variable} ${jakarta.variable} ${archivo.variable} overflow-x-hidden`}>
+    <html lang="en" className={`${playfair.variable} ${jakarta.variable} overflow-x-clip`}>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
@@ -74,14 +68,9 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
       </head>
-      <body className="bg-surface font-body text-on-surface antialiased min-h-screen flex flex-col w-full max-w-full overflow-x-hidden">
+      <body className="bg-surface font-body text-on-surface antialiased min-h-screen flex flex-col w-full max-w-full overflow-x-clip">
         <LayoutShell>{children}</LayoutShell>
-      {/* impeccable-live-start */}
-      {process.env.NODE_ENV === 'development' && (
-        <script src="http://localhost:8400/live.js?token=479c2639-cb61-4eee-b236-569c373be7c4" />
-      )}
-      {/* impeccable-live-end */}
-</body>
+      </body>
     </html>
   );
 }

@@ -168,6 +168,60 @@ export const DESTINATION_ASSETS: Record<string, DestinationAssetBundle> = {
       },
     ],
   },
+
+  dubai: {
+    fullPageBackground:
+      'https://images.unsplash.com/photo-1512453979798-5ea266f8880c?auto=format&fit=crop&w=2000&q=85',
+    heroImage:
+      'https://images.unsplash.com/photo-1512453979798-5ea266f8880c?auto=format&fit=crop&w=1920&q=85',
+    bannerImage:
+      'https://images.unsplash.com/photo-1518684079-3c830dcef090?auto=format&fit=crop&w=1600&q=85',
+    atmosphereIcon: 'location_city',
+    gallery: [
+      {
+        url: 'https://images.unsplash.com/photo-1512453979798-5ea266f8880c?auto=format&fit=crop&w=1200&q=80',
+        title: 'Downtown Dubai & Burj Khalifa Skyline',
+        location: 'Downtown Dubai',
+        caption: 'Iconic architectural marvels illuminated above the Dubai Fountain promenade.',
+      },
+      {
+        url: 'https://images.unsplash.com/photo-1518684079-3c830dcef090?auto=format&fit=crop&w=1200&q=80',
+        title: 'Arabian Desert Golden Dunes Safari',
+        location: 'Dubai Desert Conservation Reserve',
+        caption: 'Sunset dune bashing, camel trails, and private Bedouin camp hospitality.',
+      },
+      {
+        url: 'https://images.unsplash.com/photo-1580674684081-7617fbf3d745?auto=format&fit=crop&w=1200&q=80',
+        title: 'Dubai Marina & Palm Jumeirah Waterfront',
+        location: 'Dubai Marina',
+        caption: 'Luxury yacht cruises along glittering waterfront towers and Atlantis.',
+      },
+    ],
+  },
+
+  himachal: {
+    fullPageBackground:
+      'https://images.unsplash.com/photo-1626621341517-bbf3d9990a23?auto=format&fit=crop&w=2000&q=85',
+    heroImage:
+      'https://images.unsplash.com/photo-1626621341517-bbf3d9990a23?auto=format&fit=crop&w=1920&q=85',
+    bannerImage:
+      'https://images.unsplash.com/photo-1597074866923-dc0589150358?auto=format&fit=crop&w=1600&q=85',
+    atmosphereIcon: 'landscape',
+    gallery: [
+      {
+        url: 'https://images.unsplash.com/photo-1626621341517-bbf3d9990a23?auto=format&fit=crop&w=1200&q=80',
+        title: 'Snow-Capped Solang & Rohtang Valleys',
+        location: 'Manali',
+        caption: 'Crisp Himalayan pine ridges and alpine meadows.',
+      },
+      {
+        url: 'https://images.unsplash.com/photo-1597074866923-dc0589150358?auto=format&fit=crop&w=1200&q=80',
+        title: 'Shimla Ridge & Colonial Heritage',
+        location: 'Shimla',
+        caption: 'Misty cedar hillsides overlooking the classic mountain town.',
+      },
+    ],
+  },
 };
 
 export function getDestinationAssets(destinationId: string): DestinationAssetBundle {

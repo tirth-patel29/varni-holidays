@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import prisma from '@/lib/prisma';
 
 export interface RateLimitResult {
@@ -7,109 +8,100 @@ export interface RateLimitResult {
   retryAfterSeconds: number;
 }
 
+export interface RateLimitOptions {
+  failClosed?: boolean;
+}
+
 /**
- * Enterprise Database-Backed Rate Limiter for Varni Holidays
- * Survives serverless cold starts and multi-instance concurrency without in-memory state drift.
+ * Atomic PostgreSQL-Backed Rate Limiter for Varni Holidays.
+ * Uses a single INSERT ... ON CONFLICT DO UPDATE statement to eliminate TOCTOU races
+ * and minimize PgBouncer round-trips under serverless concurrency.
  */
 export async function checkRateLimit(
   key: string,
   maxAttempts: number,
-  windowSeconds: number
+  windowSeconds: number,
+  options?: RateLimitOptions
 ): Promise<RateLimitResult> {
   const now = new Date();
   const expiresAt = new Date(now.getTime() + windowSeconds * 1000);
+  const failClosed = options?.failClosed ?? true;
 
   try {
-    if (!prisma || !prisma.rateLimitRecord) {
-      // In emergency fallback where DB is unreachable, fail safe
-      return { allowed: true, remaining: maxAttempts, resetAt: expiresAt, retryAfterSeconds: 0 };
+    const rows = await prisma.$queryRaw<Array<{ count: number; expiresAt: Date }>>`
+      INSERT INTO "rate_limit_records" ("id", "key", "count", "firstAttemptAt", "expiresAt")
+      VALUES (${randomUUID()}, ${key}, 1, ${now}, ${expiresAt})
+      ON CONFLICT ("key") DO UPDATE SET
+        "count" = CASE
+          WHEN "rate_limit_records"."expiresAt" < ${now} THEN 1
+          ELSE "rate_limit_records"."count" + 1
+        END,
+        "firstAttemptAt" = CASE
+          WHEN "rate_limit_records"."expiresAt" < ${now} THEN ${now}
+          ELSE "rate_limit_records"."firstAttemptAt"
+        END,
+        "expiresAt" = CASE
+          WHEN "rate_limit_records"."expiresAt" < ${now} THEN ${expiresAt}
+          ELSE "rate_limit_records"."expiresAt"
+        END
+      RETURNING "count", "expiresAt"
+    `;
+
+    const record = rows[0];
+    if (!record) {
+      throw new Error('Rate limit upsert returned no record.');
     }
 
-    const existing = await prisma.rateLimitRecord.findUnique({
-      where: { key },
-    });
-
-    if (!existing) {
-      await prisma.rateLimitRecord.create({
-        data: {
-          key,
-          count: 1,
-          firstAttemptAt: now,
-          expiresAt,
-        },
-      });
-      return {
-        allowed: true,
-        remaining: maxAttempts - 1,
-        resetAt: expiresAt,
-        retryAfterSeconds: 0,
-      };
+    // Opportunistic expired-row cleanup (approx 2% of requests)
+    if (Math.random() < 0.02) {
+      await prisma.rateLimitRecord.deleteMany({
+        where: { expiresAt: { lt: now } },
+      }).catch(() => {});
     }
 
-    // Check if previous window expired
-    if (new Date(existing.expiresAt) < now) {
-      await prisma.rateLimitRecord.update({
-        where: { key },
-        data: {
-          count: 1,
-          firstAttemptAt: now,
-          expiresAt,
-        },
-      });
-      return {
-        allowed: true,
-        remaining: maxAttempts - 1,
-        resetAt: expiresAt,
-        retryAfterSeconds: 0,
-      };
-    }
-
-    // Window still active
-    const nextCount = existing.count + 1;
+    const currentCount = Number(record.count);
+    const resetAt = new Date(record.expiresAt);
     const retryAfterSeconds = Math.max(
       1,
-      Math.ceil((new Date(existing.expiresAt).getTime() - now.getTime()) / 1000)
+      Math.ceil((resetAt.getTime() - now.getTime()) / 1000)
     );
 
-    if (nextCount > maxAttempts) {
-      // Rate limit exceeded
+    if (currentCount > maxAttempts) {
       return {
         allowed: false,
         remaining: 0,
-        resetAt: new Date(existing.expiresAt),
+        resetAt,
         retryAfterSeconds,
       };
     }
 
-    await prisma.rateLimitRecord.update({
-      where: { key },
-      data: { count: nextCount },
-    });
-
     return {
       allowed: true,
-      remaining: Math.max(0, maxAttempts - nextCount),
-      resetAt: new Date(existing.expiresAt),
+      remaining: Math.max(0, maxAttempts - currentCount),
+      resetAt,
       retryAfterSeconds: 0,
     };
-  } catch (err) {
-    console.error('[RateLimit Check Error]:', err);
-    // On unexpected database error, allow request to prevent denial of service, but log alert
-    return { allowed: true, remaining: 1, resetAt: expiresAt, retryAfterSeconds: 0 };
+  } catch (err: any) {
+    console.error('[RateLimit Check Error]:', err?.code || err?.name || 'Error');
+    if (failClosed) {
+      return {
+        allowed: false,
+        remaining: 0,
+        resetAt: expiresAt,
+        retryAfterSeconds: 15,
+      };
+    }
+    return {
+      allowed: true,
+      remaining: 1,
+      resetAt: expiresAt,
+      retryAfterSeconds: 0,
+    };
   }
 }
 
-/**
- * Reset rate limit counter upon successful authentication (e.g. valid password or MFA)
- */
 export async function resetRateLimit(key: string): Promise<void> {
   try {
-    if (prisma && prisma.rateLimitRecord) {
-      await prisma.rateLimitRecord.deleteMany({
-        where: { key },
-      });
-    }
-  } catch (err) {
-    console.warn('[RateLimit Reset Warning]:', err);
-  }
+    await prisma.rateLimitRecord.delete({ where: { key } }).catch(() => {});
+  } catch {}
 }

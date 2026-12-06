@@ -31,23 +31,31 @@ export default function ContactPage() {
     setErrorMsg(null);
 
     try {
-      if (!formData.fullName.trim() || formData.fullName.length < 3) {
-        throw new Error('Please enter your full name (minimum 3 characters).');
+      const trimmedName = formData.fullName.trim();
+      const trimmedEmail = formData.email.trim();
+      const trimmedPhone = formData.phoneNumber.trim();
+      const trimmedMessage = formData.message.trim();
+
+      if (trimmedName.length < 2 || trimmedName.length > 100) {
+        throw new Error('Please enter your full name (2 to 100 characters).');
       }
-      if (!formData.email.trim() || !formData.email.includes('@')) {
+      if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
         throw new Error('Please enter a valid email address.');
       }
-      if (!formData.phoneNumber.trim() || formData.phoneNumber.length < 7) {
+      if (trimmedPhone.length < 6 || trimmedPhone.length > 25) {
         throw new Error('Please enter a valid phone number.');
+      }
+      if (trimmedMessage.length > 2000) {
+        throw new Error('Message must be 2000 characters or fewer.');
       }
 
       const result = await safeSubmitContactEnquiry({
-        fullName: formData.fullName.trim(),
-        email: formData.email.trim(),
+        fullName: trimmedName,
+        email: trimmedEmail,
         phoneCountryCode: formData.phoneCountryCode,
-        phoneNumber: formData.phoneNumber.trim(),
+        phoneNumber: trimmedPhone,
         serviceInterest: formData.serviceInterest,
-        message: formData.message.trim(),
+        message: trimmedMessage,
       });
 
       if (!result.success || !result.referenceId) {
@@ -75,7 +83,7 @@ export default function ContactPage() {
   return (
     <div className="min-h-screen bg-sand pb-24">
       {/* Hero Header */}
-      <section className="relative bg-gradient-to-br from-ocean via-ocean-dark to-slate-900 text-sand-light pt-36 pb-20 px-4 overflow-hidden">
+      <section className="relative bg-gradient-to-br from-ocean via-ocean-dark to-slate-900 text-sand-light pt-14 pb-20 px-4 overflow-hidden">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_30%,rgba(233,185,94,0.15),transparent_50%)] pointer-events-none" />
         <div className="max-w-4xl mx-auto text-center relative z-10">
           <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-sand-light/10 text-gold font-medium text-xs tracking-wider uppercase backdrop-blur-md mb-4 border border-sand-light/10">

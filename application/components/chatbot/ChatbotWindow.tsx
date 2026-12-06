@@ -153,7 +153,11 @@ export default function ChatbotWindow({
   };
 
   // Step transition helper
-  const advanceToStep = (nextId: string, userResponseText?: string) => {
+  const advanceToStep = (
+    nextId: string,
+    userResponseText?: string,
+    nextCollectedData?: Record<string, string>
+  ) => {
     if (userResponseText) {
       // Append user's message
       setMessages((prev) => [
@@ -178,13 +182,15 @@ export default function ChatbotWindow({
       setServiceCategory(nextStep.serviceCategory);
     }
 
+    const effectiveData = nextCollectedData ?? collectedData;
+
     // Humanized typing simulation
     setIsBotTyping(true);
     setTimeout(() => {
       setIsBotTyping(false);
       const promptText =
         typeof nextStep.botMessage === 'function'
-          ? nextStep.botMessage(collectedData)
+          ? nextStep.botMessage(effectiveData)
           : nextStep.botMessage;
 
       setMessages((prev) => [
@@ -227,7 +233,7 @@ export default function ChatbotWindow({
         cat = 'GENERAL';
         title = 'Hotel Bookings';
       } else if (option.value === 'visa') {
-        firstStepId = 'visa_country';
+        firstStepId = 'visa_destination';
         cat = 'VISA';
         title = 'Visa Assistance';
       } else if (option.value === 'other') {
@@ -238,8 +244,9 @@ export default function ChatbotWindow({
 
       setServiceCategory(cat);
       setServiceTitle(title);
-      setCollectedData({ 'Service Category': title });
-      advanceToStep(firstStepId, option.label);
+      const initialData = { 'Service Category': title };
+      setCollectedData(initialData);
+      advanceToStep(firstStepId, option.label, initialData);
       return;
     }
 
@@ -822,7 +829,7 @@ export default function ChatbotWindow({
                 href={CHATBOT_CONFIG.contact.buildWhatsappUrl(submissionResult?.referenceId)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-full py-2 px-3 bg-[#25D366] hover:bg-[#20ba5a] text-white font-medium rounded-lg text-xs shadow-xs transition flex items-center justify-center gap-2"
+                className="w-full py-2 px-3 bg-[#25D366] hover:bg-[#20ba5a] text-slate-950 font-semibold rounded-lg text-xs transition flex items-center justify-center gap-2"
               >
                 <MessageSquare className="w-3.5 h-3.5" />
                 Chat on WhatsApp Now

@@ -12,7 +12,7 @@ export default function AboutPage() {
   return (
     <div className="min-h-screen bg-sand pb-24">
       {/* Hero Header */}
-      <section className="relative bg-gradient-to-br from-ocean via-ocean-dark to-slate-900 text-sand-light pt-36 pb-20 px-4 overflow-hidden">
+      <section className="relative bg-gradient-to-br from-ocean via-ocean-dark to-slate-900 text-sand-light pt-14 pb-20 px-4 overflow-hidden">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_25%_25%,rgba(233,185,94,0.18),transparent_50%)] pointer-events-none" />
         <div className="max-w-4xl mx-auto text-center relative z-10">
           <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-sand-light/10 text-gold font-medium text-xs tracking-wider uppercase backdrop-blur-md mb-4 border border-sand-light/10">

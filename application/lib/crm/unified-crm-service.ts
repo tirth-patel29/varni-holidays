@@ -2079,7 +2079,7 @@ export async function createOrUpdateInboxConversationForLead(lead: any) {
     };
 
     const channel: InboxChannel = channelMap[lead.source?.toUpperCase()] || 'WEBSITE';
-    const senderIdentity = lead.customer?.phoneNumber || lead.customer?.email || lead.customer?.fullName || 'Unknown';
+    const senderIdentity = lead.customer?.normalizedPhone || lead.customer?.phoneNumber || lead.customer?.email || lead.customer?.fullName || 'Unknown';
 
     // Find existing open conversation for this customer/identity
     let conversation = await prisma.inboxConversation.findFirst({

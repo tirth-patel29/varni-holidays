@@ -9,7 +9,7 @@
  * 3. Never silently fall back to localhost in production or preview environments.
  */
 
-export const PRODUCTION_APP_URL = 'https://varni-holidays.vercel.app';
+export const PRODUCTION_APP_URL = 'https://www.varnitours.com';
 
 /**
  * Validates and normalizes an application URL.

@@ -1,19 +1,36 @@
 import { z } from "zod";
 
+const requiredDateString = (label: string) =>
+  z
+    .string()
+    .trim()
+    .min(1, `${label} is required`)
+    .max(40)
+    .refine((v) => !Number.isNaN(Date.parse(v)), `Invalid ${label.toLowerCase()}`);
+
+const optionalDateString = z
+  .string()
+  .trim()
+  .max(40)
+  .optional()
+  .or(z.literal(""))
+  .refine((v) => !v || !Number.isNaN(Date.parse(v)), "Invalid date format");
+
 export const FlightEnquirySchema = z.object({
-  fullName: z.string().min(2, "Full name must be at least 2 characters").max(100),
+  fullName: z.string().trim().min(2, "Full name must be at least 2 characters").max(100),
   email: z
     .string({ required_error: "Please enter your email address." })
     .min(1, "Please enter your email address.")
+    .max(160)
     .email("Please enter a valid email address.")
     .trim(),
-  phoneCountryCode: z.string().min(1, "Country code is required"),
-  phoneNumber: z.string().min(5, "Phone number is required"),
+  phoneCountryCode: z.string().trim().min(1, "Country code is required").max(10),
+  phoneNumber: z.string().trim().min(5, "Phone number is required").max(25),
   tripType: z.enum(["ONE_WAY", "ROUND_TRIP", "MULTI_CITY"]),
-  originAirport: z.string().min(2, "Origin airport/city is required"),
-  destinationAirport: z.string().min(2, "Destination airport/city is required"),
-  departureDate: z.string().min(1, "Departure date is required"),
-  returnDate: z.string().optional().or(z.literal("")),
+  originAirport: z.string().trim().min(2, "Origin airport/city is required").max(100),
+  destinationAirport: z.string().trim().min(2, "Destination airport/city is required").max(100),
+  departureDate: requiredDateString("Departure date"),
+  returnDate: optionalDateString,
   adultsCount: z.number().int().min(1, "At least 1 adult passenger required").max(9),
   childrenCount: z.number().int().min(0).max(9).default(0),
   infantsCount: z.number().int().min(0).max(4).default(0),
@@ -53,7 +70,7 @@ export const PackageEnquirySchema = z.object({
   childrenNoBedCount: z.number().int().min(0).max(10).default(0),
   infantsCount: z.number().int().min(0).max(5).default(0),
   roomsCount: z.number().int().min(1).max(10).default(1),
-  preferredTravelDate: z.string().optional().or(z.literal("")),
+  preferredTravelDate: optionalDateString,
   includeHouseboatUpgrade: z.boolean().default(false),
   includeMealPlan: z.boolean().default(false),
   includeAthirapillyTrip: z.boolean().default(false),
@@ -77,7 +94,7 @@ export const VisaEnquirySchema = z.object({
   travelPurpose: z.string().max(300).optional(),
   applicantNationality: z.string().min(2).default("Indian"),
   residenceCountry: z.string().min(2).default("India"),
-  plannedTravelDate: z.string().optional().or(z.literal("")),
+  plannedTravelDate: optionalDateString,
   stayDurationDays: z.number().int().min(1).max(365).optional().nullable(),
   applicantCount: z.number().int().min(1).max(20).default(1),
   specialCircumstances: z.string().max(500).optional(),
@@ -100,9 +117,9 @@ export const TravelInsuranceEnquirySchema = z.object({
     .trim(),
   phoneCountryCode: z.string().min(1, "Country code is required").default("+91"),
   phoneNumber: z.string().min(5, "Phone number is required"),
-  travelDate: z.string().min(1, "Travel date is required"),
-  destinationCountry: z.string().min(2, "Destination country is required"),
-  dateOfBirth: z.string().min(1, "Date of birth is required"),
+  travelDate: requiredDateString("Travel date"),
+  destinationCountry: z.string().trim().min(2, "Destination country is required").max(100),
+  dateOfBirth: requiredDateString("Date of birth"),
   hasPreExistingDisease: z.boolean().default(false),
   preExistingDiseaseDetails: z.string().max(2000).optional().or(z.literal("")),
   consentGiven: z.boolean().default(false),
@@ -135,9 +152,9 @@ export const CustomHolidayEnquirySchema = z.object({
     .trim(),
   phoneCountryCode: z.string().min(1, "Country code is required").default("+91"),
   phoneNumber: z.string().min(5, "Phone number is required"),
-  departureDate: z.string().min(1, "Departure date is required"),
-  returnDate: z.string().min(1, "Return date is required"),
-  destinations: z.string().min(2, "Please specify your destination(s)"),
+  departureDate: requiredDateString("Departure date"),
+  returnDate: requiredDateString("Return date"),
+  destinations: z.string().trim().min(2, "Please specify your destination(s)").max(300),
   adultsCount: z.number().int().min(1, "At least 1 adult required").max(50).default(2),
   childrenCount: z.number().int().min(0).max(20).default(0),
   infantsCount: z.number().int().min(0).max(10).default(0),

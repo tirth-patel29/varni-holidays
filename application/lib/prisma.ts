@@ -69,34 +69,73 @@ function materializeClientCertificate(databaseUrl: string): string {
   return resolvedUrl;
 }
 
-function createPrismaClient(): PrismaClient | null {
+function normalizeDatabaseUrl(databaseUrl: string): string {
+  let resolvedUrl = materializeClientCertificate(databaseUrl);
+
+  if (!resolvedUrl.includes("pgbouncer=")) {
+    const sep = resolvedUrl.includes("?") ? "&" : "?";
+    resolvedUrl = `${resolvedUrl}${sep}pgbouncer=true`;
+  }
+  if (!resolvedUrl.includes("connection_limit=")) {
+    const sep = resolvedUrl.includes("?") ? "&" : "?";
+    resolvedUrl = `${resolvedUrl}${sep}connection_limit=1`;
+  }
+  if (!resolvedUrl.includes("pool_timeout=")) {
+    const sep = resolvedUrl.includes("?") ? "&" : "?";
+    resolvedUrl = `${resolvedUrl}${sep}pool_timeout=15`;
+  }
+
+  return resolvedUrl;
+}
+
+function createPrismaClient(): { client: PrismaClient | null; initError: Error | null } {
   try {
     const rawUrl = process.env.DATABASE_URL;
     if (!rawUrl) {
-      console.warn("DATABASE_URL is not defined in environment. Prisma database features will be inactive.");
-      return null;
+      const err = new Error("DATABASE_URL is not defined in environment.");
+      console.error("[Prisma Init Error]: DATABASE_URL is missing.");
+      return { client: null, initError: err };
     }
-    const effectiveUrl = materializeClientCertificate(rawUrl);
-    return new PrismaClient({
+    const effectiveUrl = normalizeDatabaseUrl(rawUrl);
+    const client = new PrismaClient({
       datasources: { db: { url: effectiveUrl } },
       log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
     });
+    return { client, initError: null };
   } catch (err) {
-    console.warn("Failed to initialize Prisma Client:", err instanceof Error ? err.message : "initialization error");
-    return null;
+    const initErr = err instanceof Error ? err : new Error("Prisma initialization error");
+    console.error("[Prisma Init Error]:", initErr.message);
+    return { client: null, initError: initErr };
   }
 }
 
-export const prisma: PrismaClient =
-  globalForPrisma.prisma ?? createPrismaClient() ?? (new Proxy({}, {
+function createUnavailablePrismaProxy(initError: Error): PrismaClient {
+  const rejectWithInitError = () => Promise.reject(initError);
+  const modelProxy: any = new Proxy(rejectWithInitError, {
     get: (_target, prop) => {
-      // Return a function returning null/empty array or rejecting safely
-      return () => Promise.resolve(null);
+      if (prop === "then") return undefined;
+      return modelProxy;
     },
-  }) as unknown as PrismaClient);
-
-if (process.env.NODE_ENV !== "production" && prisma) {
-  globalForPrisma.prisma = prisma;
+    apply: () => rejectWithInitError(),
+  });
+  return new Proxy({} as PrismaClient, {
+    get: (_target, prop) => {
+      if (prop === "then") return undefined;
+      return modelProxy;
+    },
+  });
 }
+
+const initResult = globalForPrisma.prisma
+  ? { client: globalForPrisma.prisma, initError: null }
+  : createPrismaClient();
+
+if (initResult.client) {
+  globalForPrisma.prisma = initResult.client;
+}
+
+export const prisma: PrismaClient =
+  initResult.client ??
+  createUnavailablePrismaProxy(initResult.initError ?? new Error("Database client unavailable."));
 
 export default prisma;

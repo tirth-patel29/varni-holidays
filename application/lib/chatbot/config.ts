@@ -44,7 +44,7 @@ export const CHATBOT_CONFIG = {
       ),
     email: COMPANY_CONTACT.email.primary,
     emailHref: COMPANY_CONTACT.email.mailto,
-    websiteUrl: 'https://varni-holidays.vercel.app',
+    websiteUrl: 'https://www.varnitours.com',
     officeAddress: COMPANY_CONTACT.address.full,
     businessHours: COMPANY_CONTACT.hours.display,
   },

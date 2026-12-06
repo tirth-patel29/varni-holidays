@@ -67,7 +67,7 @@ export function getTravelAgencyJsonLd() {
     alternateName: COMPANY_CONTACT.legalName,
     description:
       'Bespoke holiday curation, domestic and international tour packages, flight consultation and visa assistance crafted with genuine Gujarat hospitality from Anand.',
-    url: 'https://varni-holidays.vercel.app',
+    url: 'https://www.varnitours.com',
     telephone: COMPANY_CONTACT.phone.display,
     email: COMPANY_CONTACT.email.primary,
     address: {

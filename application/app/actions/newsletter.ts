@@ -3,6 +3,7 @@
 import { headers } from 'next/headers';
 import { prisma } from '@/lib/prisma';
 import { checkRateLimit } from '@/lib/auth/rate-limit';
+import { requirePermission } from '@/lib/auth/rbac';
 import { NewsletterSubscriptionSchema } from '@/lib/validation/schemas';
 import { sendCustomerEmail, buildNewsletterWelcomeEmailHtml } from '@/lib/integrations/email-service';
 
@@ -18,9 +19,9 @@ export async function subscribeNewsletterAction(emailInput: unknown): Promise<Ne
     let ip = 'unknown';
     try {
       const h = headers();
-      ip = h.get('x-forwarded-for')?.split(',')[0]?.trim() || h.get('x-real-ip') || 'unknown';
+      ip = h.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() || h.get('x-real-ip')?.trim() || h.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
     } catch {}
-    const rl = await checkRateLimit(`newsletter:${ip}`, 10, 60);
+    const rl = await checkRateLimit(`newsletter:${ip}`, 60, 60, { failClosed: true });
     if (!rl.allowed) {
       return {
         success: false,
@@ -39,6 +40,15 @@ export async function subscribeNewsletterAction(emailInput: unknown): Promise<Ne
 
     const email = parsed.data.email;
     const normalizedEmail = email.toLowerCase().trim();
+
+    const emailRl = await checkRateLimit(`newsletter:email:${normalizedEmail}`, 3, 60, { failClosed: true });
+    if (!emailRl.allowed) {
+      return {
+        success: false,
+        message: 'Too many subscription attempts for this email. Please try again shortly.',
+        error: 'Rate limit exceeded',
+      };
+    }
 
     // Check if already subscribed
     try {
@@ -112,6 +122,7 @@ export async function subscribeNewsletterAction(emailInput: unknown): Promise<Ne
 }
 
 export async function getNewsletterSubscribersAction() {
+  await requirePermission('customers.view');
   try {
     const subscribers = await prisma.newsletterSubscription.findMany({
       orderBy: { createdAt: 'desc' },
@@ -124,9 +135,9 @@ export async function getNewsletterSubscribersAction() {
       consentAt: s.consentAt.toISOString(),
       createdAt: s.createdAt.toISOString(),
     }));
-  } catch (err) {
-    console.error('Error fetching subscribers:', err);
-    return [];
+  } catch (err: any) {
+    console.error('[Newsletter] Error fetching subscribers:', err?.code || err?.name || 'Error');
+    throw new Error('Failed to load newsletter subscribers');
   }
 }
 

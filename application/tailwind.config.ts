@@ -61,6 +61,7 @@ const config: Config = {
 
         // Warm Tactile Surfaces
         surface: "#fbf9f3",
+        "surface-cream": "#F8F6F0",
         "on-surface": "#1b1c18",
         "on-surface-variant": "#42474d",
         "surface-container-lowest": "#ffffff",

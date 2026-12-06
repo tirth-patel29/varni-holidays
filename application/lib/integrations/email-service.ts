@@ -101,7 +101,7 @@ export function buildVarniEmailHtml(options: EmailSendOptions): string {
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light">
   <meta name="supported-color-schemes" content="light">
-  <title>${options.subject}</title>
+  <title>${escapeHtml(options.subject)}</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; margin: 0; padding: 0; background-color: #F8F6F0; color: #35475C; -webkit-font-smoothing: antialiased; }
     table { border-collapse: collapse; }
@@ -124,7 +124,7 @@ export function buildVarniEmailHtml(options: EmailSendOptions): string {
       <table class="header-table" cellpadding="0" cellspacing="0" style="width: 100%; background-color: #FFFFFF; border-bottom: 2px solid #E9B95E;">
         <tr>
           <td style="padding: 22px 32px;">
-            <img src="https://varni-holidays.vercel.app/logo.webp" alt="Varni Holidays" height="42" style="height: 42px; width: auto; max-width: 180px; display: block; border: 0;" />
+            <img src="https://www.varnitours.com/logo.webp" alt="Varni Holidays" height="42" style="height: 42px; width: auto; max-width: 180px; display: block; border: 0;" />
             <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: #C28B2B; margin-top: 6px;">Anand, Gujarat • Bespoke Journeys & Hospitality</div>
           </td>
         </tr>
@@ -158,7 +158,7 @@ export function buildVarniEmailHtml(options: EmailSendOptions): string {
 
             ${ctaText && ctaUrl ? `
               <div style="text-align: center; margin: 28px 0 16px 0;">
-                <a href="${escapeHtml(ctaUrl)}" target="_blank" style="display: inline-block; background-color: #153650; color: #FFFFFF !important; font-size: 13px; font-weight: 700; padding: 13px 28px; border-radius: 8px; text-decoration: none; box-shadow: 0 4px 12px rgba(21, 54, 80, 0.15);">
+                <a href="${escapeHtml(/^https?:\/\//i.test(ctaUrl) || ctaUrl.startsWith('/') ? ctaUrl : '#')}" target="_blank" style="display: inline-block; background-color: #153650; color: #FFFFFF !important; font-size: 13px; font-weight: 700; padding: 13px 28px; border-radius: 8px; text-decoration: none; box-shadow: 0 4px 12px rgba(21, 54, 80, 0.15);">
                   ${escapeHtml(ctaText)}
                 </a>
               </div>
@@ -281,7 +281,7 @@ export function buildEnquiryConfirmationEmailHtml(params: EnquiryConfirmationPar
       <table cellpadding="0" cellspacing="0" style="width: 100%; background-color: #FFFFFF; border-bottom: 2px solid #E9B95E;">
         <tr>
           <td style="padding: 22px 32px;">
-            <img src="https://varni-holidays.vercel.app/logo.webp" alt="Varni Holidays" height="42" style="height: 42px; width: auto; max-width: 180px; display: block; border: 0;" />
+            <img src="https://www.varnitours.com/logo.webp" alt="Varni Holidays" height="42" style="height: 42px; width: auto; max-width: 180px; display: block; border: 0;" />
             <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: #C28B2B; margin-top: 6px;">Anand, Gujarat • Bespoke Journeys & Hospitality</div>
           </td>
         </tr>
@@ -398,7 +398,7 @@ export function buildNewsletterWelcomeEmailHtml(email: string): string {
       <table cellpadding="0" cellspacing="0" style="width: 100%; background-color: #FFFFFF; border-bottom: 2px solid #E9B95E;">
         <tr>
           <td style="padding: 22px 32px;">
-            <img src="https://varni-holidays.vercel.app/logo.webp" alt="Varni Holidays" height="42" style="height: 42px; width: auto; max-width: 180px; display: block; border: 0;" />
+            <img src="https://www.varnitours.com/logo.webp" alt="Varni Holidays" height="42" style="height: 42px; width: auto; max-width: 180px; display: block; border: 0;" />
             <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: #C28B2B; margin-top: 6px;">Varni Travel Gazette • Anand, Gujarat</div>
           </td>
         </tr>
@@ -415,7 +415,7 @@ export function buildNewsletterWelcomeEmailHtml(email: string): string {
             </h1>
 
             <p style="margin: 0 0 16px 0; font-size: 14px; color: #35475C; line-height: 1.65;">
-              Thank you for subscribing with <strong>${email}</strong>. You are now officially on our VIP dispatch list for handpicked travel experiences, seasonal flight bargains, and curated domestic & international packages.
+              Thank you for subscribing with <strong>${escapeHtml(email)}</strong>. You are now officially on our VIP dispatch list for handpicked travel experiences, seasonal flight bargains, and curated domestic & international packages.
             </p>
 
             <!-- Highlights Box -->
@@ -508,7 +508,7 @@ export function buildQuotationProposalEmailHtml(params: {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Official Travel Proposal - ${quotationNumber} | Varni Holidays</title>
+  <title>Official Travel Proposal - ${escapeHtml(quotationNumber)} | Varni Holidays</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #F8F6F0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #35475C;">
   <center style="width: 100%; background-color: #F8F6F0; padding: 24px 0;">
@@ -519,7 +519,7 @@ export function buildQuotationProposalEmailHtml(params: {
         <tr>
           <td style="padding: 24px 32px;">
             <div style="background-color: #FFFFFF; border-radius: 8px; padding: 8px 16px; display: inline-block; margin-bottom: 8px; box-shadow: 0 2px 6px rgba(0,0,0,0.15);">
-              <img src="https://varni-holidays.vercel.app/logo.webp" alt="Varni Holidays" height="38" style="height: 38px; width: auto; max-width: 170px; display: block; border: 0;" />
+              <img src="https://www.varnitours.com/logo.webp" alt="Varni Holidays" height="38" style="height: 38px; width: auto; max-width: 170px; display: block; border: 0;" />
             </div>
             <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: #E9B95E; margin-top: 4px;">YOUR GATEWAY TO JOYFUL HOLIDAYS • ANAND, GUJARAT</div>
           </td>
@@ -575,7 +575,7 @@ export function buildQuotationProposalEmailHtml(params: {
 
             <!-- Actions / Button -->
             <div style="text-align: center; margin: 28px 0 20px 0;">
-              <a href="${proposalUrl}" target="_blank" style="display: inline-block; background-color: #002037; color: #FFFFFF !important; font-size: 13px; font-weight: 700; padding: 13px 28px; border-radius: 4px; text-decoration: none; box-shadow: 0 4px 10px rgba(0, 32, 55, 0.2);">
+              <a href="${escapeHtml(/^https?:\/\//i.test(proposalUrl) || proposalUrl.startsWith('/') ? proposalUrl : '#')}" target="_blank" style="display: inline-block; background-color: #002037; color: #FFFFFF !important; font-size: 13px; font-weight: 700; padding: 13px 28px; border-radius: 4px; text-decoration: none; box-shadow: 0 4px 10px rgba(0, 32, 55, 0.2);">
                 View Online Proposal & Details →
               </a>
             </div>
@@ -648,16 +648,16 @@ export async function sendCustomerEmail(options: EmailSendOptions): Promise<Emai
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(emailPayload),
-        signal: AbortSignal.timeout(4500),
+        signal: AbortSignal.timeout(3500),
       });
 
       // If domain verification error (403), automatically fallback to verified noreply@varnitours.com
       if (!response.ok) {
         let errText = await response.text();
-        console.warn(`[Resend Error with ${fromEmail}]:`, response.status, errText);
+        console.warn(`[Resend Error]: status=${response.status}`);
 
         if (response.status === 403 && (errText.includes('Domain not verified') || errText.includes('domain'))) {
-          console.log('[Resend Fallback] Retrying with verified Varni Holidays <noreply@varnitours.com>...');
+          console.log('[Resend Fallback] Retrying with verified noreply@varnitours.com...');
           emailPayload.from = 'Varni Holidays <noreply@varnitours.com>';
           response = await fetch('https://api.resend.com/emails', {
             method: 'POST',
@@ -666,7 +666,7 @@ export async function sendCustomerEmail(options: EmailSendOptions): Promise<Emai
               'Content-Type': 'application/json',
             },
             body: JSON.stringify(emailPayload),
-            signal: AbortSignal.timeout(4500),
+            signal: AbortSignal.timeout(3500),
           });
           if (!response.ok) {
             errText = await response.text();
@@ -674,7 +674,7 @@ export async function sendCustomerEmail(options: EmailSendOptions): Promise<Emai
         }
 
         if (!response.ok) {
-          console.error('[Resend Final Error]', response.status, errText);
+          console.error('[Resend Final Error]', response.status);
           return {
             success: false,
             messageId: `err-${Date.now()}`,
@@ -682,13 +682,13 @@ export async function sendCustomerEmail(options: EmailSendOptions): Promise<Emai
             recipient: options.to,
             subject: options.subject,
             dispatchedAt: now,
-            error: `Resend error: ${response.statusText} (${errText})`,
+            error: `Resend error: ${response.status}`,
           };
         }
       }
 
       const resData = await response.json();
-      console.log(`[Resend Success] Email dispatched to ${options.to} (ID: ${resData.id})`);
+      console.log(`[Resend Success] Email dispatched (ID: ${resData.id || 'n/a'})`);
       return {
         success: true,
         messageId: resData.id || `msg-${Date.now()}`,
@@ -712,7 +712,7 @@ export async function sendCustomerEmail(options: EmailSendOptions): Promise<Emai
   }
 
   // Fallback simulation when no live Resend API key is configured
-  console.log(`[Email Simulation] Dispatching to ${options.to}: "${options.subject}"`);
+  console.log(`[Email Simulation] Dispatching messageId=${`sim-${Date.now()}`}`);
   return {
     success: true,
     messageId: `sim-${Date.now()}-${Math.floor(Math.random() * 1000)}`,

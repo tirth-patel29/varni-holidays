@@ -42,7 +42,15 @@ export default function DestinationGallerySection() {
         {photos.map((photo, idx) => (
           <div
             key={idx}
+            role="button"
+            tabIndex={0}
             onClick={() => setActivePhoto(photo)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setActivePhoto(photo);
+              }
+            }}
             className="group relative h-72 rounded-3xl overflow-hidden cursor-pointer shadow-md hover:shadow-2xl transition-all duration-500 border border-white/60"
             style={{ borderColor: theme.colors.borderSubtle }}
           >
@@ -52,7 +60,7 @@ export default function DestinationGallerySection() {
               alt={photo.title}
               fill
               sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-              className="object-cover group-hover:scale-108 transition-transform duration-700"
+              className="object-cover group-hover:scale-105 transition-transform duration-700"
             />
 
             {/* Gradient Overlay */}
@@ -80,7 +88,13 @@ export default function DestinationGallerySection() {
       {/* Lightbox Modal */}
       {activePhoto && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Gallery photo preview"
           onClick={() => setActivePhoto(null)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setActivePhoto(null);
+          }}
           className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4 sm:p-8 cursor-pointer"
         >
           <div
@@ -97,6 +111,7 @@ export default function DestinationGallerySection() {
               />
               <button
                 type="button"
+                aria-label="Close photo preview"
                 onClick={() => setActivePhoto(null)}
                 className="absolute top-4 right-4 w-10 h-10 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 transition-colors"
               >
