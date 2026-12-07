@@ -500,16 +500,42 @@ export async function handlePackageEnquiry(
     const rl = await enforceIpAndPhoneRateLimits("PACKAGE", phoneValidation.normalized, options);
     if (!rl.allowed) return { success: false, error: rl.error };
 
+    const dbPkgLookup = await prisma.package.findUnique({
+      where: { slug: data.packageSlug },
+      include: {
+        variants: { where: { isActive: true }, select: { id: true, name: true, hotelCategory: true, adultPrice: true, startingPrice: true, twinSharingPrice: true, groupPrice: true } },
+        departures: { where: { isActive: true }, select: { id: true, label: true, departureDate: true, priceOverride: true } },
+      },
+    });
+
     const catPkg = findPackageBySlug(data.packageSlug);
-    const packageName = catPkg?.title || "Curated Holiday Package";
-    const destinationLabel = catPkg?.destination || packageName;
-    const durationLabel = catPkg ? `${catPkg.durationNights}N/${catPkg.durationDays}D` : data.duration || "6N/7D";
+    const packageName = dbPkgLookup?.title || catPkg?.title || data.packageTitle || "Curated Holiday Package";
+    const destinationLabel = dbPkgLookup?.destination || catPkg?.destination || data.destination || packageName;
+    const durationLabel = dbPkgLookup
+      ? `${dbPkgLookup.durationNights}N/${dbPkgLookup.durationDays}D`
+      : catPkg
+      ? `${catPkg.durationNights}N/${catPkg.durationDays}D`
+      : data.duration || "6N/7D";
     const durationCode: "5N6D" | "6N7D" =
       data.duration === "5N/6D" || data.duration === "5N6D" ? "5N6D" : "6N7D";
 
+    const matchedVariant = data.variantId
+      ? dbPkgLookup?.variants.find((v) => v.id === data.variantId) || null
+      : null;
+    const matchedDeparture = data.departureId
+      ? dbPkgLookup?.departures.find((d) => d.id === data.departureId) || null
+      : null;
+
+    const normalizedTierUpper = data.hotelTier.toUpperCase();
+    const keralaTier = (
+      ["STANDARD", "DELUXE", "SUPER_DELUXE", "PREMIUM", "LUXURY"].includes(normalizedTierUpper)
+        ? normalizedTierUpper
+        : "DELUXE"
+    ) as "STANDARD" | "DELUXE" | "SUPER_DELUXE" | "PREMIUM" | "LUXURY";
+
     const pricingResult = calculateKeralaPrice({
       duration: durationCode,
-      hotelTier: data.hotelTier,
+      hotelTier: keralaTier,
       configCode: data.configCode,
       adultsCount: data.adultsCount,
       childrenWithBedCount: data.childrenWithBedCount,
@@ -521,8 +547,24 @@ export async function handlePackageEnquiry(
       includeKanyakumariTrip: data.includeKanyakumariTrip,
     });
 
+    const variantUnitPrice = matchedDeparture?.priceOverride
+      ? Number(matchedDeparture.priceOverride)
+      : matchedVariant?.adultPrice
+      ? Number(matchedVariant.adultPrice)
+      : matchedVariant?.twinSharingPrice
+      ? Number(matchedVariant.twinSharingPrice)
+      : matchedVariant?.startingPrice
+      ? Number(matchedVariant.startingPrice)
+      : null;
+
+    const effectiveUnitPrice = variantUnitPrice ?? pricingResult.unitPricePerAdult;
+    const effectiveTotalEstimate = variantUnitPrice
+      ? variantUnitPrice * Math.max(1, data.adultsCount)
+      : pricingResult.totalEstimate;
+
     const pkgPax = data.adultsCount + data.childrenWithBedCount + data.childrenNoBedCount + data.infantsCount;
-    const description = `Package: ${packageName} (${data.hotelTier})${data.specialRequests ? ` | Remarks: ${data.specialRequests}` : ""}`;
+    const variantLabel = matchedVariant?.name || data.variantName || data.hotelTier;
+    const description = `Package: ${packageName} (${variantLabel})${data.departureLabel ? ` | Departure: ${data.departureLabel}` : ""}${data.specialRequests ? ` | Remarks: ${data.specialRequests}` : ""}`;
 
     let result;
     try {
@@ -543,33 +585,36 @@ export async function handlePackageEnquiry(
         idempotencyKey: extractIdempotencyKey(formData),
         preferredStaffEmail: "harshil@varniholidays.com",
         buildLeadData: async ({ referenceId, customerId, staffId }) => {
-          const existingPkg = await prisma.package.findUnique({
-            where: { slug: catPkg?.slug || data.packageSlug },
-            select: { id: true },
-          });
-
-          let packageId = existingPkg?.id;
+          let packageId = dbPkgLookup?.id;
           if (!packageId && catPkg) {
-            const createdPkg = await prisma.package.create({
-              data: {
-                slug: catPkg.slug,
-                title: catPkg.title,
-                destination: catPkg.destination,
-                region: catPkg.destination,
-                durationDays: catPkg.durationDays,
-                durationNights: catPkg.durationNights,
-                pickupLocation: "As per itinerary",
-                dropLocation: "As per itinerary",
-                overview: catPkg.overview || `${catPkg.title} (${catPkg.destination})`,
-                heroImageUrl: "https://images.unsplash.com/photo-1602216056096-3b40cc0c9944",
-                inclusions: catPkg.inclusions || [],
-                exclusions: catPkg.exclusions || [],
-                importantNotes: [],
-                status: "PUBLISHED",
-              },
+            const existingCatPkg = await prisma.package.findUnique({
+              where: { slug: catPkg.slug },
               select: { id: true },
             });
-            packageId = createdPkg.id;
+            if (existingCatPkg) {
+              packageId = existingCatPkg.id;
+            } else {
+              const createdPkg = await prisma.package.create({
+                data: {
+                  slug: catPkg.slug,
+                  title: catPkg.title,
+                  destination: catPkg.destination,
+                  region: catPkg.destination,
+                  durationDays: catPkg.durationDays,
+                  durationNights: catPkg.durationNights,
+                  pickupLocation: "As per itinerary",
+                  dropLocation: "As per itinerary",
+                  overview: catPkg.overview || `${catPkg.title} (${catPkg.destination})`,
+                  heroImageUrl: "https://images.unsplash.com/photo-1602216056096-3b40cc0c9944",
+                  inclusions: catPkg.inclusions || [],
+                  exclusions: catPkg.exclusions || [],
+                  importantNotes: [],
+                  status: "PUBLISHED",
+                },
+                select: { id: true },
+              });
+              packageId = createdPkg.id;
+            }
           }
 
           return {
@@ -583,25 +628,32 @@ export async function handlePackageEnquiry(
             title: packageName,
             destination: destinationLabel,
             travelStartDate: data.preferredTravelDate ? new Date(data.preferredTravelDate) : null,
+            travelEndDate: data.preferredEndDate ? new Date(data.preferredEndDate) : null,
             passengerCount: pkgPax,
             description,
             packageDetail: packageId
               ? {
                   create: {
                     packageId,
-                    pricingStatus: pricingResult.pricingStatus,
+                    pricingStatus: dbPkgLookup && !variantUnitPrice ? "CUSTOM_QUOTE_REQUIRED" : pricingResult.pricingStatus,
                     preferredTravelDate: data.preferredTravelDate ? new Date(data.preferredTravelDate) : null,
+                    preferredEndDate: data.preferredEndDate ? new Date(data.preferredEndDate) : null,
+                    preferredHotelCategory: data.preferredHotelCategory || matchedVariant?.hotelCategory || null,
                     adultsCount: data.adultsCount,
                     childrenWithBedCount: data.childrenWithBedCount,
                     childrenNoBedCount: data.childrenNoBedCount,
                     infantsCount: data.infantsCount,
-                    roomsCount: pricingResult.roomCount,
-                    vehicleType: pricingResult.matchedVehicleType,
-                    quotedUnitPriceInr: pricingResult.unitPricePerAdult,
-                    quotedTotalPriceInr: pricingResult.totalEstimate,
+                    childAges: data.childAges || [],
+                    roomsCount: data.roomsCount || pricingResult.roomCount,
+                    vehicleType: data.preferredTransport || pricingResult.matchedVehicleType,
+                    quotedUnitPriceInr: effectiveUnitPrice,
+                    quotedTotalPriceInr: effectiveTotalEstimate,
                     currency: "INR",
-                    rateBasis: pricingResult.rateBasis,
+                    rateBasis: matchedVariant ? `Variant: ${matchedVariant.name}` : pricingResult.rateBasis,
                     priceSnapshotJson: JSON.parse(JSON.stringify(pricingResult)),
+                    variantId: matchedVariant?.id || null,
+                    variantName: matchedVariant?.name || data.variantName || null,
+                    departureId: matchedDeparture?.id || null,
                     specialRequests: data.specialRequests || null,
                   },
                 }
@@ -612,7 +664,7 @@ export async function handlePackageEnquiry(
                     userId: staffId,
                     activityType: "INTERNAL_NOTE",
                     summary: "Package Enquiry submitted",
-                    details: `Package: ${packageName} (${data.hotelTier}). Estimate: ₹${pricingResult.totalEstimate ? pricingResult.totalEstimate.toLocaleString("en-IN") : "Custom Quote Required"}.`,
+                    details: `Package: ${packageName} (${variantLabel}). Estimate: ₹${effectiveTotalEstimate ? effectiveTotalEstimate.toLocaleString("en-IN") : "Custom Quote Required"}.`,
                   },
                 }
               : undefined,
