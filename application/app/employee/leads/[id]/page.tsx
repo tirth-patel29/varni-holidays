@@ -170,7 +170,7 @@ export default function LeadDetailPage() {
     }
 
     const msg = encodeURIComponent(
-      `Hello ${lead.customer.fullName}, greetings from Varni Holidays Anand! I am ${currentUser.fullName}${detailsSummary}. Reference: ${lead.referenceId}. How may I assist you with your travel confirmation today?`
+      `Hello ${lead.contactName || lead.customer.fullName}, greetings from Varni Holidays Anand! I am ${currentUser.fullName}${detailsSummary}. Reference: ${lead.referenceId}. How may I assist you with your travel confirmation today?`
     );
     window.open(`https://wa.me/${cleanPhone}?text=${msg}`, '_blank');
     await loadData();
@@ -222,7 +222,7 @@ export default function LeadDetailPage() {
   return (
     <div className="flex-1 flex flex-col min-w-0 bg-[#101113] text-[#F4F4F2]">
       <CrmHeader
-        title={lead.customer.fullName}
+        title={lead.contactName || lead.customer.fullName}
         subtitle={`Enquiry Dossier: ${lead.referenceId} • Received ${new Date(lead.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`}
         actions={
           <div className="flex items-center gap-2">
@@ -305,7 +305,7 @@ export default function LeadDetailPage() {
               <span>WhatsApp Traveler</span>
             </button>
             <Link
-              href={`/admin/quotations/create?leadId=${lead.id}&customerId=${lead.customerId || ''}&customerName=${encodeURIComponent(lead.customer?.fullName || '')}&customerPhone=${encodeURIComponent(lead.customer?.phoneNumber || '')}&destination=${encodeURIComponent(lead.destination || '')}`}
+              href={`/admin/quotations/create?leadId=${lead.id}&customerId=${lead.customerId || ''}&customerName=${encodeURIComponent(lead.contactName || lead.customer?.fullName || '')}&customerPhone=${encodeURIComponent(lead.contactPhone || lead.customer?.phoneNumber || '')}&destination=${encodeURIComponent(lead.destination || '')}`}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#E9B95E] text-[#101113] text-xs font-semibold hover:bg-[#F0C878] transition-colors"
             >
               <PlusCircle size={14} />
@@ -343,7 +343,7 @@ export default function LeadDetailPage() {
               <div className="space-y-2.5 text-xs">
                 <div>
                   <span className="text-[10px] uppercase text-[#666E79] block">Full Name</span>
-                  <span className="font-medium text-[#F4F4F2]">{lead.customer.fullName}</span>
+                  <span className="font-medium text-[#F4F4F2]">{lead.contactName || lead.customer.fullName}</span>
                 </div>
                 <div>
                   <span className="text-[10px] uppercase text-[#666E79] block">Phone (Normalized)</span>
@@ -891,7 +891,7 @@ export default function LeadDetailPage() {
                         const quoteUrl = `${window.location.origin}/quotation/${quoteRef}`;
                         const totalFormatted = (q.totalAmountInr ?? q.finalPayableAmountInr ?? 0).toLocaleString('en-IN');
                         const text = encodeURIComponent(
-                          `Namaste ${lead.customer.fullName} Ji 🙏\n\nGreetings from Varni Holidays Anand!\n\nHere is your official travel proposal & quotation for *${q.title || 'Your Journey'}*:\n\n📋 *Quotation Ref:* ${quoteRef}\n💰 *Total Investment:* ₹${totalFormatted} (All Taxes Included)\n📅 *Validity:* ${new Date(q.validUntil).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}\n\n📄 *View & Print Official Quotation / PDF:* \n${quoteUrl}\n\nPlease review the itemized itinerary and inclusions. Feel free to reply here to confirm your reservations or ask any questions!\n\nWarm Regards,\n*Varni Holidays Anand*\n📞 +91 63570 50505\n🌐 317, 3rd Floor, Narayan Empire, Anand - Vidyanagar Road, Anand`
+                          `Namaste ${lead.contactName || lead.customer.fullName} Ji 🙏\n\nGreetings from Varni Holidays Anand!\n\nHere is your official travel proposal & quotation for *${q.title || 'Your Journey'}*:\n\n📋 *Quotation Ref:* ${quoteRef}\n💰 *Total Investment:* ₹${totalFormatted} (All Taxes Included)\n📅 *Validity:* ${new Date(q.validUntil).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}\n\n📄 *View & Print Official Quotation / PDF:* \n${quoteUrl}\n\nPlease review the itemized itinerary and inclusions. Feel free to reply here to confirm your reservations or ask any questions!\n\nWarm Regards,\n*Varni Holidays Anand*\n📞 +91 63570 50505\n🌐 317, 3rd Floor, Narayan Empire, Anand - Vidyanagar Road, Anand`
                         );
                         window.open(`https://wa.me/${cleanPhone}?text=${text}`, '_blank');
                       }}

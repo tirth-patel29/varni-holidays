@@ -435,6 +435,8 @@ model Lead {
 
   // Extended CRM Lead Details
   contactName        String?
+  contactEmail       String?
+  contactPhone       String?
   title              String?
   description        String?       @db.Text
   origin             String?

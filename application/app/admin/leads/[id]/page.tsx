@@ -221,7 +221,7 @@ export default function AdminLeadDetailPage() {
     const cleanPhone = (dossier.customer.phoneCountryCode || '+91').replace('+', '') + dossier.customer.phoneNumber.replace(/\D/g, '');
     await recordWhatsAppClickAction(dossier.id, `${dossier.customer.phoneCountryCode} ${dossier.customer.phoneNumber}`, currentUser.id);
     window.open(
-      `https://wa.me/${cleanPhone}?text=Hello%20${encodeURIComponent(dossier.customer.fullName)}%2C%20regarding%20your%20Varni%20Holidays%20enquiry%20${dossier.referenceId}`,
+      `https://wa.me/${cleanPhone}?text=Hello%20${encodeURIComponent(dossier.contactName || dossier.customer.fullName)}%2C%20regarding%20your%20Varni%20Holidays%20enquiry%20${dossier.referenceId}`,
       '_blank'
     );
   };
@@ -281,7 +281,7 @@ export default function AdminLeadDetailPage() {
             <span className="px-2 py-0.5 text-[10px] font-bold bg-slate-100 text-slate-700">{dossier.source}</span>
             <span className="px-2 py-0.5 text-[10px] font-bold bg-blue-50 text-blue-700">{dossier.serviceType}</span>
           </div>
-          <h1 className="text-lg font-bold text-slate-900">{dossier.title || customer?.fullName}</h1>
+          <h1 className="text-lg font-bold text-slate-900">{dossier.title || dossier.contactName || customer?.fullName}</h1>
         </div>
 
         {/* Primary Workflow Controls */}
@@ -391,14 +391,19 @@ export default function AdminLeadDetailPage() {
               )}
             </div>
             <div className="text-xs space-y-1.5 text-slate-700">
-              <p className="font-bold text-sm text-slate-900">{customer?.fullName || 'Unknown'}</p>
+              <p className="font-bold text-sm text-slate-900">{dossier.contactName || customer?.fullName || 'Unknown'}</p>
+              {dossier.contactName && customer?.fullName && dossier.contactName !== customer.fullName && (
+                <p className="text-[11px] text-slate-500">
+                  Linked Customer Profile: <span className="font-semibold text-slate-700">{customer.fullName}</span>
+                </p>
+              )}
               <p className="flex items-center gap-1.5">
                 <Phone size={12} className="text-slate-400" />
-                {customer ? `${customer.phoneCountryCode} ${customer.phoneNumber}` : '—'}
+                {dossier.contactPhone || (customer ? `${customer.phoneCountryCode} ${customer.phoneNumber}` : '—')}
               </p>
               <p className="flex items-center gap-1.5">
                 <Mail size={12} className="text-slate-400" />
-                {customer?.email || 'No email'}
+                {dossier.contactEmail || customer?.email || 'No email'}
               </p>
               <p className="text-[11px] text-slate-500">
                 Location: {[customer?.city, customer?.country].filter(Boolean).join(', ') || '—'}

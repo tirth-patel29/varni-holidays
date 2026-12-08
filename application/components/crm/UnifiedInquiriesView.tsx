@@ -411,9 +411,12 @@ export default function UnifiedInquiriesView({
                   item.passengerCount ||
                   (item.adultsCount || 0) + (item.childrenCount || 0) + (item.infantsCount || 0) ||
                   1;
-                const phone = item.customer
-                  ? `${item.customer.phoneCountryCode || ''} ${item.customer.phoneNumber || ''}`.trim()
-                  : '—';
+                const phone =
+                  item.contactPhone ||
+                  (item.customer
+                    ? `${item.customer.phoneCountryCode || ''} ${item.customer.phoneNumber || ''}`.trim()
+                    : '—') ||
+                  '—';
                 return (
                   <tr key={item.id} className="hover:bg-[#F8FAFC] transition-colors">
                     <td className="py-2.5 px-3 font-mono font-bold text-[#153650] whitespace-nowrap">

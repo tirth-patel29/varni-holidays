@@ -465,11 +465,11 @@ function AdminLeadsContent() {
                                 href={`/admin/customers/${lead.customerId}`}
                                 className="text-xs font-bold text-[#153650] hover:text-[#24689B] line-clamp-1"
                               >
-                                {lead.customer?.fullName}
+                                {lead.contactName || lead.customer?.fullName}
                               </Link>
                               <div className="text-[11px] text-slate-500 font-mono flex items-center gap-1 mt-0.5">
                                 <Phone size={10} />
-                                <span>{lead.customer?.phoneNumber}</span>
+                                <span>{lead.contactPhone || lead.customer?.phoneNumber}</span>
                               </div>
                             </div>
 
@@ -588,9 +588,9 @@ function AdminLeadsContent() {
                           href={`/admin/customers/${lead.customerId}`}
                           className="font-bold text-[#153650] hover:text-[#24689B]"
                         >
-                          {lead.customer?.fullName}
+                          {lead.contactName || lead.customer?.fullName}
                         </Link>
-                        <div className="text-[11px] text-slate-500 font-mono">{lead.customer?.phoneNumber}</div>
+                        <div className="text-[11px] text-slate-500 font-mono">{lead.contactPhone || lead.customer?.phoneNumber}</div>
                       </td>
                       <td className="p-3 max-w-[260px]">
                         <div className="font-semibold text-slate-700">{lead.serviceType}</div>
@@ -736,7 +736,7 @@ function AdminLeadsContent() {
               Convert Lead {wonModalLead.referenceId} to Confirmed Booking
             </h3>
             <p className="text-xs text-slate-600 mb-4">
-              Client: <b>{wonModalLead.customer?.fullName}</b> ({wonModalLead.customer?.phoneNumber}). Converts deal to WON
+              Client: <b>{wonModalLead.contactName || wonModalLead.customer?.fullName}</b> ({wonModalLead.contactPhone || wonModalLead.customer?.phoneNumber}). Converts deal to WON
               and generates a booking record without creating duplicate customer entries.
             </p>
 

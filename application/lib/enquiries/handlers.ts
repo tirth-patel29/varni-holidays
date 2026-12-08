@@ -197,29 +197,44 @@ async function persistCustomerAndLeadAtomic<TLead extends { id: string; referenc
     const referenceId = generateCollisionSafeReference(params.prefix);
     try {
       const txResult = await prisma.$transaction(async (tx) => {
-        let dbCustomer = await tx.customer.findFirst({
+        const submittedFullName = params.customerInput.fullName.trim();
+        const submittedEmail = params.customerInput.email ? params.customerInput.email.trim() : null;
+        const normalizedEmail = submittedEmail ? submittedEmail.toLowerCase() : null;
+        const submittedPhone = `${params.customerInput.phoneCountryCode} ${params.customerInput.phoneNumber.trim()}`.trim();
+
+        const phoneMatch = await tx.customer.findFirst({
           where: { normalizedPhone: params.customerInput.normalizedPhone, isDeleted: false },
         });
+        const emailMatch = normalizedEmail
+          ? await tx.customer.findFirst({
+              where: { normalizedEmail, isDeleted: false },
+            })
+          : null;
 
-        const submittedFullName = params.customerInput.fullName.trim();
-        if (!dbCustomer) {
+        let dbCustomer = phoneMatch || emailMatch;
+        let identityConflictNote: string | null = null;
+
+        if (phoneMatch && emailMatch && phoneMatch.id !== emailMatch.id) {
+          dbCustomer = phoneMatch;
+          identityConflictNote = `Identity match note: submitted email (${submittedEmail}) belongs to another Customer (${emailMatch.fullName} / ${emailMatch.id}); linked by phone without merging.`;
+        } else if (!dbCustomer) {
           dbCustomer = await tx.customer.create({
             data: {
               fullName: submittedFullName,
-              email: params.customerInput.email,
+              email: submittedEmail,
               phoneCountryCode: params.customerInput.phoneCountryCode,
               phoneNumber: params.customerInput.phoneNumber.trim(),
               normalizedPhone: params.customerInput.normalizedPhone,
-              normalizedEmail: params.customerInput.email ? params.customerInput.email.toLowerCase().trim() : null,
+              normalizedEmail,
             },
           });
-        } else if (!dbCustomer.email && params.customerInput.email) {
+        } else if (phoneMatch && !phoneMatch.email && submittedEmail && !emailMatch) {
           // Fill missing email only; never overwrite existing customer name or email across historical enquiries
           dbCustomer = await tx.customer.update({
             where: { id: dbCustomer.id },
             data: {
-              email: params.customerInput.email,
-              normalizedEmail: params.customerInput.email.toLowerCase().trim(),
+              email: submittedEmail,
+              normalizedEmail,
             },
           });
         }
@@ -248,10 +263,17 @@ async function persistCustomerAndLeadAtomic<TLead extends { id: string; referenc
           assignedStaffId,
         });
 
+        const mergedInternalNotes = identityConflictNote
+          ? [leadData.internalNotes, identityConflictNote].filter(Boolean).join("\n")
+          : leadData.internalNotes;
+
         const dbLead = await tx.lead.create({
           data: {
-            contactName: submittedFullName || null,
             ...leadData,
+            contactName: submittedFullName || null,
+            contactEmail: submittedEmail || null,
+            contactPhone: submittedPhone || params.customerInput.normalizedPhone || null,
+            ...(mergedInternalNotes ? { internalNotes: mergedInternalNotes } : {}),
           },
         });
         return { customer: dbCustomer, lead: dbLead as unknown as TLead, deduplicated: false };

@@ -836,7 +836,9 @@ export async function getLeadsFiltered(
           { origin: { contains: q, mode: 'insensitive' } },
           { destination: { contains: q, mode: 'insensitive' } },
           { contactName: { contains: q, mode: 'insensitive' } },
-      { customer: { fullName: { contains: q, mode: 'insensitive' } } },
+          { contactEmail: { contains: q, mode: 'insensitive' } },
+          { contactPhone: { contains: q } },
+          { customer: { fullName: { contains: q, mode: 'insensitive' } } },
           { customer: { phoneNumber: { contains: q } } },
           { customer: { email: { contains: q, mode: 'insensitive' } } },
         ],
@@ -849,6 +851,9 @@ export async function getLeadsFiltered(
     select: {
       id: true,
       referenceId: true,
+      contactName: true,
+      contactEmail: true,
+      contactPhone: true,
       serviceType: true,
       stage: true,
       priorityLevel: true,
@@ -2080,7 +2085,7 @@ export async function createOrUpdateInboxConversationForLead(lead: any) {
     };
 
     const channel: InboxChannel = channelMap[lead.source?.toUpperCase()] || 'WEBSITE';
-    const senderIdentity = lead.customer?.normalizedPhone || lead.customer?.phoneNumber || lead.customer?.email || lead.customer?.fullName || 'Unknown';
+    const senderIdentity = lead.contactPhone || lead.customer?.normalizedPhone || lead.customer?.phoneNumber || lead.contactEmail || lead.customer?.email || lead.contactName || lead.customer?.fullName || 'Unknown';
 
     // Find existing open conversation for this customer/identity
     let conversation = await prisma.inboxConversation.findFirst({
@@ -2109,7 +2114,7 @@ export async function createOrUpdateInboxConversationForLead(lead: any) {
         data: {
           channel,
           senderIdentity,
-          senderName: lead.customer?.fullName || 'Valued Guest',
+          senderName: lead.contactName || lead.customer?.fullName || 'Valued Guest',
           subject: lead.title || `${lead.serviceType} Enquiry`,
           status: 'NEW',
           priority: lead.priorityLevel || 'MEDIUM',
@@ -2130,7 +2135,7 @@ export async function createOrUpdateInboxConversationForLead(lead: any) {
         direction: 'INBOUND',
         senderType: 'CUSTOMER',
         senderId: senderIdentity,
-        senderName: lead.customer?.fullName || 'Customer',
+        senderName: lead.contactName || lead.customer?.fullName || 'Customer',
         content: snippet || `New ${lead.serviceType} enquiry submitted via ${lead.source}.`,
       },
     });
@@ -2734,6 +2739,8 @@ export async function getUnifiedInquiriesPaginated(
         id: true,
         referenceId: true,
         contactName: true,
+        contactEmail: true,
+        contactPhone: true,
         serviceType: true,
         stage: true,
         priorityLevel: true,

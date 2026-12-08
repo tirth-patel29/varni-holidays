@@ -1117,6 +1117,9 @@ export default function AdminCustomerProfilePage() {
                           <td className="py-3 px-3 font-mono font-bold text-[#153650]">
                             <div>{l.referenceId}</div>
                             <span className="text-[10px] font-normal text-[#718096]">{l.serviceType}</span>
+                            <div className="text-[11px] font-sans font-semibold text-slate-700 mt-0.5">
+                              {l.contactName || customer.fullName}
+                            </div>
                           </td>
                           <td className="py-3 px-3">
                             <span className="font-semibold text-[#153650] block">{details.routeOrDestination}</span>
@@ -1163,7 +1166,7 @@ export default function AdminCustomerProfilePage() {
                           <td className="py-3 px-3 text-right">
                             <div className="flex items-center justify-end gap-2.5">
                               <Link
-                                href={`/admin/quotations/create?customerId=${customer.id}&leadId=${l.id}&customerName=${encodeURIComponent(customer.fullName)}&customerPhone=${encodeURIComponent(customer.phoneNumber)}`}
+                                href={`/admin/quotations/create?customerId=${customer.id}&leadId=${l.id}&customerName=${encodeURIComponent(l.contactName || customer.fullName)}&customerPhone=${encodeURIComponent(l.contactPhone || customer.phoneNumber)}`}
                                 className="text-[#168653] font-bold hover:underline inline-flex items-center gap-1"
                               >
                                 <Plus size={11} />
