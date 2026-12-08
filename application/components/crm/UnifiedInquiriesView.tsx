@@ -4,7 +4,6 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useCrm } from '@/components/crm/CrmContext';
 import { getUnifiedInquiriesAction, assignLeadAction } from '@/app/actions/crm-unified';
-import { getCrmCache, setCrmCache, invalidateCrmCache } from '@/lib/crm/client-cache';
 import {
   Search,
   RefreshCw,
@@ -19,10 +18,19 @@ import {
   MapPin,
 } from 'lucide-react';
 
+export interface UnifiedInquiriesData {
+  items: any[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
 interface UnifiedInquiriesViewProps {
   title: string;
   subtitle: string;
   defaultSource?: string;
+  initialData?: UnifiedInquiriesData | null;
 }
 
 const STAGE_STYLES: Record<string, string> = {
@@ -75,8 +83,9 @@ export default function UnifiedInquiriesView({
   title,
   subtitle,
   defaultSource = 'ALL',
+  initialData = null,
 }: UnifiedInquiriesViewProps) {
-  const { currentUser, allUsers, staffLoading, staffError, refreshStaff } = useCrm();
+  const { allUsers, staffLoading, staffError, refreshStaff } = useCrm();
 
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
@@ -87,17 +96,18 @@ export default function UnifiedInquiriesView({
   const [sortBy, setSortBy] = useState<'updatedAt' | 'createdAt' | 'travelStartDate' | 'stage'>('updatedAt');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [page, setPage] = useState(1);
-  const pageSize = 25;
+  const pageSize = 20;
 
-  const [items, setItems] = useState<any[]>([]);
-  const [total, setTotal] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<any[]>(initialData?.items ?? []);
+  const [total, setTotal] = useState(initialData?.total ?? 0);
+  const [totalPages, setTotalPages] = useState(initialData?.totalPages ?? 1);
+  const [loading, setLoading] = useState(!initialData);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [assigningId, setAssigningId] = useState<string | null>(null);
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const skipInitialFetchRef = useRef(Boolean(initialData));
 
   const handleSearchChange = (val: string) => {
     setSearchInput(val);
@@ -115,16 +125,8 @@ export default function UnifiedInquiriesView({
   }, []);
 
   const fetchInquiries = useCallback(
-    async (forceRefresh = false) => {
-      const cacheKey = `inquiries:${page}:${pageSize}:${search}:${source}:${serviceType}:${stage}:${assignedUserId}:${sortBy}:${sortDir}`;
-      const cached = !forceRefresh ? getCrmCache<any>(cacheKey, currentUser.id) : null;
-
-      if (cached) {
-        setItems(cached.data.items);
-        setTotal(cached.data.total);
-        setTotalPages(cached.data.totalPages);
-        setLoading(false);
-        if (!cached.isStale) return;
+    async (isManualRefresh = false) => {
+      if (isManualRefresh) {
         setRefreshing(true);
       } else {
         setLoading(true);
@@ -147,7 +149,6 @@ export default function UnifiedInquiriesView({
           setItems(res.data.items);
           setTotal(res.data.total);
           setTotalPages(res.data.totalPages);
-          setCrmCache(cacheKey, currentUser.id, res.data);
         } else {
           setError(res.error || 'Failed to load inquiries.');
         }
@@ -158,10 +159,14 @@ export default function UnifiedInquiriesView({
         setRefreshing(false);
       }
     },
-    [currentUser.id, page, pageSize, search, source, serviceType, stage, assignedUserId, sortBy, sortDir]
+    [page, pageSize, search, source, serviceType, stage, assignedUserId, sortBy, sortDir]
   );
 
   useEffect(() => {
+    if (skipInitialFetchRef.current) {
+      skipInitialFetchRef.current = false;
+      return;
+    }
     fetchInquiries(false);
   }, [fetchInquiries]);
 
@@ -189,7 +194,6 @@ export default function UnifiedInquiriesView({
             : row
         )
       );
-      invalidateCrmCache('inquiries');
     } catch (err: any) {
       setError(err?.message || 'Failed to assign inquiry.');
     } finally {

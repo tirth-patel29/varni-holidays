@@ -403,7 +403,7 @@ export async function getUnifiedInquiriesAction(query: UnifiedInquiriesQuery = {
     return {
       success: false,
       error: err.message || 'Failed to load inquiries',
-      data: { items: [], total: 0, page: 1, pageSize: 25, totalPages: 1 },
+      data: { items: [], total: 0, page: 1, pageSize: 20, totalPages: 1 },
     };
   }
 }

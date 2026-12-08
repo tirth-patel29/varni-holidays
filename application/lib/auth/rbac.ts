@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { cookies, headers } from 'next/headers';
 import prisma from '@/lib/prisma';
 
@@ -239,10 +240,14 @@ export function hasPermission(userPermissions: string[], requiredPermission: str
   return userPermissions.includes(requiredPermission);
 }
 
+const perRequestCache: typeof cache =
+  typeof cache === 'function' ? cache : (((fn: any) => fn) as typeof cache);
+
 /**
  * Server-Side Session Extraction from Request Cookies or Authorization Header
+ * Wrapped in React cache() for per-request deduplication without cross-request caching.
  */
-export async function getSessionUser(): Promise<AuthenticatedUser | null> {
+export const getSessionUser = perRequestCache(async (): Promise<AuthenticatedUser | null> => {
   try {
     const cookieStore = cookies();
     // Check authentic cryptographic session tokens
@@ -266,7 +271,7 @@ export async function getSessionUser(): Promise<AuthenticatedUser | null> {
     console.error('[getSessionUser Error]:', err);
     return null;
   }
-}
+});
 
 /**
  * Validate session token against database with active expiration check

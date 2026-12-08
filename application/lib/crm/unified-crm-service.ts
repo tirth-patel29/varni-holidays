@@ -2671,7 +2671,7 @@ export async function getUnifiedInquiriesPaginated(
   staffUser: UserContext
 ) {
   const page = Math.max(1, params.page || 1);
-  const pageSize = Math.min(100, Math.max(10, params.pageSize || 25));
+  const pageSize = Math.min(100, Math.max(10, params.pageSize || 20));
   const skip = (page - 1) * pageSize;
 
   const where: Prisma.LeadWhereInput = { isDeleted: false };
@@ -2698,7 +2698,7 @@ export async function getUnifiedInquiriesPaginated(
     if (params.source === 'WHATSAPP_ALL') {
       where.source = { in: ['WHATSAPP', 'WHATSAPP_BOT'] };
     } else if (params.source === 'WEBSITE_ALL') {
-      where.source = { in: ['WEBSITE', 'WEBSITE_PACKAGE', 'WEBSITE_FLIGHT', 'WEBSITE_HOTEL', 'WEBSITE_CUSTOM', 'WEBSITE_VISA', 'WEBSITE_INSURANCE'] };
+      where.source = { in: ['WEBSITE', 'WEBSITE_PACKAGE', 'WEBSITE_FLIGHT', 'WEBSITE_HOTEL', 'WEBSITE_CUSTOM', 'WEBSITE_VISA', 'WEBSITE_INSURANCE', 'WEBSITE_PACKAGE_PAGE', 'WEBSITE_FLIGHT_FORM', 'WEBSITE_HOTEL_FORM', 'WEBSITE_CUSTOM_PLANNER', 'WEBSITE_VISA_PAGE', 'WEBSITE_TRAVEL_INSURANCE', 'WEBSITE_CONTACT_FORM'] };
     } else {
       where.source = { contains: params.source, mode: 'insensitive' };
     }
@@ -2748,41 +2748,10 @@ export async function getUnifiedInquiriesPaginated(
             fullName: true,
             phoneCountryCode: true,
             phoneNumber: true,
-            email: true,
           },
         },
         assignedTo: {
-          select: { id: true, fullName: true, email: true },
-        },
-        flightDetail: {
-          select: {
-            segments: {
-              select: { originAirport: true, destinationAirport: true, departureDate: true },
-              orderBy: { segmentOrder: 'asc' },
-              take: 2,
-            },
-          },
-        },
-        packageDetail: {
-          select: {
-            preferredTravelDate: true,
-            package: { select: { title: true } },
-          },
-        },
-        visaDetail: {
-          select: { destinationCountry: true, plannedTravelDate: true },
-        },
-        customHolidayDetail: {
-          select: { destinations: true, departureDate: true },
-        },
-        insuranceDetail: {
-          select: { destinationCountry: true, travelDate: true },
-        },
-        booking: {
-          select: { id: true, bookingReference: true, status: true },
-        },
-        _count: {
-          select: { quotations: true, followUps: true },
+          select: { id: true, fullName: true },
         },
       },
       orderBy,

@@ -462,6 +462,11 @@ model Lead {
   @@index([serviceType])
   @@index([assignedUserId])
   @@index([customerId])
+  @@index([isDeleted, updatedAt(sort: Desc)])
+  @@index([isDeleted, createdAt(sort: Desc)])
+  @@index([isDeleted, stage, updatedAt(sort: Desc)])
+  @@index([isDeleted, assignedUserId, updatedAt(sort: Desc)])
+  @@index([isDeleted, source])
   @@map("leads")
 }
 
