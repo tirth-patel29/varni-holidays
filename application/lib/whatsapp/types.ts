@@ -421,6 +421,7 @@ export interface BotIncomingMessage {
   listTitle?: string;
   timestamp: number;
   initialSession?: WhatsAppSessionData;
+  skipSessionSave?: boolean;
 }
 
 export interface BotQuickButton {

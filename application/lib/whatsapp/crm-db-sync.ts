@@ -421,36 +421,54 @@ export async function persistWhatsAppBotEnquiryToDb(input: PersistWhatsAppEnquir
   }
 }
 
+export function buildWhatsAppPartialSummary(session: WhatsAppSessionData): {
+  serviceType: ServiceType;
+  summaryTitle: string;
+  description: string;
+  destination: string | null;
+} {
+  const d = session.data || {};
+  const serviceMap: Record<string, ServiceType> = {
+    PACKAGE_BOOKING: 'PACKAGE',
+    FLIGHT_BOOKING: 'FLIGHT',
+    VISA_ENQUIRY: 'VISA',
+  };
+  const serviceType: ServiceType = serviceMap[session.flow] || 'GENERAL';
+
+  const parts: string[] = [`WhatsApp Bot Flow: ${session.flow} (Step: ${session.step})`];
+  if (d.destination) parts.push(`Destination: ${d.destination}`);
+  if (d.durationLabel) parts.push(`Duration: ${d.durationLabel}`);
+  if (d.route) parts.push(`Route: ${d.route}`);
+  if (d.tripType) parts.push(`Trip Type: ${d.tripType}`);
+  if (d.country) parts.push(`Country: ${d.country}`);
+  if (d.visaType) parts.push(`Visa Type: ${d.visaType}`);
+  if (d.travelDate || d.travelDates) parts.push(`Dates: ${d.travelDate || d.travelDates}`);
+  if (d.adultsCount || d.applicantCount) parts.push(`Pax: ${d.adultsCount || d.applicantCount}`);
+  if (d.hotelTier) parts.push(`Hotel Tier: ${d.hotelTier}`);
+  if (d.customerName) parts.push(`Name: ${d.customerName}`);
+  if (d.customerEmail) parts.push(`Email: ${d.customerEmail}`);
+
+  const summaryTitle = `WhatsApp Bot: ${d.destination || d.route || d.country || serviceType} Enquiry (In Progress)`;
+  const destination = d.destination ? String(d.destination) : d.country ? String(d.country) : null;
+
+  return {
+    serviceType,
+    summaryTitle,
+    description: parts.join(' | '),
+    destination,
+  };
+}
+
 export async function syncWhatsAppPartialProgressToDb(params: {
   leadId?: string | null;
   conversationId?: string;
   session: WhatsAppSessionData;
+  skipConversationSubjectUpdate?: boolean;
 }) {
   if (!params.leadId || params.session.flow === 'IDLE') return;
 
   try {
-    const d = params.session.data || {};
-    const serviceMap: Record<string, ServiceType> = {
-      PACKAGE_BOOKING: 'PACKAGE',
-      FLIGHT_BOOKING: 'FLIGHT',
-      VISA_ENQUIRY: 'VISA',
-    };
-    const serviceType: ServiceType = serviceMap[params.session.flow] || 'GENERAL';
-
-    const parts: string[] = [`WhatsApp Bot Flow: ${params.session.flow} (Step: ${params.session.step})`];
-    if (d.destination) parts.push(`Destination: ${d.destination}`);
-    if (d.durationLabel) parts.push(`Duration: ${d.durationLabel}`);
-    if (d.route) parts.push(`Route: ${d.route}`);
-    if (d.tripType) parts.push(`Trip Type: ${d.tripType}`);
-    if (d.country) parts.push(`Country: ${d.country}`);
-    if (d.visaType) parts.push(`Visa Type: ${d.visaType}`);
-    if (d.travelDate || d.travelDates) parts.push(`Dates: ${d.travelDate || d.travelDates}`);
-    if (d.adultsCount || d.applicantCount) parts.push(`Pax: ${d.adultsCount || d.applicantCount}`);
-    if (d.hotelTier) parts.push(`Hotel Tier: ${d.hotelTier}`);
-    if (d.customerName) parts.push(`Name: ${d.customerName}`);
-    if (d.customerEmail) parts.push(`Email: ${d.customerEmail}`);
-
-    const summaryTitle = `WhatsApp Bot: ${d.destination || d.route || d.country || serviceType} Enquiry (In Progress)`;
+    const { serviceType, summaryTitle, description, destination } = buildWhatsAppPartialSummary(params.session);
 
     await prisma.lead.update({
       where: { id: params.leadId },
@@ -458,13 +476,12 @@ export async function syncWhatsAppPartialProgressToDb(params: {
         serviceType,
         source: 'WHATSAPP_BOT',
         title: summaryTitle,
-        description: parts.join(' | '),
-        ...(d.destination ? { destination: String(d.destination) } : {}),
-        ...(d.country ? { destination: String(d.country) } : {}),
+        description,
+        ...(destination ? { destination } : {}),
       },
     });
 
-    if (params.conversationId) {
+    if (params.conversationId && !params.skipConversationSubjectUpdate) {
       await prisma.inboxConversation
         .update({
           where: { id: params.conversationId },

@@ -4,8 +4,10 @@ import { googleSheetsSync } from '@/lib/integrations/google-sheets';
 import { createLeadWithUniqueReference } from '@/lib/crm/reference-generator';
 import { sendCustomerWhatsApp } from '@/lib/integrations/whatsapp-service';
 import { processIncomingWhatsAppMessage } from './bot-engine';
-import { syncWhatsAppPartialProgressToDb } from './crm-db-sync';
+import { buildWhatsAppPartialSummary, syncWhatsAppPartialProgressToDb } from './crm-db-sync';
+import { waSessionStore } from './session-store';
 import type {
+  BotProcessingResult,
   MetaWebhookCall,
   MetaWebhookChangeValue,
   MetaWebhookContact,
@@ -387,38 +389,28 @@ async function findWhatsAppConversation(
     candidates.add(bsuid);
   }
 
-  let conversation = await prisma.inboxConversation.findFirst({
+  const orConditions: any[] = [
+    { senderIdentity: { in: Array.from(candidates).filter(Boolean) } },
+  ];
+  if (parsedPhone?.searchTail) {
+    orConditions.push({ senderIdentity: { endsWith: parsedPhone.searchTail } });
+  }
+  if (bsuid) {
+    orConditions.push({
+      metadata: {
+        path: ['bsuid'],
+        equals: bsuid,
+      },
+    });
+  }
+
+  return prisma.inboxConversation.findFirst({
     where: {
       channel: 'WHATSAPP',
-      senderIdentity: { in: Array.from(candidates).filter(Boolean) },
+      OR: orConditions,
     },
     orderBy: { updatedAt: 'desc' },
   });
-
-  if (!conversation && parsedPhone) {
-    conversation = await prisma.inboxConversation.findFirst({
-      where: {
-        channel: 'WHATSAPP',
-        senderIdentity: { endsWith: parsedPhone.searchTail },
-      },
-      orderBy: { updatedAt: 'desc' },
-    });
-  }
-
-  if (!conversation && bsuid) {
-    conversation = await prisma.inboxConversation.findFirst({
-      where: {
-        channel: 'WHATSAPP',
-        metadata: {
-          path: ['bsuid'],
-          equals: bsuid,
-        },
-      },
-      orderBy: { updatedAt: 'desc' },
-    });
-  }
-
-  return conversation;
 }
 
 /**
@@ -455,36 +447,6 @@ async function processMessageStatusUpdate(
     : null;
 
   const eventTimestamp = parseMetaTimestamp(statusObj.timestamp);
-
-  // 1. Update Unified InboxMessage
-  await prisma.inboxMessage.updateMany({
-    where: { providerMessageId: wamid },
-    data: {
-      status: inboxStatus as any,
-    },
-  });
-
-  // 2. Update dedicated WhatsAppMessage if tracked
-  await prisma.whatsAppMessage.updateMany({
-    where: { metaMessageId: wamid },
-    data: {
-      status: inboxStatus as any,
-      ...(errorDetails ? { errorMessage: errorDetails } : {}),
-    },
-  });
-
-  // 3. Update PassengerNotification tracking (ticket confirmation / 24h reminders)
-  await prisma.passengerNotification.updateMany({
-    where: { providerMessageId: wamid },
-    data: {
-      status: inboxStatus === 'READ' ? 'DELIVERED' : inboxStatus,
-      ...(rawStatus === 'sent' ? { sentAt: eventTimestamp } : {}),
-      ...(rawStatus === 'delivered' || rawStatus === 'read' ? { deliveredAt: eventTimestamp } : {}),
-      ...(rawStatus === 'failed' ? { failedAt: eventTimestamp, failureReason: errorDetails || 'Meta delivery failure' } : {}),
-    },
-  });
-
-  // 4. Update CustomerUpdate logs
   const customerUpdateStatus =
     rawStatus === 'delivered' || rawStatus === 'read'
       ? 'DELIVERED'
@@ -492,24 +454,47 @@ async function processMessageStatusUpdate(
       ? 'FAILED'
       : 'SENT';
 
-  await prisma.customerUpdate.updateMany({
-    where: { providerMessageId: wamid },
-    data: {
-      status: customerUpdateStatus as any,
-      ...(rawStatus === 'sent' ? { sentAt: eventTimestamp } : {}),
-      ...(rawStatus === 'delivered' || rawStatus === 'read' ? { deliveredAt: eventTimestamp } : {}),
-      ...(rawStatus === 'failed' ? { failedAt: eventTimestamp, failureReason: errorDetails || 'Meta delivery failure' } : {}),
-    },
-  });
-
-  await recordWebhookEvent({
-    metaEventId: statusEventId,
-    eventType: 'status',
-    fromPhone: statusObj.recipient_id || statusObj.recipient_user_id || null,
-    payload: statusObj,
-    processed: true,
-    error: errorDetails,
-  });
+  await Promise.all([
+    prisma.inboxMessage.updateMany({
+      where: { providerMessageId: wamid },
+      data: {
+        status: inboxStatus as any,
+      },
+    }),
+    prisma.whatsAppMessage.updateMany({
+      where: { metaMessageId: wamid },
+      data: {
+        status: inboxStatus as any,
+        ...(errorDetails ? { errorMessage: errorDetails } : {}),
+      },
+    }),
+    prisma.passengerNotification.updateMany({
+      where: { providerMessageId: wamid },
+      data: {
+        status: inboxStatus === 'READ' ? 'DELIVERED' : inboxStatus,
+        ...(rawStatus === 'sent' ? { sentAt: eventTimestamp } : {}),
+        ...(rawStatus === 'delivered' || rawStatus === 'read' ? { deliveredAt: eventTimestamp } : {}),
+        ...(rawStatus === 'failed' ? { failedAt: eventTimestamp, failureReason: errorDetails || 'Meta delivery failure' } : {}),
+      },
+    }),
+    prisma.customerUpdate.updateMany({
+      where: { providerMessageId: wamid },
+      data: {
+        status: customerUpdateStatus as any,
+        ...(rawStatus === 'sent' ? { sentAt: eventTimestamp } : {}),
+        ...(rawStatus === 'delivered' || rawStatus === 'read' ? { deliveredAt: eventTimestamp } : {}),
+        ...(rawStatus === 'failed' ? { failedAt: eventTimestamp, failureReason: errorDetails || 'Meta delivery failure' } : {}),
+      },
+    }),
+    recordWebhookEvent({
+      metaEventId: statusEventId,
+      eventType: 'status',
+      fromPhone: statusObj.recipient_id || statusObj.recipient_user_id || null,
+      payload: statusObj,
+      processed: true,
+      error: errorDetails,
+    }),
+  ]);
 
   summary.statusesProcessed += 1;
   summary.eventsProcessed += 1;
@@ -535,20 +520,6 @@ async function processInboundMessage(params: {
 
   const eventId = `msg:${messageId}`;
 
-  // Dual idempotency guard: WhatsAppWebhookEvent + InboxMessage unique providerMessageId
-  const [alreadyRecorded, existingMsg] = await Promise.all([
-    isEventAlreadyRecorded(eventId),
-    prisma.inboxMessage.findUnique({
-      where: { providerMessageId: messageId },
-      select: { id: true },
-    }),
-  ]);
-
-  if (alreadyRecorded || existingMsg) {
-    summary.duplicatesSkipped += 1;
-    return;
-  }
-
   const parsedPhone = parseWhatsAppPhoneIdentity(rawPhone);
   const senderIdentity = parsedPhone?.rawDigits || (rawPhone && rawPhone.trim()) || bsuid || '';
 
@@ -564,159 +535,60 @@ async function processInboundMessage(params: {
     return;
   }
 
+  // Parallel read batch: dual idempotency guard + existing conversation + customer
+  const [alreadyRecorded, existingMsg, existingConversation, initialCustomer] = await Promise.all([
+    isEventAlreadyRecorded(eventId),
+    prisma.inboxMessage.findUnique({
+      where: { providerMessageId: messageId },
+      select: { id: true },
+    }),
+    findWhatsAppConversation(senderIdentity, parsedPhone, bsuid),
+    parsedPhone
+      ? prisma.customer.findFirst({
+          where: {
+            isDeleted: false,
+            mergedIntoCustomerId: null,
+            OR: [
+              { normalizedPhone: parsedPhone.normalizedPhone },
+              { normalizedPhone: { endsWith: parsedPhone.searchTail } },
+              { phoneNumber: parsedPhone.localNumber },
+            ],
+          },
+          orderBy: { createdAt: 'asc' },
+        })
+      : Promise.resolve(null),
+  ]);
+
+  if (alreadyRecorded || existingMsg) {
+    summary.duplicatesSkipped += 1;
+    return;
+  }
+
   const displayName = (contactName || '').trim() || (parsedPhone ? `WhatsApp ${parsedPhone.localNumber}` : `WhatsApp User (${senderIdentity})`);
   const isUsernameUser = !parsedPhone && Boolean(bsuid);
   const messageDate = parseMetaTimestamp(timestamp);
 
-  // Resolve or create Customer ONLY when an actual phone number is present
-  let customer: any = null;
-  if (parsedPhone) {
-    customer = await prisma.customer.findFirst({
-      where: {
-        isDeleted: false,
-        mergedIntoCustomerId: null,
-        OR: [
-          { normalizedPhone: parsedPhone.normalizedPhone },
-          { normalizedPhone: { endsWith: parsedPhone.searchTail } },
-          { phoneNumber: parsedPhone.localNumber },
-        ],
-      },
-      orderBy: { createdAt: 'asc' },
-    });
-
-    if (!customer) {
-      customer = await prisma.customer.create({
-        data: {
-          fullName: displayName,
-          phoneCountryCode: parsedPhone.countryCode,
-          phoneNumber: parsedPhone.localNumber,
-          normalizedPhone: parsedPhone.normalizedPhone,
-          marketingConsent: true,
-          preferredChannel: 'WHATSAPP',
-        },
-      });
-    }
-  }
-
-  // Find or create InboxConversation
-  let conversation = await findWhatsAppConversation(senderIdentity, parsedPhone, bsuid);
-
   const mergedMetadata: Record<string, any> = {
-    ...(typeof conversation?.metadata === 'object' && conversation?.metadata ? (conversation.metadata as any) : {}),
+    ...(typeof existingConversation?.metadata === 'object' && existingConversation?.metadata
+      ? (existingConversation.metadata as any)
+      : {}),
     ...(metadata || {}),
     ...(bsuid ? { bsuid } : {}),
     ...(isUsernameUser ? { isUsernameUser: true } : { isUsernameUser: false }),
   };
 
-  if (!conversation) {
-    let leadId: string | null = null;
-    if (customer) {
-      const lead = await createLeadWithUniqueReference('WP-LEAD', () => ({
-        data: {
-          serviceType: 'GENERAL',
-          stage: 'NEW',
-          priorityLevel: 'MEDIUM',
-          source: 'WHATSAPP',
-          customerId: customer.id,
-          title: `WhatsApp Enquiry - ${displayName}`,
-          description: textContent,
-        },
-      }));
-      leadId = lead.id;
-
-      // Best-effort real-time Google Sheets sync for new WhatsApp lead
-      try {
-        googleSheetsSync
-          .appendEnquiryLead({
-            referenceId: lead.referenceId,
-            customerName: customer.fullName,
-            phoneNumber: `${customer.phoneCountryCode} ${customer.phoneNumber}`,
-            email: customer.email,
-            serviceCategory: 'GENERAL',
-            destinationOrPackage: `WhatsApp Enquiry - ${displayName}`,
-            stage: 'NEW',
-            priority: 'MEDIUM',
-            assignedEmployee: 'Unassigned',
-            notes: textContent,
-          })
-          .catch((e: any) => console.warn('[WhatsApp Lead Sheets Sync Notice]:', e?.message));
-      } catch {}
-    }
-
-    conversation = await prisma.inboxConversation.create({
-      data: {
-        channel: 'WHATSAPP',
-        externalThreadId: messageId,
-        senderIdentity,
-        senderName: displayName,
-        subject: `WhatsApp Enquiry - ${displayName}`,
-        status: 'NEW',
-        priority: 'MEDIUM',
-        customerId: customer?.id || null,
-        leadId,
-        unreadCount: 1,
-        lastMessageAt: messageDate,
-        lastMessageSnippet: textContent,
-        metadata: mergedMetadata as any,
-      },
-    });
-  } else {
-    conversation = await prisma.inboxConversation.update({
-      where: { id: conversation.id },
-      data: {
-        ...(customer && !conversation.customerId ? { customerId: customer.id } : {}),
-        ...(parsedPhone && conversation.senderIdentity !== senderIdentity && conversation.metadata && (conversation.metadata as any).isUsernameUser
-          ? { senderIdentity }
-          : {}),
-        ...(contactName && conversation.senderName.startsWith('WhatsApp ') ? { senderName: contactName } : {}),
-        lastMessageAt: messageDate,
-        lastMessageSnippet: textContent,
-        unreadCount: { increment: 1 },
-        status: conversation.status === 'RESOLVED' ? 'OPEN' : conversation.status,
-        metadata: mergedMetadata as any,
-      },
-    });
-  }
-
-  // Insert inbound InboxMessage
-  await prisma.inboxMessage.create({
-    data: {
-      conversationId: conversation.id,
-      direction: 'INBOUND',
-      senderType: 'CUSTOMER',
-      senderId: senderIdentity,
-      senderName: displayName,
-      messageType: messageType || 'text',
-      content: textContent,
-      mediaUrl: mediaUrl || null,
-      providerMessageId: messageId,
-      status: 'RECEIVED',
-      metadata: {
-        ...(metadata || {}),
-        ...(bsuid ? { bsuid } : {}),
-      } as any,
-    },
-  });
-
-  await recordWebhookEvent({
-    metaEventId: eventId,
-    eventType: 'message',
-    fromPhone: senderIdentity,
-    payload: rawPayload,
-    processed: true,
-  });
-
-  // Trigger automated interactive conversational bot reply unless disabled or bridge simulation
+  // Compute conversational bot reply immediately before heavy CRM/DB writes
   const isBridgeOnly = Boolean(metadata?.bridgePayload);
   const botDisabled = process.env.WHATSAPP_BOT_AUTO_REPLY === 'false';
   const replyRecipient = parsedPhone?.normalizedPhone || rawPhone || bsuid;
+  let botResult: BotProcessingResult | null = null;
 
   if (!isBridgeOnly && !botDisabled && replyRecipient) {
     try {
       const interactive = metadata?.interactive;
       const buttonReply = interactive?.button_reply;
       const listReply = interactive?.list_reply;
-      const botResult = await processIncomingWhatsAppMessage({
+      botResult = await processIncomingWhatsAppMessage({
         fromPhone: String(replyRecipient),
         senderName: displayName,
         messageId,
@@ -728,65 +600,211 @@ async function processInboundMessage(params: {
         listTitle: listReply?.title,
         timestamp: messageDate.getTime(),
         initialSession: mergedMetadata?.botSession,
+        skipSessionSave: true,
       });
+    } catch (botErr: any) {
+      console.error('[WhatsApp Bot Reply Error]:', botErr?.message || botErr);
+    }
+  }
 
-      // Persist bot session state inside InboxConversation.metadata (100% Neon-backed across cold starts)
-      const updatedMeta = {
-        ...mergedMetadata,
-        botSession: botResult.sessionState,
-      };
-      await prisma.inboxConversation
-        .update({
-          where: { id: conversation.id },
-          data: { metadata: updatedMeta as any },
-        })
-        .catch(() => {});
+  const updatedMeta: Record<string, any> = {
+    ...mergedMetadata,
+    ...(botResult ? { botSession: botResult.sessionState } : {}),
+  };
+  const isMidFlow = Boolean(botResult && !botResult.leadReferenceId && botResult.sessionState?.flow !== 'IDLE');
+  const progressSubject =
+    isMidFlow && botResult ? buildWhatsAppPartialSummary(botResult.sessionState).summaryTitle : null;
 
-      // Keep Lead in CRM updated with partial progress while user is mid-flow
-      if (!botResult.leadReferenceId && botResult.sessionState?.flow !== 'IDLE') {
-        await syncWhatsAppPartialProgressToDb({
-          leadId: conversation.leadId,
-          conversationId: conversation.id,
-          session: botResult.sessionState,
-        });
-      }
-
-      if (botResult.reply && botResult.reply.text) {
-        const dispatch = await sendCustomerWhatsApp({
+  // Dispatch reply to Meta Cloud API immediately in parallel with CRM/DB persistence
+  const dispatchPromise =
+    botResult?.reply?.text && replyRecipient
+      ? sendCustomerWhatsApp({
           phoneNumber: String(replyRecipient),
           recipientName: displayName,
           category: 'WELCOME',
           messageText: botResult.reply.text,
           buttons: botResult.reply.buttons,
           list: botResult.reply.list,
-        });
+        }).catch((err: any) => {
+          console.error('[WhatsApp Bot Dispatch Error]:', err?.message || err);
+          return null;
+        })
+      : Promise.resolve(null);
 
-        await prisma.inboxMessage.create({
+  const persistInboundPromise = (async () => {
+    let customer: any = initialCustomer;
+    if (parsedPhone && !customer) {
+      if (botResult?.leadReferenceId) {
+        customer = await prisma.customer.findFirst({
+          where: {
+            isDeleted: false,
+            mergedIntoCustomerId: null,
+            OR: [
+              { normalizedPhone: parsedPhone.normalizedPhone },
+              { normalizedPhone: { endsWith: parsedPhone.searchTail } },
+              { phoneNumber: parsedPhone.localNumber },
+            ],
+          },
+          orderBy: { createdAt: 'asc' },
+        });
+      }
+      if (!customer) {
+        customer = await prisma.customer.create({
           data: {
-            conversationId: conversation.id,
-            direction: 'OUTBOUND',
-            senderType: 'BOT',
-            senderId: 'VARNI_WHATSAPP_BOT',
-            senderName: 'Varni Holidays Bot',
-            messageType: botResult.reply.list
-              ? 'interactive'
-              : botResult.reply.buttons
-              ? 'interactive'
-              : 'text',
-            content: botResult.reply.text,
-            providerMessageId: dispatch.messageId,
-            status: dispatch.success ? 'SENT' : 'FAILED',
-            metadata: {
-              actionTaken: botResult.actionTaken,
-              deliveryStatus: dispatch.deliveryStatus,
-              ...(dispatch.error ? { error: dispatch.error } : {}),
-            } as any,
+            fullName: displayName,
+            phoneCountryCode: parsedPhone.countryCode,
+            phoneNumber: parsedPhone.localNumber,
+            normalizedPhone: parsedPhone.normalizedPhone,
+            marketingConsent: true,
+            preferredChannel: 'WHATSAPP',
           },
         });
       }
-    } catch (botErr: any) {
-      console.error('[WhatsApp Bot Reply Error]:', botErr?.message || botErr);
     }
+
+    let conversation = existingConversation;
+    if (!conversation) {
+      let leadId: string | null = null;
+      if (botResult?.leadReferenceId) {
+        const existingLead = await prisma.lead.findUnique({
+          where: { referenceId: botResult.leadReferenceId },
+          select: { id: true },
+        });
+        leadId = existingLead?.id || null;
+      } else if (customer) {
+        const lead = await createLeadWithUniqueReference('WP-LEAD', () => ({
+          data: {
+            serviceType: 'GENERAL',
+            stage: 'NEW',
+            priorityLevel: 'MEDIUM',
+            source: 'WHATSAPP',
+            customerId: customer.id,
+            title: `WhatsApp Enquiry - ${displayName}`,
+            description: textContent,
+          },
+        }));
+        leadId = lead.id;
+
+        // Best-effort real-time Google Sheets sync for new WhatsApp lead
+        try {
+          googleSheetsSync
+            .appendEnquiryLead({
+              referenceId: lead.referenceId,
+              customerName: customer.fullName,
+              phoneNumber: `${customer.phoneCountryCode} ${customer.phoneNumber}`,
+              email: customer.email,
+              serviceCategory: 'GENERAL',
+              destinationOrPackage: `WhatsApp Enquiry - ${displayName}`,
+              stage: 'NEW',
+              priority: 'MEDIUM',
+              assignedEmployee: 'Unassigned',
+              notes: textContent,
+            })
+            .catch((e: any) => console.warn('[WhatsApp Lead Sheets Sync Notice]:', e?.message));
+        } catch {}
+      }
+
+      conversation = await prisma.inboxConversation.create({
+        data: {
+          channel: 'WHATSAPP',
+          externalThreadId: messageId,
+          senderIdentity,
+          senderName: displayName,
+          subject: progressSubject || `WhatsApp Enquiry - ${displayName}`,
+          status: 'NEW',
+          priority: 'MEDIUM',
+          customerId: customer?.id || null,
+          leadId,
+          unreadCount: 1,
+          lastMessageAt: messageDate,
+          lastMessageSnippet: textContent,
+          metadata: updatedMeta as any,
+        },
+      });
+    } else {
+      conversation = await prisma.inboxConversation.update({
+        where: { id: conversation.id },
+        data: {
+          ...(customer && !conversation.customerId ? { customerId: customer.id } : {}),
+          ...(parsedPhone && conversation.senderIdentity !== senderIdentity && conversation.metadata && (conversation.metadata as any).isUsernameUser
+            ? { senderIdentity }
+            : {}),
+          ...(contactName && conversation.senderName.startsWith('WhatsApp ') ? { senderName: contactName } : {}),
+          ...(progressSubject ? { subject: progressSubject } : {}),
+          lastMessageAt: messageDate,
+          lastMessageSnippet: textContent,
+          unreadCount: { increment: 1 },
+          status: conversation.status === 'RESOLVED' ? 'OPEN' : conversation.status,
+          metadata: updatedMeta as any,
+        },
+      });
+    }
+
+    await Promise.all([
+      prisma.inboxMessage.create({
+        data: {
+          conversationId: conversation.id,
+          direction: 'INBOUND',
+          senderType: 'CUSTOMER',
+          senderId: senderIdentity,
+          senderName: displayName,
+          messageType: messageType || 'text',
+          content: textContent,
+          mediaUrl: mediaUrl || null,
+          providerMessageId: messageId,
+          status: 'RECEIVED',
+          metadata: {
+            ...(metadata || {}),
+            ...(bsuid ? { bsuid } : {}),
+          } as any,
+        },
+      }),
+      recordWebhookEvent({
+        metaEventId: eventId,
+        eventType: 'message',
+        fromPhone: senderIdentity,
+        payload: rawPayload,
+        processed: true,
+      }),
+      botResult ? waSessionStore.saveSession(botResult.sessionState) : Promise.resolve(),
+      isMidFlow && botResult
+        ? syncWhatsAppPartialProgressToDb({
+            leadId: conversation.leadId,
+            conversationId: conversation.id,
+            session: botResult.sessionState,
+            skipConversationSubjectUpdate: true,
+          })
+        : Promise.resolve(),
+    ]);
+
+    return conversation;
+  })();
+
+  const [dispatch, conversation] = await Promise.all([dispatchPromise, persistInboundPromise]);
+
+  if (dispatch && botResult?.reply?.text) {
+    await prisma.inboxMessage.create({
+      data: {
+        conversationId: conversation.id,
+        direction: 'OUTBOUND',
+        senderType: 'BOT',
+        senderId: 'VARNI_WHATSAPP_BOT',
+        senderName: 'Varni Holidays Bot',
+        messageType: botResult.reply.list
+          ? 'interactive'
+          : botResult.reply.buttons
+          ? 'interactive'
+          : 'text',
+        content: botResult.reply.text,
+        providerMessageId: dispatch.messageId,
+        status: dispatch.success ? 'SENT' : 'FAILED',
+        metadata: {
+          actionTaken: botResult.actionTaken,
+          deliveryStatus: dispatch.deliveryStatus,
+          ...(dispatch.error ? { error: dispatch.error } : {}),
+        } as any,
+      },
+    });
   }
 
   summary.messagesProcessed += 1;

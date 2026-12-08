@@ -21,7 +21,9 @@ export async function processIncomingWhatsAppMessage(
   msg: BotIncomingMessage
 ): Promise<BotProcessingResult> {
   const result = await routeIncomingWhatsAppMessage(msg);
-  await waSessionStore.saveSession(result.sessionState);
+  if (!msg.skipSessionSave) {
+    await waSessionStore.saveSession(result.sessionState);
+  }
   return result;
 }
 
