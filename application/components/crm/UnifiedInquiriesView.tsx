@@ -107,7 +107,10 @@ export default function UnifiedInquiriesView({
   const [assigningId, setAssigningId] = useState<string | null>(null);
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const skipInitialFetchRef = useRef(Boolean(initialData));
+  const initialQuerySignature = initialData
+    ? `1|20||${defaultSource}|ALL|ALL|ALL|updatedAt|desc`
+    : null;
+  const lastLoadedSignatureRef = useRef<string | null>(initialQuerySignature);
 
   const handleSearchChange = (val: string) => {
     setSearchInput(val);
@@ -126,7 +129,13 @@ export default function UnifiedInquiriesView({
 
   const fetchInquiries = useCallback(
     async (isManualRefresh = false) => {
-      if (isManualRefresh) {
+      const signature = `${page}|${pageSize}|${search}|${source}|${serviceType}|${stage}|${assignedUserId}|${sortBy}|${sortDir}`;
+      if (!isManualRefresh && lastLoadedSignatureRef.current === signature) {
+        setLoading(false);
+        return;
+      }
+
+      if (isManualRefresh || items.length > 0) {
         setRefreshing(true);
       } else {
         setLoading(true);
@@ -146,6 +155,7 @@ export default function UnifiedInquiriesView({
           sortDir,
         });
         if (res.success && res.data) {
+          lastLoadedSignatureRef.current = signature;
           setItems(res.data.items);
           setTotal(res.data.total);
           setTotalPages(res.data.totalPages);
@@ -159,14 +169,11 @@ export default function UnifiedInquiriesView({
         setRefreshing(false);
       }
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [page, pageSize, search, source, serviceType, stage, assignedUserId, sortBy, sortDir]
   );
 
   useEffect(() => {
-    if (skipInitialFetchRef.current) {
-      skipInitialFetchRef.current = false;
-      return;
-    }
     fetchInquiries(false);
   }, [fetchInquiries]);
 
@@ -252,9 +259,18 @@ export default function UnifiedInquiriesView({
       )}
 
       {error && (
-        <div className="p-3 bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2">
-          <AlertCircle size={14} />
-          <span>{error}</span>
+        <div className="p-3 bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            <AlertCircle size={14} />
+            <span>{error}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => fetchInquiries(true)}
+            className="px-2.5 py-1 bg-rose-700 text-white font-semibold hover:bg-rose-800"
+          >
+            Retry
+          </button>
         </div>
       )}
 
@@ -374,8 +390,8 @@ export default function UnifiedInquiriesView({
               <th className="py-2.5 px-3 text-right">Dossier</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#E5E8ED]">
-            {loading ? (
+          <tbody className={`divide-y divide-[#E5E8ED] transition-opacity ${refreshing ? 'opacity-60' : 'opacity-100'}`}>
+            {loading && items.length === 0 ? (
               Array.from({ length: 6 }).map((_, idx) => (
                 <tr key={idx} className="animate-pulse">
                   <td colSpan={13} className="py-3 px-3">
@@ -490,7 +506,7 @@ export default function UnifiedInquiriesView({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            disabled={page <= 1 || loading}
+            disabled={page <= 1 || loading || refreshing}
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             className="px-2.5 py-1 border border-[#E5E8ED] bg-white hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
           >
@@ -498,7 +514,7 @@ export default function UnifiedInquiriesView({
           </button>
           <button
             type="button"
-            disabled={page >= totalPages || loading}
+            disabled={page >= totalPages || loading || refreshing}
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             className="px-2.5 py-1 border border-[#E5E8ED] bg-white hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
           >

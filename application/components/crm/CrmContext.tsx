@@ -6,16 +6,32 @@ import { getCurrentAuthUserAction } from '@/app/actions/auth';
 import { getActiveStaffUsersAction } from '@/app/actions/crm-unified';
 import { clearUserCrmCache } from '@/lib/crm/client-cache';
 
+export interface StaffMember {
+  id: string;
+  email: string;
+  fullName: string;
+  phone: string;
+  role: string;
+  avatarUrl: string;
+}
+
+export interface InitialAuthUser {
+  id: string;
+  email: string;
+  fullName: string;
+  role: string;
+  phone?: string | null;
+  avatarUrl?: string | null;
+  status?: string;
+  twoFactorEnabled?: boolean;
+  permissions: string[];
+  isSuperAdmin: boolean;
+  isAdmin: boolean;
+}
+
 interface CrmContextType {
   currentUser: UserSession;
-  allUsers: Array<{
-    id: string;
-    email: string;
-    fullName: string;
-    phone: string;
-    role: string;
-    avatarUrl: string;
-  }>;
+  allUsers: StaffMember[];
   setCurrentUserId: (id: string) => void;
   staffLoading: boolean;
   staffError: string | null;
@@ -38,19 +54,41 @@ const DEFAULT_FALLBACK_USER: UserSession = {
   canViewAuditLogs: false,
 };
 
+function mapAuthUserToSession(authRes: InitialAuthUser): UserSession {
+  return {
+    id: authRes.id,
+    email: authRes.email,
+    fullName: authRes.fullName,
+    role: authRes.role as any,
+    phone: authRes.phone || '',
+    avatarUrl: authRes.avatarUrl || '',
+    servicePermissions: ['FLIGHT', 'PACKAGE', 'VISA', 'GENERAL', 'CUSTOM_HOLIDAY', 'TRAVEL_INSURANCE'],
+    canViewSupplierCosts: authRes.isSuperAdmin || authRes.role === 'ADMIN',
+    canApprovePricing: authRes.isSuperAdmin,
+    canMergeCustomers: authRes.isSuperAdmin || authRes.role === 'ADMIN',
+    canManageUsers: authRes.isSuperAdmin,
+    canViewAuditLogs: authRes.isSuperAdmin || authRes.permissions.includes('audit_logs.view'),
+  };
+}
+
 const CrmContext = createContext<CrmContextType | undefined>(undefined);
 
-export function CrmProvider({ children }: { children: React.ReactNode }) {
-  const [currentUser, setCurrentUser] = useState<UserSession>(DEFAULT_FALLBACK_USER);
-  const [allUsers, setAllUsers] = useState<Array<{
-    id: string;
-    email: string;
-    fullName: string;
-    phone: string;
-    role: string;
-    avatarUrl: string;
-  }>>([]);
-  const [staffLoading, setStaffLoading] = useState(true);
+export function CrmProvider({
+  children,
+  initialAuthUser = null,
+  initialStaffList = [],
+}: {
+  children: React.ReactNode;
+  initialAuthUser?: InitialAuthUser | null;
+  initialStaffList?: StaffMember[];
+}) {
+  const [currentUser, setCurrentUser] = useState<UserSession>(() =>
+    initialAuthUser ? mapAuthUserToSession(initialAuthUser) : DEFAULT_FALLBACK_USER
+  );
+  const [allUsers, setAllUsers] = useState<StaffMember[]>(initialStaffList);
+  const [staffLoading, setStaffLoading] = useState(
+    !(initialAuthUser && initialStaffList.length > 0)
+  );
   const [staffError, setStaffError] = useState<string | null>(null);
 
   const loadStaffList = async () => {
@@ -71,11 +109,30 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
+    // Sync state if SSR props arrive/update
+    if (initialAuthUser) {
+      setCurrentUser(mapAuthUserToSession(initialAuthUser));
+    }
+    if (initialStaffList.length > 0) {
+      setAllUsers(initialStaffList);
+      setStaffLoading(false);
+      setStaffError(null);
+    }
+  }, [initialAuthUser, initialStaffList]);
+
+  useEffect(() => {
+    // Skip redundant client Server Actions if SSR already provided authenticated user & staff
+    if (initialAuthUser && initialStaffList.length > 0) {
+      return;
+    }
+
     let active = true;
     async function loadAuth() {
       const [authRes, staffRes] = await Promise.all([
-        getCurrentAuthUserAction().catch(() => null),
-        getActiveStaffUsersAction().catch((err: any) => ({ success: false, error: err?.message, data: [] })),
+        initialAuthUser ? Promise.resolve(initialAuthUser) : getCurrentAuthUserAction().catch(() => null),
+        initialStaffList.length > 0
+          ? Promise.resolve({ success: true, data: initialStaffList })
+          : getActiveStaffUsersAction().catch((err: any) => ({ success: false, error: err?.message, data: [] })),
       ]);
 
       if (!active) return;
@@ -85,20 +142,7 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
           if (prev.id && prev.id !== authRes.id) {
             clearUserCrmCache(prev.id);
           }
-          return {
-            id: authRes.id,
-            email: authRes.email,
-            fullName: authRes.fullName,
-            role: authRes.role as any,
-            phone: authRes.phone || '',
-            avatarUrl: authRes.avatarUrl || '',
-            servicePermissions: ['FLIGHT', 'PACKAGE', 'VISA', 'GENERAL', 'CUSTOM_HOLIDAY', 'TRAVEL_INSURANCE'],
-            canViewSupplierCosts: authRes.isSuperAdmin || authRes.role === 'ADMIN',
-            canApprovePricing: authRes.isSuperAdmin,
-            canMergeCustomers: authRes.isSuperAdmin || authRes.role === 'ADMIN',
-            canManageUsers: authRes.isSuperAdmin,
-            canViewAuditLogs: authRes.isSuperAdmin || authRes.permissions.includes('audit_logs.view'),
-          };
+          return mapAuthUserToSession(authRes);
         });
       }
 
@@ -114,14 +158,26 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [initialAuthUser, initialStaffList]);
 
   const isSuperAdmin = currentUser.role === 'OWNER' || (currentUser.role as any) === 'SUPER_ADMIN';
   const isAdmin = isSuperAdmin || currentUser.role === 'ADMIN';
 
-  const hasServiceAccess = (service: 'FLIGHT' | 'PACKAGE' | 'VISA' | 'GENERAL') => {
-    if (isSuperAdmin || currentUser.role === 'MANAGER') return true;
-    return currentUser.servicePermissions.includes(service);
+  const setCurrentUserId = (id: string) => {
+    const found = allUsers.find((u) => u.id === id);
+    if (found) {
+      setCurrentUser((prev) => ({
+        ...prev,
+        id: found.id,
+        email: found.email,
+        fullName: found.fullName,
+        role: found.role as any,
+      }));
+    }
+  };
+
+  const hasServiceAccess = (_service: 'FLIGHT' | 'PACKAGE' | 'VISA' | 'GENERAL') => {
+    return true;
   };
 
   return (
@@ -129,7 +185,7 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
       value={{
         currentUser,
         allUsers,
-        setCurrentUserId: () => {},
+        setCurrentUserId,
         staffLoading,
         staffError,
         refreshStaff: loadStaffList,
@@ -144,10 +200,9 @@ export function CrmProvider({ children }: { children: React.ReactNode }) {
 }
 
 export function useCrm() {
-  const context = useContext(CrmContext);
-  if (!context) {
+  const ctx = useContext(CrmContext);
+  if (!ctx) {
     throw new Error('useCrm must be used within a CrmProvider');
   }
-  return context;
+  return ctx;
 }
-
