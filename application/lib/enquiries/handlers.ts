@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { headers } from "next/headers";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { validatePhoneNumber } from "@/lib/validation/phone";
@@ -40,21 +41,26 @@ function generateCollisionSafeReference(
   return `${prefix}-${dateStr}-${suffix}`;
 }
 
-async function resolveSystemStaffId(preferredEmail?: string): Promise<string | null> {
+async function resolveSystemStaffId(preferredEmail?: string): Promise<{ activityStaffId: string | null; assignedStaffId: string | null }> {
   const cacheKey = preferredEmail || "__DEFAULT__";
   const cached = staffIdCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
-    return cached.id;
+    return {
+      activityStaffId: cached.id,
+      assignedStaffId: preferredEmail ? null : cached.id,
+    };
   }
 
-  let resolvedId: string | null = null;
+  let matchedPreferredId: string | null = null;
   if (preferredEmail) {
     const preferred = await prisma.user.findFirst({
       where: { isDeleted: false, status: "ACTIVE", email: preferredEmail },
       select: { id: true },
     });
-    if (preferred) resolvedId = preferred.id;
+    if (preferred) matchedPreferredId = preferred.id;
   }
+
+  let resolvedId: string | null = matchedPreferredId;
   if (!resolvedId) {
     const fallback = await prisma.user.findFirst({
       where: { isDeleted: false, status: "ACTIVE" },
@@ -64,10 +70,23 @@ async function resolveSystemStaffId(preferredEmail?: string): Promise<string | n
     resolvedId = fallback?.id || null;
   }
 
-  if (resolvedId) {
+  if (resolvedId && matchedPreferredId) {
     staffIdCache.set(cacheKey, { id: resolvedId, expiresAt: Date.now() + STAFF_CACHE_TTL_MS });
   }
-  return resolvedId;
+  return {
+    activityStaffId: resolvedId,
+    assignedStaffId: matchedPreferredId,
+  };
+}
+
+function revalidateCrmPaths(): void {
+  try {
+    revalidatePath("/admin/enquiries");
+    revalidatePath("/admin/leads");
+    revalidatePath("/admin/customers");
+  } catch {
+    // Ignore when called outside a Next.js request context (e.g., CLI scripts)
+  }
 }
 
 export function extractTrustedClientIp(): string {
@@ -143,9 +162,10 @@ async function persistCustomerAndLeadAtomic<TLead extends { id: string; referenc
     referenceId: string;
     customerId: string;
     staffId: string | null;
+    assignedStaffId: string | null;
   }) => Promise<any> | any;
 }): Promise<{ customer: any; lead: TLead; deduplicated: boolean }> {
-  const staffId = await resolveSystemStaffId(params.preferredStaffEmail);
+  const { activityStaffId: staffId, assignedStaffId } = await resolveSystemStaffId(params.preferredStaffEmail);
 
   // If client supplied an idempotency key, atomically claim it first for 120s
   if (params.idempotencyKey) {
@@ -176,15 +196,16 @@ async function persistCustomerAndLeadAtomic<TLead extends { id: string; referenc
   for (let attempt = 0; attempt < 5; attempt++) {
     const referenceId = generateCollisionSafeReference(params.prefix);
     try {
-      return await prisma.$transaction(async (tx) => {
+      const txResult = await prisma.$transaction(async (tx) => {
         let dbCustomer = await tx.customer.findFirst({
           where: { normalizedPhone: params.customerInput.normalizedPhone, isDeleted: false },
         });
 
+        const submittedFullName = params.customerInput.fullName.trim();
         if (!dbCustomer) {
           dbCustomer = await tx.customer.create({
             data: {
-              fullName: params.customerInput.fullName.trim(),
+              fullName: submittedFullName,
               email: params.customerInput.email,
               phoneCountryCode: params.customerInput.phoneCountryCode,
               phoneNumber: params.customerInput.phoneNumber.trim(),
@@ -192,15 +213,27 @@ async function persistCustomerAndLeadAtomic<TLead extends { id: string; referenc
               normalizedEmail: params.customerInput.email ? params.customerInput.email.toLowerCase().trim() : null,
             },
           });
-        } else if (!dbCustomer.email && params.customerInput.email) {
-          // Fill missing email only; never overwrite existing non-null email
-          dbCustomer = await tx.customer.update({
-            where: { id: dbCustomer.id },
-            data: {
-              email: params.customerInput.email,
-              normalizedEmail: params.customerInput.email.toLowerCase().trim(),
-            },
-          });
+        } else {
+          const customerUpdateData: {
+            fullName?: string;
+            email?: string;
+            normalizedEmail?: string;
+          } = {};
+
+          if (submittedFullName && submittedFullName !== dbCustomer.fullName) {
+            customerUpdateData.fullName = submittedFullName;
+          }
+          if (!dbCustomer.email && params.customerInput.email) {
+            customerUpdateData.email = params.customerInput.email;
+            customerUpdateData.normalizedEmail = params.customerInput.email.toLowerCase().trim();
+          }
+
+          if (Object.keys(customerUpdateData).length > 0) {
+            dbCustomer = await tx.customer.update({
+              where: { id: dbCustomer.id },
+              data: customerUpdateData,
+            });
+          }
         }
 
         // Exact-content 30s double-click protection (does not suppress distinct messages/dates)
@@ -224,11 +257,16 @@ async function persistCustomerAndLeadAtomic<TLead extends { id: string; referenc
           referenceId,
           customerId: dbCustomer.id,
           staffId,
+          assignedStaffId,
         });
 
         const dbLead = await tx.lead.create({ data: leadData });
         return { customer: dbCustomer, lead: dbLead as unknown as TLead, deduplicated: false };
       });
+      if (!txResult.deduplicated) {
+        revalidateCrmPaths();
+      }
+      return txResult;
     } catch (err: any) {
       if (err?.code === "P2002" && attempt < 4) {
         continue;
@@ -584,7 +622,7 @@ export async function handlePackageEnquiry(
         },
         idempotencyKey: extractIdempotencyKey(formData),
         preferredStaffEmail: "harshil@varniholidays.com",
-        buildLeadData: async ({ referenceId, customerId, staffId }) => {
+        buildLeadData: async ({ referenceId, customerId, staffId, assignedStaffId }) => {
           let packageId = dbPkgLookup?.id;
           if (!packageId && catPkg) {
             const existingCatPkg = await prisma.package.findUnique({
@@ -624,7 +662,7 @@ export async function handlePackageEnquiry(
             priorityLevel: "HIGH",
             source: "WEBSITE_PACKAGE_PAGE",
             customerId,
-            assignedUserId: staffId,
+            assignedUserId: assignedStaffId,
             title: packageName,
             destination: destinationLabel,
             travelStartDate: data.preferredTravelDate ? new Date(data.preferredTravelDate) : null,

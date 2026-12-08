@@ -17,6 +17,7 @@ import {
   Truck,
   Users,
   Utensils,
+  X,
   XCircle,
 } from 'lucide-react';
 import CountryPhoneInput from '@/components/CountryPhoneInput';
@@ -661,31 +662,37 @@ export default function UniversalPackageDetailView({
 
       {/* Enquiry Modal */}
       {enquiryOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white w-full max-w-lg p-6 space-y-4 border border-[#E5E8ED] shadow-xl">
-            <div className="flex items-start justify-between border-b border-[#E5E8ED] pb-3">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[2px] flex items-start sm:items-center justify-center p-4 overflow-y-auto"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEnquiryOpen(false);
+          }}
+        >
+          <div className="bg-white w-full max-w-lg my-auto max-h-[90vh] overflow-y-auto rounded-2xl p-6 space-y-4 border border-[#E5E8ED] shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-[#E5E8ED] pb-3.5">
               <div>
                 <h3 className="text-base font-bold text-[#153650]">Enquire: {pkg.title}</h3>
-                <p className="text-xs text-[#718096]">
+                <p className="text-xs text-[#718096] mt-0.5">
                   {selectedVariant ? `Selected Variant: ${selectedVariant.name}` : 'Custom Tour Enquiry'}
                 </p>
               </div>
               <button
                 type="button"
+                aria-label="Close enquiry form"
                 onClick={() => setEnquiryOpen(false)}
-                className="text-xs font-bold text-[#718096] hover:text-[#153650]"
+                className="p-1.5 rounded-lg text-[#718096] hover:text-[#153650] hover:bg-[#F8FAFC] transition-colors"
               >
-                Close ✕
+                <X size={18} />
               </button>
             </div>
 
             {submitError && (
-              <div className="p-2.5 bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
+              <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
                 {submitError}
               </div>
             )}
 
-            <form onSubmit={handleEnquirySubmit} className="space-y-3">
+            <form onSubmit={handleEnquirySubmit} className="space-y-3.5">
               <div>
                 <label className="block text-xs font-bold text-[#153650] mb-1">Full Name *</label>
                 <input
@@ -693,7 +700,8 @@ export default function UniversalPackageDetailView({
                   type="text"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-[#CBD5E1]"
+                  placeholder="Enter your full name"
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD5E1] focus:outline-none focus:ring-2 focus:ring-[#153650]/20 focus:border-[#153650]"
                 />
               </div>
               <div>
@@ -702,7 +710,8 @@ export default function UniversalPackageDetailView({
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-[#CBD5E1]"
+                  placeholder="you@example.com"
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD5E1] focus:outline-none focus:ring-2 focus:ring-[#153650]/20 focus:border-[#153650]"
                 />
               </div>
               <div>
@@ -714,14 +723,14 @@ export default function UniversalPackageDetailView({
                   onPhoneNumberChange={setPhoneNumber}
                 />
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 <div>
                   <label className="block text-[11px] font-bold text-[#4A5568] mb-1">Start Date</label>
                   <input
                     type="date"
                     value={preferredTravelDate || ''}
                     onChange={(e) => setPreferredTravelDate(e.target.value)}
-                    className="w-full px-2 py-1.5 text-xs border border-[#CBD5E1]"
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[#CBD5E1] focus:outline-none focus:ring-2 focus:ring-[#153650]/20 focus:border-[#153650]"
                   />
                 </div>
                 <div>
@@ -730,7 +739,7 @@ export default function UniversalPackageDetailView({
                     type="date"
                     value={preferredEndDate || ''}
                     onChange={(e) => setPreferredEndDate(e.target.value)}
-                    className="w-full px-2 py-1.5 text-xs border border-[#CBD5E1]"
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[#CBD5E1] focus:outline-none focus:ring-2 focus:ring-[#153650]/20 focus:border-[#153650]"
                   />
                 </div>
                 <div>
@@ -741,7 +750,7 @@ export default function UniversalPackageDetailView({
                     max={10}
                     value={roomsCount}
                     onChange={(e) => setRoomsCount(Number(e.target.value))}
-                    className="w-full px-2 py-1.5 text-xs border border-[#CBD5E1]"
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[#CBD5E1] focus:outline-none focus:ring-2 focus:ring-[#153650]/20 focus:border-[#153650]"
                   />
                 </div>
                 <div>
@@ -752,7 +761,7 @@ export default function UniversalPackageDetailView({
                     max={20}
                     value={adultsCount}
                     onChange={(e) => setAdultsCount(Number(e.target.value))}
-                    className="w-full px-2 py-1.5 text-xs border border-[#CBD5E1]"
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[#CBD5E1] focus:outline-none focus:ring-2 focus:ring-[#153650]/20 focus:border-[#153650]"
                   />
                 </div>
                 <div>
@@ -763,7 +772,7 @@ export default function UniversalPackageDetailView({
                     max={10}
                     value={childrenCount}
                     onChange={(e) => setChildrenCount(Number(e.target.value))}
-                    className="w-full px-2 py-1.5 text-xs border border-[#CBD5E1]"
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[#CBD5E1] focus:outline-none focus:ring-2 focus:ring-[#153650]/20 focus:border-[#153650]"
                   />
                 </div>
                 <div>
@@ -774,7 +783,7 @@ export default function UniversalPackageDetailView({
                     max={5}
                     value={infantsCount}
                     onChange={(e) => setInfantsCount(Number(e.target.value))}
-                    className="w-full px-2 py-1.5 text-xs border border-[#CBD5E1]"
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[#CBD5E1] focus:outline-none focus:ring-2 focus:ring-[#153650]/20 focus:border-[#153650]"
                   />
                 </div>
               </div>
@@ -788,11 +797,11 @@ export default function UniversalPackageDetailView({
                     value={childAgesText}
                     onChange={(e) => setChildAgesText(e.target.value)}
                     placeholder="e.g. 5, 9"
-                    className="w-full px-3 py-1.5 text-xs border border-[#CBD5E1]"
+                    className="w-full px-3 py-1.5 text-xs rounded-lg border border-[#CBD5E1] focus:outline-none focus:ring-2 focus:ring-[#153650]/20 focus:border-[#153650]"
                   />
                 </div>
               )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-[11px] font-bold text-[#4A5568] mb-1">Preferred Hotel Tier</label>
                   <input
@@ -800,7 +809,7 @@ export default function UniversalPackageDetailView({
                     value={preferredHotelCategory}
                     onChange={(e) => setPreferredHotelCategory(e.target.value)}
                     placeholder={selectedVariant?.hotelCategory || 'e.g. 3 Star Deluxe'}
-                    className="w-full px-2.5 py-1.5 text-xs border border-[#CBD5E1]"
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[#CBD5E1] focus:outline-none focus:ring-2 focus:ring-[#153650]/20 focus:border-[#153650]"
                   />
                 </div>
                 <div>
@@ -810,7 +819,7 @@ export default function UniversalPackageDetailView({
                     value={preferredTransport}
                     onChange={(e) => setPreferredTransport(e.target.value)}
                     placeholder={selectedVariant?.transportType || 'e.g. Private Innova'}
-                    className="w-full px-2.5 py-1.5 text-xs border border-[#CBD5E1]"
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[#CBD5E1] focus:outline-none focus:ring-2 focus:ring-[#153650]/20 focus:border-[#153650]"
                   />
                 </div>
               </div>
@@ -821,13 +830,13 @@ export default function UniversalPackageDetailView({
                   value={specialRequests}
                   onChange={(e) => setSpecialRequests(e.target.value)}
                   placeholder="Preferred hotel tier, pickup city, vegetarian/Jain meals..."
-                  className="w-full px-3 py-2 text-sm border border-[#CBD5E1]"
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD5E1] focus:outline-none focus:ring-2 focus:ring-[#153650]/20 focus:border-[#153650]"
                 />
               </div>
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-2.5 bg-[#153650] hover:bg-[#1E4A6D] text-white text-sm font-bold disabled:opacity-50"
+                className="w-full py-2.5 rounded-xl bg-[#153650] hover:bg-[#1E4A6D] text-white text-sm font-bold transition-colors disabled:opacity-50"
               >
                 {submitting ? 'Submitting...' : 'Submit Package Enquiry'}
               </button>

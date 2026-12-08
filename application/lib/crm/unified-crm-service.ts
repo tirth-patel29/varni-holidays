@@ -2714,6 +2714,8 @@ export async function getUnifiedInquiriesPaginated(
       { customer: { fullName: { contains: q, mode: 'insensitive' } } },
       { customer: { phoneNumber: { contains: q } } },
       { customer: { email: { contains: q, mode: 'insensitive' } } },
+      { packageDetail: { variantName: { contains: q, mode: 'insensitive' } } },
+      { packageDetail: { package: { title: { contains: q, mode: 'insensitive' } } } },
     ];
     where.AND = [...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []), { OR: searchOr }];
   }
