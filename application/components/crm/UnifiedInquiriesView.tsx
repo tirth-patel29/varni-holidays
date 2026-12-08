@@ -422,7 +422,7 @@ export default function UnifiedInquiriesView({
                       </Link>
                     </td>
                     <td className="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">
-                      {item.customer?.fullName || 'Unknown'}
+                      {item.contactName || item.customer?.fullName || 'Unknown'}
                     </td>
                     <td className="py-2.5 px-3 font-mono text-slate-600 whitespace-nowrap">{phone}</td>
                     <td className="py-2.5 px-3 whitespace-nowrap">

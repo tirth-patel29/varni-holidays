@@ -434,6 +434,7 @@ model Lead {
   closedAt    DateTime?
 
   // Extended CRM Lead Details
+  contactName        String?
   title              String?
   description        String?       @db.Text
   origin             String?

@@ -213,27 +213,15 @@ async function persistCustomerAndLeadAtomic<TLead extends { id: string; referenc
               normalizedEmail: params.customerInput.email ? params.customerInput.email.toLowerCase().trim() : null,
             },
           });
-        } else {
-          const customerUpdateData: {
-            fullName?: string;
-            email?: string;
-            normalizedEmail?: string;
-          } = {};
-
-          if (submittedFullName && submittedFullName !== dbCustomer.fullName) {
-            customerUpdateData.fullName = submittedFullName;
-          }
-          if (!dbCustomer.email && params.customerInput.email) {
-            customerUpdateData.email = params.customerInput.email;
-            customerUpdateData.normalizedEmail = params.customerInput.email.toLowerCase().trim();
-          }
-
-          if (Object.keys(customerUpdateData).length > 0) {
-            dbCustomer = await tx.customer.update({
-              where: { id: dbCustomer.id },
-              data: customerUpdateData,
-            });
-          }
+        } else if (!dbCustomer.email && params.customerInput.email) {
+          // Fill missing email only; never overwrite existing customer name or email across historical enquiries
+          dbCustomer = await tx.customer.update({
+            where: { id: dbCustomer.id },
+            data: {
+              email: params.customerInput.email,
+              normalizedEmail: params.customerInput.email.toLowerCase().trim(),
+            },
+          });
         }
 
         // Exact-content 30s double-click protection (does not suppress distinct messages/dates)
@@ -260,7 +248,12 @@ async function persistCustomerAndLeadAtomic<TLead extends { id: string; referenc
           assignedStaffId,
         });
 
-        const dbLead = await tx.lead.create({ data: leadData });
+        const dbLead = await tx.lead.create({
+          data: {
+            contactName: submittedFullName || null,
+            ...leadData,
+          },
+        });
         return { customer: dbCustomer, lead: dbLead as unknown as TLead, deduplicated: false };
       });
       if (!txResult.deduplicated) {
@@ -309,7 +302,12 @@ async function dispatchEnquiryEmailSafely(
   serviceTag: string
 ): Promise<void> {
   try {
-    const res = await sendEnquiryConfirmationEmail(params);
+    const res = await Promise.race([
+      sendEnquiryConfirmationEmail(params),
+      new Promise<{ success: boolean; providerStatus?: string }>((resolve) =>
+        setTimeout(() => resolve({ success: true, providerStatus: "timeout_async" }), 2000)
+      ),
+    ]);
     if (!res.success) {
       console.warn(`[EnquiryMonitor] EMAIL_FAILED service=${serviceTag} ref=${params.referenceId} status=${res.providerStatus}`);
     }
@@ -726,48 +724,59 @@ export async function handlePackageEnquiry(
       };
     }
 
-    await syncInboxSafely(result.lead, result.customer, description, "PACKAGE");
-    await syncGoogleSheetsBounded(
-      {
-        referenceId,
-        customerName: data.fullName,
-        phoneNumber: phoneValidation.normalized,
-        email: data.email || null,
-        serviceCategory: "PACKAGE",
-        destinationOrPackage: packageName,
-        travelDate: data.preferredTravelDate || "Flexible",
-        stage: "NEW",
-        priority: "HIGH",
-        assignedEmployee: "Unassigned",
-        notes: `Tier: ${data.hotelTier} | Pax: ${pkgPax}`,
-      },
-      "PACKAGE"
-    );
-
-    if (data.email) {
-      await dispatchEnquiryEmailSafely(
+    const postSubmitTasks: Promise<void>[] = [
+      syncInboxSafely(
+        result.lead,
+        { ...result.customer, fullName: data.fullName.trim() || result.customer.fullName },
+        description,
+        "PACKAGE"
+      ),
+      syncGoogleSheetsBounded(
         {
-          to: data.email,
-          customerName: data.fullName,
           referenceId,
-          serviceType: "PACKAGE",
-          details: {
-            packageName,
-            hotelTier: data.hotelTier,
-            duration: durationLabel,
-            travelDates: data.preferredTravelDate || undefined,
-            adultsCount: data.adultsCount,
-            childrenCount: (data.childrenWithBedCount || 0) + (data.childrenNoBedCount || 0),
-            infantsCount: data.infantsCount,
-            roomsCount: pricingResult.roomCount,
-            vehicleType: pricingResult.matchedVehicleType || undefined,
-            totalEstimate: pricingResult.totalEstimate || undefined,
-            specialRequirements: data.specialRequests,
-          },
+          customerName: data.fullName,
+          phoneNumber: phoneValidation.normalized,
+          email: data.email || null,
+          serviceCategory: "PACKAGE",
+          destinationOrPackage: packageName,
+          travelDate: data.preferredTravelDate || "Flexible",
+          stage: "NEW",
+          priority: "HIGH",
+          assignedEmployee: "Unassigned",
+          notes: `Tier: ${data.hotelTier} | Pax: ${pkgPax}`,
         },
         "PACKAGE"
+      ),
+    ];
+
+    if (data.email) {
+      postSubmitTasks.push(
+        dispatchEnquiryEmailSafely(
+          {
+            to: data.email,
+            customerName: data.fullName,
+            referenceId,
+            serviceType: "PACKAGE",
+            details: {
+              packageName,
+              hotelTier: data.hotelTier,
+              duration: durationLabel,
+              travelDates: data.preferredTravelDate || undefined,
+              adultsCount: data.adultsCount,
+              childrenCount: (data.childrenWithBedCount || 0) + (data.childrenNoBedCount || 0),
+              infantsCount: data.infantsCount,
+              roomsCount: pricingResult.roomCount,
+              vehicleType: pricingResult.matchedVehicleType || undefined,
+              totalEstimate: pricingResult.totalEstimate || undefined,
+              specialRequirements: data.specialRequests,
+            },
+          },
+          "PACKAGE"
+        )
       );
     }
+
+    await Promise.allSettled(postSubmitTasks);
 
     console.info(`[EnquiryMonitor] ENQUIRY_SAVED service=PACKAGE ref=${referenceId} durationMs=${Date.now() - startedAt}`);
     return {
