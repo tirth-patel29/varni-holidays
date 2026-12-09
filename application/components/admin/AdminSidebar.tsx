@@ -93,8 +93,17 @@ function AdminSidebarInner({
   const currentService = searchParams?.get('service') || null;
   const currentTab = searchParams?.get('tab') || null;
 
-  // Master 7-Category Navigation Hierarchy
-  const categories: NavCategory[] = [
+  const isExecutiveOrAdmin = ['OWNER', 'SUPER_ADMIN', 'ADMIN'].includes(currentUser.role as string);
+  const isManagerOrAbove =
+    isExecutiveOrAdmin ||
+    ['MANAGER', 'SALES_MANAGER', 'OPERATIONS_MANAGER'].includes(currentUser.role as string);
+  const isFinanceOrAdmin = isExecutiveOrAdmin || currentUser.role === ('ACCOUNTANT' as string);
+  const canSeeUsers = Boolean(currentUser.canManageUsers) || isExecutiveOrAdmin;
+  const canSeeAudit = Boolean(currentUser.canViewAuditLogs) || isExecutiveOrAdmin;
+  const canSeeMerge = Boolean(currentUser.canMergeCustomers) || isExecutiveOrAdmin;
+
+  // Role-filtered 7-Category Navigation Hierarchy (no duplicate entries)
+  const rawCategories: NavCategory[] = [
     {
       id: 'overview',
       label: 'Overview',
@@ -111,14 +120,13 @@ function AdminSidebarInner({
       id: 'crm',
       label: 'Customers & CRM',
       icon: Users,
-      defaultHref: '/admin/customers',
+      defaultHref: '/admin/enquiries',
       children: [
-        { label: 'WP Leads', href: '/admin/wp-leads' },
-        { label: 'Unified Inbox', href: '/admin/inbox' },
-        { label: 'All Customers', href: '/admin/customers' },
         { label: 'All Enquiries', href: '/admin/enquiries' },
         { label: 'Lead Pipeline', href: '/admin/leads' },
-        { label: 'Staff Tasks', href: '/admin/tasks' },
+        { label: 'All Customers', href: '/admin/customers' },
+        { label: 'Unified Inbox', href: '/admin/inbox' },
+        { label: 'WP Leads', href: '/admin/wp-leads' },
         { label: 'Follow-ups & Reminders', href: '/admin/follow-ups' },
         { label: 'Customer Segments', href: '/admin/customers/segments' },
       ],
@@ -148,11 +156,11 @@ function AdminSidebarInner({
       defaultHref: '/admin/quotations',
       children: [
         { label: 'Quotations', href: '/admin/quotations' },
-        { label: 'Invoices', href: '/admin/invoices' },
-        { label: 'Payments', href: '/admin/payments' },
-        { label: 'Pending Payments', href: '/admin/payments/pending' },
-        { label: 'Revenue Overview', href: '/admin/finance/revenue' },
-        { label: 'Financial Transactions', href: '/admin/finance/transactions' },
+        { label: 'Invoices', href: '/admin/invoices', requiredPermission: isFinanceOrAdmin || isManagerOrAbove },
+        { label: 'Payments', href: '/admin/payments', requiredPermission: isFinanceOrAdmin || isManagerOrAbove },
+        { label: 'Pending Payments', href: '/admin/payments/pending', requiredPermission: isFinanceOrAdmin || isManagerOrAbove },
+        { label: 'Revenue Overview', href: '/admin/finance/revenue', requiredPermission: isFinanceOrAdmin },
+        { label: 'Financial Transactions', href: '/admin/finance/transactions', requiredPermission: isFinanceOrAdmin },
       ],
     },
     {
@@ -168,7 +176,7 @@ function AdminSidebarInner({
         { label: 'WhatsApp Records', href: '/admin/communications/whatsapp' },
         { label: 'Call Logs', href: '/admin/communications/calls' },
         { label: 'Templates', href: '/admin/communications/templates' },
-        { label: 'Newsletter Subscribers', href: '/admin/subscribers' },
+        { label: 'Newsletter Subscribers', href: '/admin/subscribers', requiredPermission: isManagerOrAbove },
       ],
     },
     {
@@ -176,35 +184,44 @@ function AdminSidebarInner({
       label: 'Reports & Analytics',
       icon: BarChart3,
       defaultHref: '/admin/reports',
+      requiredPermission: isManagerOrAbove || isFinanceOrAdmin,
       children: [
         { label: 'Business Performance', href: '/admin/reports' },
         { label: 'Enquiry Analytics', href: '/admin/reports/enquiries' },
         { label: 'Sales Analytics', href: '/admin/reports/sales' },
         { label: 'Booking Analytics', href: '/admin/reports/bookings' },
-        { label: 'Revenue Reports', href: '/admin/reports/revenue' },
-        { label: 'Employee Performance', href: '/admin/reports/employees' },
+        { label: 'Revenue Reports', href: '/admin/reports/revenue', requiredPermission: isFinanceOrAdmin },
+        { label: 'Employee Performance', href: '/admin/reports/employees', requiredPermission: isManagerOrAbove },
         { label: 'Customer Insights', href: '/admin/reports/customers' },
       ],
     },
     {
       id: 'settings',
-      label: 'Settings & Team',
+      label: 'Settings & Packages',
       icon: Settings,
-      defaultHref: '/admin/users',
+      defaultHref: '/admin/packages',
       children: [
-        { label: 'Team Members', href: '/admin/users' },
-        { label: 'Security & Sessions', href: '/admin/settings/security' },
-        { label: 'Roles & Permissions', href: '/admin/settings/roles' },
-        { label: 'Business Profile', href: '/admin/settings/profile' },
-        { label: 'Service Configuration', href: '/admin/packages' },
-        { label: 'Email Configuration', href: '/admin/settings/email' },
-        { label: 'WhatsApp Configuration', href: '/admin/settings/whatsapp' },
-        { label: 'Google Sheets Integration', href: '/admin/google-sheets' },
-        { label: 'Customer Deduplication', href: '/admin/deduplication' },
-        { label: 'System Activity Logs', href: '/admin/audit-logs' },
+        { label: 'Package Builder & Catalog', href: '/admin/packages' },
+        { label: 'Team Members', href: '/admin/users', requiredPermission: canSeeUsers },
+        { label: 'Security & Sessions', href: '/admin/settings/security', requiredPermission: isExecutiveOrAdmin },
+        { label: 'Roles & Permissions', href: '/admin/settings/roles', requiredPermission: canSeeUsers },
+        { label: 'Business Profile', href: '/admin/settings/profile', requiredPermission: isExecutiveOrAdmin },
+        { label: 'Email Configuration', href: '/admin/settings/email', requiredPermission: isExecutiveOrAdmin },
+        { label: 'WhatsApp Configuration', href: '/admin/settings/whatsapp', requiredPermission: isExecutiveOrAdmin },
+        { label: 'Google Sheets Integration', href: '/admin/google-sheets', requiredPermission: isExecutiveOrAdmin },
+        { label: 'Customer Deduplication', href: '/admin/deduplication', requiredPermission: canSeeMerge },
+        { label: 'System Activity Logs', href: '/admin/audit-logs', requiredPermission: canSeeAudit },
       ],
     },
   ];
+
+  const categories: NavCategory[] = rawCategories
+    .filter((cat) => cat.requiredPermission !== false)
+    .map((cat) => ({
+      ...cat,
+      children: cat.children.filter((child) => child.requiredPermission !== false),
+    }))
+    .filter((cat) => cat.children.length > 0);
 
   // Helper: check if a child item is active
   const isChildActive = (href: string) => {
@@ -356,7 +373,7 @@ function AdminSidebarInner({
                         key={child.href}
                         href={child.href}
                         onClick={onCloseMobile}
-                        className={`block px-2.5 py-1.5 text-xs font-medium rounded-none transition-colors ${
+                        className={`block px-2.5 py-2 text-xs font-medium rounded-none transition-colors ${
                           active
                             ? 'bg-[#153650] text-[#FFFFFF] font-semibold border-l-2 border-[#E9B95E]'
                             : 'text-[#4A5568] hover:text-[#153650] hover:bg-[#F4F6F9]'

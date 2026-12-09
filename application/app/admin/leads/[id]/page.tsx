@@ -21,6 +21,12 @@ import { invalidateCrmCache } from '@/lib/crm/client-cache';
 import { PipelineStageCode, PriorityLevelCode } from '@/lib/auth/types';
 import { Breadcrumbs } from '@/components/admin/Breadcrumbs';
 import {
+  formatSourceLabel,
+  formatServiceLabel,
+  formatStageLabel,
+  formatDateIn,
+} from '@/lib/crm/lead-labels';
+import {
   ArrowLeft,
   MessageSquare,
   Phone,
@@ -40,12 +46,22 @@ import {
 } from 'lucide-react';
 
 const STAGES: { code: string; label: string }[] = [
+  { code: 'REQUESTS', label: 'New Request' },
   { code: 'NEW', label: 'New Inquiry' },
   { code: 'CONTACTED', label: 'Contacted' },
   { code: 'QUOTED', label: 'Quoted' },
   { code: 'NEGOTIATION', label: 'Negotiation' },
   { code: 'WON', label: 'Won / Converted' },
   { code: 'LOST', label: 'Lost' },
+];
+
+const LOSS_REASONS = [
+  'Price too high',
+  'Customer booked elsewhere',
+  'No response',
+  'Travel cancelled',
+  'Visa rejected / documents issue',
+  'Other',
 ];
 
 const PRIORITIES: { code: PriorityLevelCode; label: string }[] = [
@@ -80,6 +96,15 @@ export default function AdminLeadDetailPage() {
   const [callOutcome, setCallOutcome] = useState<'CONNECTED' | 'BUSY' | 'UNANSWERED' | 'CALLBACK_REQUESTED'>('CONNECTED');
   const [callNotes, setCallNotes] = useState('');
 
+  // Guardrail modals for WON Booking Conversion & LOST Reason
+  const [wonModalOpen, setWonModalOpen] = useState(false);
+  const [wonDestination, setWonDestination] = useState('');
+  const [wonAmountInr, setWonAmountInr] = useState('');
+  const [wonTravelDate, setWonTravelDate] = useState('');
+  const [lossModalOpen, setLossModalOpen] = useState(false);
+  const [lossReason, setLossReason] = useState(LOSS_REASONS[0]);
+  const [lossDetail, setLossDetail] = useState('');
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setNotFound(false);
@@ -102,15 +127,41 @@ export default function AdminLeadDetailPage() {
   }, [leadId, loadData]);
 
   const handleStageChange = async (newStage: string) => {
+    if (newStage === 'LOST') {
+      setLossReason(LOSS_REASONS[0]);
+      setLossDetail('');
+      setLossModalOpen(true);
+      return;
+    }
+    if (newStage === 'WON' && !dossier?.booking) {
+      openConvertToBookingModal();
+      return;
+    }
     setActionLoading(true);
     setFeedback(null);
     const res = await updateLeadStageAction(leadId, newStage as any);
     if (res.success) {
       invalidateCrmCache('inquiries');
-      setFeedback({ type: 'ok', text: `Stage updated to ${newStage}.` });
+      setFeedback({ type: 'ok', text: `Stage updated to ${formatStageLabel(newStage)}.` });
       await loadData();
     } else {
       setFeedback({ type: 'err', text: res.error || 'Failed to update stage.' });
+    }
+    setActionLoading(false);
+  };
+
+  const confirmLossStage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setActionLoading(true);
+    setFeedback(null);
+    const res = await updateLeadStageAction(leadId, 'LOST' as any, lossReason, lossDetail.trim() || undefined);
+    if (res.success) {
+      setLossModalOpen(false);
+      invalidateCrmCache('inquiries');
+      setFeedback({ type: 'ok', text: `Marked as Lost (${lossReason}).` });
+      await loadData();
+    } else {
+      setFeedback({ type: 'err', text: res.error || 'Failed to update lost stage.' });
     }
     setActionLoading(false);
   };
@@ -183,10 +234,8 @@ export default function AdminLeadDetailPage() {
     setActionLoading(false);
   };
 
-  const handleConvertToBooking = async () => {
+  const openConvertToBookingModal = () => {
     if (!dossier) return;
-    setActionLoading(true);
-    setFeedback(null);
     const dest =
       dossier.destination ||
       dossier.packageDetail?.package?.title ||
@@ -197,15 +246,45 @@ export default function AdminLeadDetailPage() {
     const tDate = dossier.travelStartDate
       ? new Date(dossier.travelStartDate).toISOString().slice(0, 10)
       : new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
-    const totalAmt = Number(dossier.expectedValueInr || dossier.estimatedBudgetInr || dossier.quotations?.[0]?.totalAmountInr || 0);
+    const initialAmt = Number(
+      dossier.expectedValueInr ||
+        dossier.estimatedBudgetInr ||
+        dossier.quotations?.[0]?.totalAmountInr ||
+        dossier.packageDetail?.quotedTotalPriceInr ||
+        0
+    );
+    setWonDestination(dest);
+    setWonTravelDate(tDate);
+    setWonAmountInr(initialAmt > 0 ? String(Math.round(initialAmt)) : '');
+    setWonModalOpen(true);
+  };
+
+  const confirmConvertToBooking = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dossier) return;
+    const parsedAmount = Number(wonAmountInr);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setFeedback({
+        type: 'err',
+        text: 'Please enter a valid agreed booking total greater than ₹0 before converting.',
+      });
+      return;
+    }
+    if (!wonDestination.trim() || !wonTravelDate) {
+      setFeedback({ type: 'err', text: 'Travel destination and departure date are required.' });
+      return;
+    }
+    setActionLoading(true);
+    setFeedback(null);
     const res = await convertLeadToBookingAction(leadId, {
       serviceType: dossier.serviceType || 'PACKAGE',
-      travelDestination: dest,
-      totalAmountInr: totalAmt > 0 ? totalAmt : 1,
-      travelDate: tDate,
+      travelDestination: wonDestination.trim(),
+      totalAmountInr: parsedAmount,
+      travelDate: wonTravelDate,
       passengerCount: dossier.passengerCount || 1,
     });
     if (res.success && res.data) {
+      setWonModalOpen(false);
       invalidateCrmCache('inquiries');
       invalidateCrmCache('bookings');
       setFeedback({ type: 'ok', text: `Converted to booking ${res.data.bookingReference || ''}.` });
@@ -278,8 +357,12 @@ export default function AdminLeadDetailPage() {
               <ArrowLeft size={16} />
             </Link>
             <span className="font-mono text-sm font-extrabold text-[#153650]">{dossier.referenceId}</span>
-            <span className="px-2 py-0.5 text-[10px] font-bold bg-slate-100 text-slate-700">{dossier.source}</span>
-            <span className="px-2 py-0.5 text-[10px] font-bold bg-blue-50 text-blue-700">{dossier.serviceType}</span>
+            <span className="px-2 py-0.5 text-[10px] font-bold bg-slate-100 text-slate-700 border border-[#E5E8ED]">
+              {formatSourceLabel(dossier.source)}
+            </span>
+            <span className="px-2 py-0.5 text-[10px] font-bold bg-[#EBF3F9] text-[#153650] border border-[#C6DAEC]">
+              {formatServiceLabel(dossier.serviceType)}
+            </span>
           </div>
           <h1 className="text-lg font-bold text-slate-900">{dossier.title || dossier.contactName || customer?.fullName}</h1>
         </div>
@@ -333,8 +416,8 @@ export default function AdminLeadDetailPage() {
           </select>
 
           <Link
-            href={`/admin/quotations/create?leadId=${dossier.id}&customerId=${customer?.id || ''}`}
-            className="h-8 px-3 bg-[#153650] hover:bg-[#1E4565] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+            href={`/admin/quotations/create?leadId=${dossier.id}&customerId=${customer?.id || ''}&customerName=${encodeURIComponent(dossier.contactName || customer?.fullName || '')}&customerPhone=${encodeURIComponent(dossier.contactPhone || customer?.phoneNumber || '')}&destination=${encodeURIComponent(routeLabel !== '—' ? routeLabel : '')}`}
+            className="h-8 px-3 bg-[#002037] hover:bg-[#24689B] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
           >
             <Plus size={13} /> Create Quotation
           </Link>
@@ -343,8 +426,8 @@ export default function AdminLeadDetailPage() {
             <button
               type="button"
               disabled={actionLoading}
-              onClick={handleConvertToBooking}
-              className="h-8 px-3 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+              onClick={openConvertToBookingModal}
+              className="h-8 px-3 bg-[#168653] hover:bg-[#126D43] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors"
             >
               <CheckCircle2 size={13} /> Convert to Booking
             </button>
@@ -439,7 +522,7 @@ export default function AdminLeadDetailPage() {
               <div>
                 <span className="text-[10px] text-slate-400 uppercase block">Travel Date</span>
                 <span className="text-slate-700">
-                  {dossier.travelStartDate ? new Date(dossier.travelStartDate).toLocaleDateString('en-IN') : 'Flexible'}
+                  {dossier.travelStartDate ? formatDateIn(dossier.travelStartDate) : 'Flexible'}
                 </span>
               </div>
               <div>
@@ -726,10 +809,10 @@ export default function AdminLeadDetailPage() {
               {(dossier.activities || []).map((a: any) => (
                 <div key={a.id} className="p-2 border-l-2 border-[#153650] bg-[#F8FAFC] text-xs">
                   <div className="flex justify-between text-[10px] text-slate-500">
-                    <span className="font-bold text-[#153650]">{a.activityType}</span>
+                    <span className="font-bold text-[#153650]">{String(a.activityType || '').replace(/_/g, ' ')}</span>
                     <span>{new Date(a.createdAt).toLocaleString('en-IN')}</span>
                   </div>
-                  <p className="text-slate-700 mt-0.5">{a.description}</p>
+                  <p className="text-slate-700 mt-0.5">{a.details || a.description || a.summary}</p>
                 </div>
               ))}
               {(dossier.customerUpdates || []).map((u: any) => (
@@ -745,6 +828,137 @@ export default function AdminLeadDetailPage() {
           </div>
         </div>
       </div>
+
+      {/* Confirm WON & Convert to Booking Modal */}
+      {wonModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#002037]/70 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !actionLoading) setWonModalOpen(false);
+          }}
+        >
+          <div className="bg-white border border-[#E5E8ED] shadow-2xl w-full max-w-md p-6">
+            <h3 className="text-base font-bold text-[#002037] mb-1">Confirm Won Deal & Convert to Booking</h3>
+            <p className="text-xs text-[#718096] mb-4">
+              Client: <b className="text-[#153650]">{dossier.contactName || customer?.fullName}</b>. Verify the agreed INR amount and travel details before creating a confirmed booking.
+            </p>
+            <form onSubmit={confirmConvertToBooking} className="space-y-3">
+              <div>
+                <label className="block text-[11px] font-bold text-[#153650] uppercase mb-1">Travel Destination *</label>
+                <input
+                  type="text"
+                  required
+                  value={wonDestination}
+                  onChange={(e) => setWonDestination(e.target.value)}
+                  className="w-full h-9 px-3 text-xs border border-[#E5E8ED] bg-[#F8FAFC]"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-[#153650] uppercase mb-1">Agreed Amount (INR ₹) *</label>
+                  <input
+                    type="number"
+                    required
+                    min={1}
+                    step="1"
+                    placeholder="e.g. 85000"
+                    value={wonAmountInr}
+                    onChange={(e) => setWonAmountInr(e.target.value)}
+                    className="w-full h-9 px-3 text-xs font-mono border border-[#E5E8ED] bg-[#F8FAFC]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#153650] uppercase mb-1">Departure Date *</label>
+                  <input
+                    type="date"
+                    required
+                    value={wonTravelDate}
+                    onChange={(e) => setWonTravelDate(e.target.value)}
+                    className="w-full h-9 px-3 text-xs border border-[#E5E8ED] bg-[#F8FAFC]"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E8ED]">
+                <button
+                  type="button"
+                  disabled={actionLoading}
+                  onClick={() => setWonModalOpen(false)}
+                  className="h-9 px-4 text-xs font-semibold border border-[#E5E8ED] text-[#718096] hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={actionLoading}
+                  className="h-9 px-4 text-xs font-bold bg-[#168653] hover:bg-[#126D43] text-white disabled:opacity-50"
+                >
+                  {actionLoading ? 'Creating Booking...' : 'Confirm & Create Booking'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Mandatory Loss Reason Modal */}
+      {lossModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#002037]/70 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !actionLoading) setLossModalOpen(false);
+          }}
+        >
+          <div className="bg-white border border-[#E5E8ED] shadow-2xl w-full max-w-md p-6">
+            <h3 className="text-base font-bold text-[#002037] mb-1">Mark Inquiry as Lost</h3>
+            <p className="text-xs text-[#718096] mb-4">
+              Select why this enquiry did not convert so the analytics desk can track conversion bottlenecks.
+            </p>
+            <form onSubmit={confirmLossStage} className="space-y-3">
+              <div>
+                <label className="block text-[11px] font-bold text-[#153650] uppercase mb-1">Loss Reason *</label>
+                <select
+                  value={lossReason}
+                  onChange={(e) => setLossReason(e.target.value)}
+                  className="w-full h-9 px-3 text-xs border border-[#E5E8ED] bg-[#F8FAFC] text-[#153650]"
+                >
+                  {LOSS_REASONS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-[#153650] uppercase mb-1">Additional Context (Optional)</label>
+                <textarea
+                  rows={2}
+                  value={lossDetail}
+                  onChange={(e) => setLossDetail(e.target.value)}
+                  placeholder="Optional counselor remarks..."
+                  className="w-full p-2.5 text-xs border border-[#E5E8ED] bg-[#F8FAFC]"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E8ED]">
+                <button
+                  type="button"
+                  disabled={actionLoading}
+                  onClick={() => setLossModalOpen(false)}
+                  className="h-9 px-4 text-xs font-semibold border border-[#E5E8ED] text-[#718096] hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={actionLoading}
+                  className="h-9 px-4 text-xs font-bold bg-[#D54747] hover:bg-[#B83838] text-white disabled:opacity-50"
+                >
+                  {actionLoading ? 'Updating...' : 'Confirm Lost'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

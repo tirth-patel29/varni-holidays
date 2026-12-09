@@ -44,7 +44,7 @@ import {
 export default function AdminDashboardPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { currentUser } = useCrm();
+  const { currentUser, allUsers } = useCrm();
 
   const activeTab = searchParams.get('tab') || 'overview';
 
@@ -55,9 +55,11 @@ export default function AdminDashboardPage() {
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [sheetsStatus, setSheetsStatus] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadData = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const [metricsData, leadsData, bookingsRes, followUpsData, auditLogsData, sheets] = await Promise.all([
         getDashboardMetricsAction(),
@@ -78,8 +80,8 @@ export default function AdminDashboardPage() {
       setFollowUps(Array.isArray(followUpsData) ? followUpsData : []);
       setAuditLogs(Array.isArray(auditLogsData) ? auditLogsData : []);
       setSheetsStatus(sheets);
-    } catch (err) {
-      console.error('Error loading admin dashboard metrics:', err);
+    } catch (err: any) {
+      setLoadError(err?.message || 'Unable to load dashboard metrics. Please retry.');
     } finally {
       setLoading(false);
     }
@@ -92,27 +94,28 @@ export default function AdminDashboardPage() {
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good Morning' : hour < 17 ? 'Good Afternoon' : 'Good Evening';
 
-  const currentDateStr = new Date().toLocaleDateString('en-US', {
+  const currentDateStr = new Date().toLocaleDateString('en-IN', {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
     year: 'numeric',
   });
 
-  // Calculate real metrics
+  // Calculate real metrics (support both totalAmountInr and legacy totalAmount fields)
   const totalEnquiries = leads.length;
-  const activeLeads = leads.filter((l) => l.stage !== 'CONVERTED' && l.stage !== 'LOST');
+  const activeLeads = leads.filter((l) => !['CONVERTED', 'WON', 'LOST', 'CLOSED'].includes(l.stage));
   const confirmedBookings = bookings.filter((b) => b.status === 'CONFIRMED' || b.status === 'VOUCHERED');
-  const totalRevenue = bookings.reduce((sum, b) => sum + (Number(b.totalAmount) || 0), 0);
-  const totalPaid = bookings.reduce((sum, b) => sum + (Number(b.paidAmount) || 0), 0);
+  const totalRevenue = bookings.reduce((sum, b) => sum + (Number(b.totalAmountInr ?? b.totalAmount) || 0), 0);
+  const totalPaid = bookings.reduce((sum, b) => sum + (Number(b.paidAmountInr ?? b.paidAmount) || 0), 0);
   const pendingPaymentsAmount = Math.max(0, totalRevenue - totalPaid);
-  const convertedLeads = leads.filter((l) => l.stage === 'CONVERTED');
+  const convertedLeads = leads.filter((l) => l.stage === 'CONVERTED' || l.stage === 'WON');
   const conversionRate = totalEnquiries > 0 ? Math.round((convertedLeads.length / totalEnquiries) * 100) : 0;
 
-  // Workload per employee
-  const employeeWorkload = DEFAULT_USERS.filter((u) => u.role !== 'ACCOUNTANT').map((emp) => {
+  // Workload per employee using live CrmContext staff list (with DEFAULT_USERS fallback)
+  const staffSource = allUsers && allUsers.length > 0 ? allUsers : DEFAULT_USERS;
+  const employeeWorkload = staffSource.filter((u) => u.role !== 'ACCOUNTANT').map((emp) => {
     const assignedLeads = leads.filter((l) => l.assignedUserId === emp.id && !l.isDeleted);
-    const converted = assignedLeads.filter((l) => l.stage === 'CONVERTED').length;
+    const converted = assignedLeads.filter((l) => l.stage === 'CONVERTED' || l.stage === 'WON').length;
     const rate = assignedLeads.length > 0 ? Math.round((converted / assignedLeads.length) * 100) : 0;
     return {
       id: emp.id,
@@ -222,6 +225,15 @@ export default function AdminDashboardPage() {
             </div>
           </div>
         </section>
+
+        {loadError && (
+          <div className="p-3 bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center justify-between">
+            <span>{loadError}</span>
+            <button type="button" onClick={loadData} className="font-bold underline ml-4">
+              Retry
+            </button>
+          </div>
+        )}
 
         {/* =========================================================================
             SUBSECTIONS NAVIGATION TABS (PHASE 1 - OVERVIEW)
@@ -473,7 +485,7 @@ export default function AdminDashboardPage() {
                           <div>
                             <div className="flex justify-between text-xs mb-1">
                               <span className="font-semibold text-[#153650] flex items-center gap-1.5">
-                                <Compass size={13} className="text-[#7E22CE]" />
+                                <Compass size={13} className="text-[#C58A27]" />
                                 Holiday Packages
                               </span>
                               <span className="font-mono text-[#718096]">
@@ -482,7 +494,7 @@ export default function AdminDashboardPage() {
                             </div>
                             <div className="w-full h-2 bg-[#F1F5F9]">
                               <div
-                                className="h-full bg-[#7E22CE]"
+                                className="h-full bg-[#C58A27]"
                                 style={{
                                   width: `${totalEnquiries > 0 ? ((metrics?.packagesCount || 0) / totalEnquiries) * 100 : 0}%`,
                                 }}

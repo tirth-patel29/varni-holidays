@@ -18,6 +18,13 @@ import {
   MapPin,
 } from 'lucide-react';
 
+import {
+  formatSourceLabel,
+  formatServiceLabel,
+  formatStageLabel,
+  formatDateIn,
+} from '@/lib/crm/lead-labels';
+
 export interface UnifiedInquiriesData {
   items: any[];
   total: number;
@@ -34,13 +41,13 @@ interface UnifiedInquiriesViewProps {
 }
 
 const STAGE_STYLES: Record<string, string> = {
-  NEW: 'bg-blue-50 text-blue-700 border-blue-200',
-  REQUESTS: 'bg-blue-50 text-blue-700 border-blue-200',
-  CONTACTED: 'bg-amber-50 text-amber-800 border-amber-200',
-  QUOTED: 'bg-purple-50 text-purple-700 border-purple-200',
-  NEGOTIATION: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-  WON: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  CONVERTED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  NEW: 'bg-sky-50 text-sky-800 border-sky-200',
+  REQUESTS: 'bg-sky-50 text-sky-800 border-sky-200',
+  CONTACTED: 'bg-slate-100 text-slate-800 border-slate-200',
+  QUOTED: 'bg-[#FEF6E6] text-[#8F6111] border-[#E9B95E]',
+  NEGOTIATION: 'bg-[#EBF3F9] text-[#153650] border-[#B6CFE4]',
+  WON: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  CONVERTED: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   LOST: 'bg-rose-50 text-rose-700 border-rose-200',
   CLOSED: 'bg-slate-100 text-slate-600 border-slate-200',
 };
@@ -237,7 +244,7 @@ export default function UnifiedInquiriesView({
             type="button"
             onClick={() => fetchInquiries(true)}
             disabled={refreshing}
-            className="px-3 py-1.5 bg-[#153650] hover:bg-[#1E4565] text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-60"
+            className="px-3.5 py-2 bg-[#002037] hover:bg-[#24689B] text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-60 transition-colors"
           >
             <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
             <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
@@ -354,37 +361,28 @@ export default function UnifiedInquiriesView({
         </select>
       </div>
 
-      {/* Inquiries Table */}
+      {/* Inquiries Table (8 Scannable Composite Columns) */}
       <div className="bg-white border border-[#E5E8ED] overflow-x-auto">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
             <tr className="bg-[#F8FAFC] border-b border-[#E5E8ED] text-[10px] uppercase tracking-wider text-slate-500 font-bold">
-              <th className="py-2.5 px-3">Reference</th>
-              <th className="py-2.5 px-3">Customer</th>
-              <th className="py-2.5 px-3">Phone</th>
-              <th className="py-2.5 px-3">Source</th>
-              <th className="py-2.5 px-3">Service</th>
-              <th className="py-2.5 px-3">Destination / Route</th>
+              <th className="py-2.5 px-3">Reference &amp; Source</th>
+              <th className="py-2.5 px-3">Contact &amp; Phone</th>
+              <th className="py-2.5 px-3">Service &amp; Route</th>
               <th className="py-2.5 px-3 cursor-pointer" onClick={() => toggleSort('travelStartDate')}>
                 <span className="inline-flex items-center gap-1">
-                  Travel Date <ArrowUpDown size={11} />
+                  Travel &amp; Pax <ArrowUpDown size={11} />
                 </span>
               </th>
-              <th className="py-2.5 px-3">Pax</th>
               <th className="py-2.5 px-3">Assigned Staff</th>
               <th className="py-2.5 px-3 cursor-pointer" onClick={() => toggleSort('stage')}>
                 <span className="inline-flex items-center gap-1">
                   Stage <ArrowUpDown size={11} />
                 </span>
               </th>
-              <th className="py-2.5 px-3 cursor-pointer" onClick={() => toggleSort('createdAt')}>
-                <span className="inline-flex items-center gap-1">
-                  Created <ArrowUpDown size={11} />
-                </span>
-              </th>
               <th className="py-2.5 px-3 cursor-pointer" onClick={() => toggleSort('updatedAt')}>
                 <span className="inline-flex items-center gap-1">
-                  Updated <ArrowUpDown size={11} />
+                  Activity <ArrowUpDown size={11} />
                 </span>
               </th>
               <th className="py-2.5 px-3 text-right">Dossier</th>
@@ -394,15 +392,32 @@ export default function UnifiedInquiriesView({
             {loading && items.length === 0 ? (
               Array.from({ length: 6 }).map((_, idx) => (
                 <tr key={idx} className="animate-pulse">
-                  <td colSpan={13} className="py-3 px-3">
-                    <div className="h-4 bg-slate-100 rounded w-full" />
+                  <td colSpan={8} className="py-3 px-3">
+                    <div className="h-4 bg-slate-100 w-full" />
                   </td>
                 </tr>
               ))
             ) : items.length === 0 ? (
               <tr>
-                <td colSpan={13} className="py-10 text-center text-slate-400">
-                  No inquiries matched the selected filters.
+                <td colSpan={8} className="py-10 text-center text-slate-500 space-y-2.5">
+                  <p>No inquiries matched the selected filters.</p>
+                  {(searchInput || source !== defaultSource || serviceType !== 'ALL' || stage !== 'ALL' || assignedUserId !== 'ALL') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchInput('');
+                        setSearch('');
+                        setSource(defaultSource);
+                        setServiceType('ALL');
+                        setStage('ALL');
+                        setAssignedUserId('ALL');
+                        setPage(1);
+                      }}
+                      className="px-3 py-1.5 bg-[#002037] hover:bg-[#24689B] text-white text-xs font-semibold transition-colors"
+                    >
+                      Reset Filters
+                    </button>
+                  )}
                 </td>
               </tr>
             ) : (
@@ -419,38 +434,38 @@ export default function UnifiedInquiriesView({
                   '—';
                 return (
                   <tr key={item.id} className="hover:bg-[#F8FAFC] transition-colors">
-                    <td className="py-2.5 px-3 font-mono font-bold text-[#153650] whitespace-nowrap">
-                      <Link href={`/admin/leads/${item.id}`} className="hover:underline">
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      <Link href={`/admin/leads/${item.id}`} className="font-mono font-bold text-[#153650] hover:text-[#24689B] hover:underline block">
                         {item.referenceId}
                       </Link>
-                    </td>
-                    <td className="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">
-                      {item.contactName || item.customer?.fullName || 'Unknown'}
-                    </td>
-                    <td className="py-2.5 px-3 font-mono text-slate-600 whitespace-nowrap">{phone}</td>
-                    <td className="py-2.5 px-3 whitespace-nowrap">
-                      <span className="px-1.5 py-0.5 bg-slate-100 text-slate-700 text-[10px] font-semibold">
-                        {item.source || 'WEBSITE'}
+                      <span className="inline-block mt-0.5 px-1.5 py-0.5 bg-slate-100 border border-[#E5E8ED] text-slate-600 text-[10px] font-semibold">
+                        {formatSourceLabel(item.source)}
                       </span>
                     </td>
-                    <td className="py-2.5 px-3 whitespace-nowrap text-slate-700">{item.serviceType}</td>
-                    <td className="py-2.5 px-3 max-w-[200px] truncate text-slate-700" title={resolveRouteOrDestination(item)}>
-                      <span className="inline-flex items-center gap-1">
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      <div className="font-semibold text-slate-800">
+                        {item.contactName || item.customer?.fullName || 'Unknown'}
+                      </div>
+                      <div className="font-mono text-[11px] text-slate-500 mt-0.5">{phone}</div>
+                    </td>
+                    <td className="py-2.5 px-3 max-w-[230px]">
+                      <div className="text-[10px] font-bold uppercase tracking-wide text-[#24689B]">
+                        {formatServiceLabel(item.serviceType)}
+                      </div>
+                      <div className="inline-flex items-center gap-1 text-slate-700 font-medium truncate max-w-full mt-0.5" title={resolveRouteOrDestination(item)}>
                         <MapPin size={11} className="text-slate-400 shrink-0" />
                         <span className="truncate">{resolveRouteOrDestination(item)}</span>
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 whitespace-nowrap text-slate-600">
-                      <span className="inline-flex items-center gap-1">
-                        <Calendar size={11} className="text-slate-400" />
-                        {resolveTravelDate(item)}
-                      </span>
+                      </div>
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap text-slate-700">
-                      <span className="inline-flex items-center gap-1">
+                      <div className="inline-flex items-center gap-1">
+                        <Calendar size={11} className="text-slate-400" />
+                        <span>{resolveTravelDate(item)}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
                         <Users size={11} className="text-slate-400" />
-                        {pax}
-                      </span>
+                        <span>{pax} Pax</span>
+                      </div>
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap">
                       <div className="flex items-center gap-1">
@@ -459,7 +474,7 @@ export default function UnifiedInquiriesView({
                           disabled={staffLoading || assigningId === item.id}
                           value={item.assignedUserId || 'UNASSIGNED'}
                           onChange={(e) => handleAssign(item.id, e.target.value)}
-                          className="h-7 px-1.5 bg-white border border-[#E5E8ED] text-[11px] text-slate-700 focus:outline-none focus:border-[#153650] max-w-[140px]"
+                          className="h-8 px-2 bg-white border border-[#E5E8ED] text-[11px] text-slate-700 focus:border-[#153650] max-w-[145px]"
                         >
                           <option value="UNASSIGNED">
                             {staffLoading ? 'Loading staff...' : 'Unassigned'}
@@ -475,19 +490,21 @@ export default function UnifiedInquiriesView({
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap">
                       <span
-                        className={`px-2 py-0.5 text-[10px] font-bold border ${
+                        className={`inline-block px-2 py-0.5 text-[10px] font-bold border ${
                           STAGE_STYLES[item.stage] || 'bg-slate-100 text-slate-700 border-slate-200'
                         }`}
                       >
-                        {item.stage}
+                        {formatStageLabel(item.stage)}
                       </span>
                     </td>
-                    <td className="py-2.5 px-3 whitespace-nowrap text-slate-500">{formatDate(item.createdAt)}</td>
-                    <td className="py-2.5 px-3 whitespace-nowrap text-slate-500">{formatDate(item.updatedAt)}</td>
+                    <td className="py-2.5 px-3 whitespace-nowrap text-slate-600 tabular-nums">
+                      <div>{formatDateIn(item.updatedAt)}</div>
+                      <div className="text-[10px] text-slate-400">Created {formatDateIn(item.createdAt)}</div>
+                    </td>
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
                       <Link
                         href={`/admin/leads/${item.id}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#153650] hover:bg-[#1E4565] text-white text-[11px] font-semibold"
+                        className="inline-flex items-center gap-1 px-3 py-2 bg-[#002037] hover:bg-[#24689B] text-white text-[11px] font-semibold transition-colors"
                       >
                         <span>Open Dossier</span>
                         <ExternalLink size={11} />
@@ -502,7 +519,7 @@ export default function UnifiedInquiriesView({
       </div>
 
       {/* Server-side Pagination Bar */}
-      <div className="flex items-center justify-between bg-white border border-[#E5E8ED] px-3 py-2 text-xs text-slate-600">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-[#E5E8ED] px-3 py-2 text-xs text-slate-600">
         <span>
           Showing <strong>{items.length}</strong> of <strong>{total}</strong> inquiries (Page {page} of {totalPages})
         </span>
@@ -511,7 +528,7 @@ export default function UnifiedInquiriesView({
             type="button"
             disabled={page <= 1 || loading || refreshing}
             onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="px-2.5 py-1 border border-[#E5E8ED] bg-white hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
+            className="px-3 py-1.5 border border-[#E5E8ED] bg-white hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
           >
             <ChevronLeft size={13} /> Prev
           </button>
@@ -519,7 +536,7 @@ export default function UnifiedInquiriesView({
             type="button"
             disabled={page >= totalPages || loading || refreshing}
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            className="px-2.5 py-1 border border-[#E5E8ED] bg-white hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
+            className="px-3 py-1.5 border border-[#E5E8ED] bg-white hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
           >
             Next <ChevronRight size={13} />
           </button>

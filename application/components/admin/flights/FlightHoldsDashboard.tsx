@@ -1025,7 +1025,7 @@ export default function FlightHoldsDashboard({
                             {item.extensions?.length > 0 && (
                               <span
                                 title={`Extended ${item.extensions.length} time(s)`}
-                                className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-purple-100 text-purple-700"
+                                className="px-1.5 py-0.5 rounded-none text-[9px] font-bold bg-[#FEF6E6] text-[#8F6111] border border-[#E9B95E]"
                               >
                                 +{item.extensions.length}
                               </span>
@@ -1220,7 +1220,7 @@ export default function FlightHoldsDashboard({
                               <>
                                 <button
                                   onClick={() => handleOpenExtend(item)}
-                                  className="px-2 py-1 bg-white hover:bg-purple-50 text-purple-700 border border-purple-200 text-[11px] font-semibold rounded-md transition-colors cursor-pointer"
+                                  className="px-2 py-1 bg-white hover:bg-[#FEF6E6] text-[#8F6111] border border-[#E9B95E] text-[11px] font-semibold rounded-none transition-colors cursor-pointer"
                                 >
                                   Extend
                                 </button>
@@ -1575,7 +1575,7 @@ export default function FlightHoldsDashboard({
               </button>
               <button
                 type="submit"
-                className="h-10 px-6 text-sm font-bold rounded-md bg-purple-700 hover:bg-purple-800 text-white shadow-sm transition-colors cursor-pointer"
+                className="h-10 px-6 text-sm font-bold rounded-none bg-[#002037] hover:bg-[#24689B] text-white shadow-sm transition-colors cursor-pointer"
               >
                 Confirm Extension
               </button>

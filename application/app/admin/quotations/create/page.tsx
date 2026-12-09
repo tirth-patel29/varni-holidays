@@ -600,6 +600,17 @@ function CreateQuotationContent() {
     }
   };
 
+  useEffect(() => {
+    const hasUnsavedInput = Boolean(customerName.trim() || title.trim() || destination.trim());
+    if (!hasUnsavedInput || submitting) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [customerName, title, destination, submitting]);
+
   return (
     <div className="flex-1 flex flex-col min-w-0 bg-[#F7F8FA] text-[#172B45]">
       <PageHeader
@@ -612,7 +623,7 @@ function CreateQuotationContent() {
         ]}
       />
 
-      <main className="p-4 sm:p-6 lg:p-8 flex-1 flex flex-col min-w-0 max-w-6xl mx-auto w-full">
+      <main className="p-4 sm:p-6 lg:p-8 flex-1 flex flex-col min-w-0 max-w-7xl mx-auto w-full">
         {errorMsg && (
           <div className="mb-6 p-4 bg-[#FEF2F2] border border-[#FCDAD7] text-[#D54747] text-xs font-semibold rounded-none flex items-center gap-2">
             <AlertCircle size={15} />
@@ -620,7 +631,8 @@ function CreateQuotationContent() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form onSubmit={handleSubmit} className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          <div className="xl:col-span-8 space-y-6">
           {/* ========================================= */}
           {/* STEP 1: SELECT QUOTATION TYPE */}
           {/* ========================================= */}
@@ -1385,6 +1397,93 @@ function CreateQuotationContent() {
               )}
             </button>
           </div>
+          </div>
+
+          {/* Sticky Live Quotation Summary & Submit Rail */}
+          <aside className="xl:col-span-4 xl:sticky xl:top-6 bg-white border border-[#E5E8ED] p-5 shadow-xs space-y-4">
+            <div className="border-b border-[#E5E8ED] pb-3">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#24689B] block">
+                LIVE QUOTATION SUMMARY
+              </span>
+              <h3 className="text-sm font-bold text-[#002037] mt-0.5 truncate">
+                {title || 'Untitled Travel Proposal'}
+              </h3>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <div className="flex justify-between gap-2">
+                <span className="text-[#718096]">Type</span>
+                <span className="font-semibold text-[#153650]">{quotationType}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#718096]">Client</span>
+                <span className="font-semibold text-[#153650] truncate max-w-[180px]">
+                  {customerName || 'Not entered'}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#718096]">Destination</span>
+                <span className="font-semibold text-[#153650] truncate max-w-[180px]">
+                  {destination || '—'}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#718096]">Travellers</span>
+                <span className="font-mono font-semibold text-[#153650]">
+                  {quotationType === 'FLIGHT'
+                    ? `${flightDetails.adultsCount}A / ${flightDetails.childrenCount}C / ${flightDetails.infantsCount}I`
+                    : `${adultsCount} Adults${childrenCount ? ` · ${childrenCount} Child` : ''}`}
+                </span>
+              </div>
+            </div>
+
+            {quotationType !== 'FLIGHT' && (
+              <div className="border-t border-[#E5E8ED] pt-3 space-y-2 text-xs tabular-nums">
+                <div className="flex justify-between">
+                  <span className="text-[#718096]">Gross Subtotal</span>
+                  <span className="font-mono font-semibold text-[#153650]">
+                    ₹{pricingPreview.grossSubtotalInr.toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#718096]">Discount</span>
+                  <span className="font-mono font-semibold text-[#D54747]">
+                    - ₹{pricingPreview.discountAmountInr.toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#718096]">GST ({taxPercent}%)</span>
+                  <span className="font-mono font-semibold text-[#153650]">
+                    + ₹{pricingPreview.taxAmountInr.toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div className="flex justify-between items-baseline border-t border-[#E5E8ED] pt-2.5">
+                  <span className="font-bold text-[#002037]">Total Payable</span>
+                  <span className="font-mono font-extrabold text-[#168653] text-lg">
+                    ₹{pricingPreview.totalPayableAmountInr.toLocaleString('en-IN')}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full py-2.5 bg-[#002037] hover:bg-[#24689B] text-white text-xs font-bold rounded-none inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+            >
+              {submitting ? (
+                <>
+                  <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  <span>Generating Quotation...</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 size={14} className="text-[#E9B95E]" />
+                  <span>{editingQuotationId ? 'Save Draft Changes' : 'Create Quotation'}</span>
+                </>
+              )}
+            </button>
+          </aside>
         </form>
       </main>
     </div>

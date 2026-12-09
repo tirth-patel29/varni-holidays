@@ -19,6 +19,32 @@
   h1, h2, h3, h4, .font-serif-title {
     font-family: var(--font-playfair), Georgia, serif;
   }
+
+  ::selection {
+    background-color: #E9B95E;
+    color: #002037;
+  }
+
+  /* Restore crisp WCAG 2.1 AA focus indicators across inputs, links, and controls even when Tailwind focus:outline-none is present */
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid #24689B !important;
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-ping,
+  .animate-pulse {
+    animation: none !important;
+  }
 }
 
 /* Modern Minimalist Ultra-Sleek SaaS Scrollbars */

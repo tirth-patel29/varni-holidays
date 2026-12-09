@@ -113,7 +113,7 @@ export function RoleSelectorDropdown({
         name: 'Business Owner',
         description: 'Root system authority & enterprise governance',
         badge: 'Root Executive',
-        badgeColor: 'bg-purple-50 text-purple-700 border-purple-200',
+        badgeColor: 'bg-[#FEF6E6] text-[#8F6111] border-[#E9B95E]',
         icon: Crown,
       });
     }

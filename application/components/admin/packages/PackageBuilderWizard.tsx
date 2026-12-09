@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
@@ -1968,7 +1969,17 @@ export default function PackageBuilderWizard({ initialData }: PackageBuilderWiza
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                   {mediaGallery.map((m, idx) => (
                     <div key={idx} className="border border-[#CBD5E1] p-2 bg-[#FAFBFD] space-y-2">
-                      <img src={m.url} alt={m.caption || 'Gallery'} className="w-full h-32 object-cover" />
+                      <div className="relative w-full h-32">
+                        <Image
+                          src={m.url}
+                          alt={m.caption || 'Gallery'}
+                          fill
+                          sizes="(max-width: 768px) 100vw, 33vw"
+                          loading="lazy"
+                          unoptimized
+                          className="object-cover"
+                        />
+                      </div>
                       <input
                         type="text"
                         value={m.caption || ''}

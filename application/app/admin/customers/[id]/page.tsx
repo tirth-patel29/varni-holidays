@@ -33,6 +33,8 @@ import {
   CheckCircle2,
   Clock,
   Compass,
+  ChevronDown,
+  MoreHorizontal,
   Plane,
   Stamp,
   Shield,
@@ -58,19 +60,12 @@ export default function AdminCustomerProfilePage() {
   const [loading, setLoading] = useState(true);
   const [profileData, setProfileData] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [moreActionsOpen, setMoreActionsOpen] = useState(false);
 
-  // Active tab
+  // Active tab (6 consolidated groups)
   const [activeTab, setActiveTab] = useState<
-    | 'OVERVIEW'
-    | 'PREFERENCES'
-    | 'FLIGHT_HOLDS'
-    | 'ENQUIRIES'
-    | 'QUOTATIONS'
-    | 'TASKS'
-    | 'WHATSAPP'
-    | 'BOOKINGS'
-    | 'TIMELINE'
-    | 'NOTES'
+    'OVERVIEW' | 'ENQUIRIES' | 'BOOKINGS' | 'TASKS' | 'WHATSAPP' | 'TIMELINE'
   >('OVERVIEW');
 
   // Follow-up modal state
@@ -198,12 +193,13 @@ export default function AdminCustomerProfilePage() {
 
       if (res.success) {
         setEditingPreferences(false);
+        setActionFeedback({ type: 'ok', text: 'Travel preferences saved.' });
         await loadData();
       } else {
-        alert(res.error || 'Failed to save preferences');
+        setActionFeedback({ type: 'err', text: res.error || 'Failed to save preferences.' });
       }
     } catch (err: any) {
-      alert(`Error saving preferences: ${err.message}`);
+      setActionFeedback({ type: 'err', text: `Error saving preferences: ${err.message}` });
     } finally {
       setSavingPreferences(false);
     }
@@ -216,8 +212,9 @@ export default function AdminCustomerProfilePage() {
     if (res.success && res.notes) {
       setNotes(res.notes);
       setNewNote('');
+      setActionFeedback({ type: 'ok', text: 'Internal note added.' });
     } else {
-      alert(res.error || 'Failed to save note');
+      setActionFeedback({ type: 'err', text: res.error || 'Failed to save note.' });
     }
   };
 
@@ -233,9 +230,10 @@ export default function AdminCustomerProfilePage() {
       });
       if (res.success) {
         setEditingBasicInfo(false);
+        setActionFeedback({ type: 'ok', text: 'Customer profile updated.' });
         await loadData();
       } else {
-        alert(res.error || 'Failed to update customer info');
+        setActionFeedback({ type: 'err', text: res.error || 'Failed to update customer info.' });
       }
     } finally {
       setSavingBasicInfo(false);
@@ -292,12 +290,13 @@ export default function AdminCustomerProfilePage() {
       if (res.success) {
         setShowFollowUpModal(false);
         setFollowUpNotes('');
+        setActionFeedback({ type: 'ok', text: 'Follow-up scheduled.' });
         await loadData();
       } else {
-        alert(res.error || 'Failed to schedule follow-up');
+        setActionFeedback({ type: 'err', text: res.error || 'Failed to schedule follow-up.' });
       }
     } catch (err: any) {
-      alert(`Error scheduling follow-up: ${err.message}`);
+      setActionFeedback({ type: 'err', text: `Error scheduling follow-up: ${err.message}` });
     } finally {
       setFollowUpSaving(false);
     }
@@ -347,59 +346,104 @@ export default function AdminCustomerProfilePage() {
     <div className="flex-1 flex flex-col min-w-0 bg-[#F7F8FA] text-[#172B45]">
       <PageHeader
         title={customer.fullName}
-        subtitle={`Client Dossier: ${customer.id} • Registered ${new Date(customer.createdAt).toLocaleDateString()} • Single Customer View`}
+        subtitle={`Client Dossier: ${customer.id} • Registered ${new Date(customer.createdAt).toLocaleDateString('en-IN')} • Single Customer View`}
         breadcrumbs={[
           { label: 'Customers & CRM', href: '/admin/customers' },
           { label: 'Directory', href: '/admin/customers' },
           { label: customer.fullName },
         ]}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 relative">
             <Link
               href={`/admin/quotations/create?customerId=${customer.id}&customerName=${encodeURIComponent(customer.fullName)}&customerPhone=${encodeURIComponent(customer.phoneNumber)}`}
-              className="px-3.5 py-1.5 bg-[#168653] hover:bg-[#126b42] text-[#FFFFFF] text-xs font-bold rounded-none flex items-center gap-1.5 transition-colors shadow-xs"
+              className="px-3.5 py-2 bg-[#168653] hover:bg-[#126b42] text-[#FFFFFF] text-xs font-bold rounded-none flex items-center gap-1.5 transition-colors shadow-xs"
             >
               <Plus size={13} className="text-[#FFFFFF]" />
               <span>Create Quotation</span>
             </Link>
             <button
-              onClick={() => setShowFollowUpModal(true)}
-              className="px-3.5 py-1.5 bg-[#24689B] hover:bg-[#153650] text-[#FFFFFF] text-xs font-bold rounded-none flex items-center gap-1.5 transition-colors shadow-xs"
-            >
-              <Clock size={13} className="text-[#E9B95E]" />
-              <span>New Follow-up</span>
-            </button>
-            <button
+              type="button"
               onClick={() => setShowMsgModal(true)}
-              className="px-3.5 py-1.5 bg-[#153650] hover:bg-[#24689B] text-[#FFFFFF] text-xs font-bold rounded-none flex items-center gap-1.5 transition-colors shadow-xs"
+              className="px-3.5 py-2 bg-[#002037] hover:bg-[#24689B] text-[#FFFFFF] text-xs font-bold rounded-none flex items-center gap-1.5 transition-colors shadow-xs"
             >
               <Send size={13} className="text-[#E9B95E]" />
               <span>Contact Client</span>
             </button>
-            <button
-              onClick={() => setEditingBasicInfo((v) => !v)}
-              className="px-3 py-1.5 bg-[#FFFFFF] border border-[#E5E8ED] text-xs font-semibold text-[#153650] hover:bg-[#F9FAFB] rounded-none"
-            >
-              Edit Profile
-            </button>
-            <button
-              onClick={loadData}
-              className="p-1.5 bg-[#FFFFFF] border border-[#E5E8ED] text-[#718096] hover:text-[#153650] rounded-none shadow-xs"
-              title="Refresh Dossier"
-            >
-              <RotateCw size={14} />
-            </button>
-            <Link
-              href="/admin/customers"
-              className="px-3 py-1.5 bg-[#FFFFFF] border border-[#E5E8ED] text-xs font-semibold text-[#667085] hover:bg-[#F9FAFB] rounded-none"
-            >
-              ← Back to Directory
-            </Link>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setMoreActionsOpen((v) => !v)}
+                aria-expanded={moreActionsOpen}
+                aria-label="More customer actions"
+                className="px-3 py-2 bg-[#FFFFFF] border border-[#E5E8ED] text-xs font-semibold text-[#153650] hover:bg-[#F9FAFB] rounded-none inline-flex items-center gap-1.5"
+              >
+                <MoreHorizontal size={14} />
+                <span>Actions</span>
+                <ChevronDown size={12} />
+              </button>
+
+              {moreActionsOpen && (
+                <div className="absolute right-0 mt-1 w-48 bg-white border border-[#E5E8ED] shadow-lg z-30 py-1 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreActionsOpen(false);
+                      setShowFollowUpModal(true);
+                    }}
+                    className="w-full text-left px-3 py-2 text-[#153650] hover:bg-[#F8FAFC] flex items-center gap-2"
+                  >
+                    <Clock size={13} className="text-[#24689B]" /> New Follow-up
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreActionsOpen(false);
+                      setEditingBasicInfo((v) => !v);
+                    }}
+                    className="w-full text-left px-3 py-2 text-[#153650] hover:bg-[#F8FAFC] flex items-center gap-2"
+                  >
+                    <FileText size={13} className="text-[#24689B]" /> Edit Customer Info
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreActionsOpen(false);
+                      loadData();
+                    }}
+                    className="w-full text-left px-3 py-2 text-[#153650] hover:bg-[#F8FAFC] flex items-center gap-2"
+                  >
+                    <RotateCw size={13} className="text-[#24689B]" /> Refresh Dossier
+                  </button>
+                  <Link
+                    href="/admin/customers"
+                    onClick={() => setMoreActionsOpen(false)}
+                    className="block px-3 py-2 text-[#667085] hover:bg-[#F8FAFC] border-t border-[#E5E8ED]"
+                  >
+                    ← Back to Directory
+                  </Link>
+                </div>
+              )}
+            </div>
           </div>
         }
       />
 
       <main className="p-4 sm:p-6 lg:p-8 flex-1 flex flex-col min-w-0 space-y-6 max-w-7xl mx-auto w-full">
+        {actionFeedback && (
+          <div
+            className={`px-4 py-2.5 border text-xs flex items-center justify-between ${
+              actionFeedback.type === 'ok'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-rose-50 border-rose-200 text-rose-700'
+            }`}
+          >
+            <span>{actionFeedback.text}</span>
+            <button type="button" onClick={() => setActionFeedback(null)} className="font-bold px-2">
+              ✕
+            </button>
+          </div>
+        )}
         {editingBasicInfo && (
           <form onSubmit={handleSaveBasicInfo} className="bg-white border border-[#24689B] p-4 grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
             <div>
@@ -501,108 +545,68 @@ export default function AdminCustomerProfilePage() {
           </div>
         </div>
 
-        {/* 360° TAB NAVIGATOR */}
+        {/* 360° TAB NAVIGATOR (6 Consolidated Views) */}
         <div className="bg-[#FFFFFF] border border-[#E5E8ED] shadow-xs">
           <div className="flex items-center border-b border-[#E5E8ED] px-3 overflow-x-auto crm-scrollbar">
             <button
               onClick={() => setActiveTab('OVERVIEW')}
-              className={`px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider border-b-2 whitespace-nowrap transition-colors ${
+              className={`px-4 py-3 text-xs font-bold uppercase tracking-wider border-b-2 whitespace-nowrap transition-colors ${
                 activeTab === 'OVERVIEW'
                   ? 'border-[#24689B] text-[#24689B] bg-[#F7F8FA]'
                   : 'border-transparent text-[#667085] hover:text-[#153650]'
               }`}
             >
-              1. Profile & Channels
-            </button>
-            <button
-              onClick={() => setActiveTab('PREFERENCES')}
-              className={`px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider border-b-2 whitespace-nowrap transition-colors ${
-                activeTab === 'PREFERENCES'
-                  ? 'border-[#24689B] text-[#24689B] bg-[#F7F8FA]'
-                  : 'border-transparent text-[#667085] hover:text-[#153650]'
-              }`}
-            >
-              2. Travel Preferences & CRM
-            </button>
-            <button
-              onClick={() => setActiveTab('FLIGHT_HOLDS')}
-              className={`px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider border-b-2 whitespace-nowrap transition-colors ${
-                activeTab === 'FLIGHT_HOLDS'
-                  ? 'border-[#24689B] text-[#24689B] bg-[#F7F8FA]'
-                  : 'border-transparent text-[#667085] hover:text-[#153650]'
-              }`}
-            >
-              3. Flight Holds & PNRs ({flightHolds.length})
+              Profile &amp; Preferences
             </button>
             <button
               onClick={() => setActiveTab('ENQUIRIES')}
-              className={`px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider border-b-2 whitespace-nowrap transition-colors ${
+              className={`px-4 py-3 text-xs font-bold uppercase tracking-wider border-b-2 whitespace-nowrap transition-colors ${
                 activeTab === 'ENQUIRIES'
                   ? 'border-[#24689B] text-[#24689B] bg-[#F7F8FA]'
                   : 'border-transparent text-[#667085] hover:text-[#153650]'
               }`}
             >
-              4. Leads & Enquiries ({leads.length})
-            </button>
-            <button
-              onClick={() => setActiveTab('QUOTATIONS')}
-              className={`px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider border-b-2 whitespace-nowrap transition-colors ${
-                activeTab === 'QUOTATIONS'
-                  ? 'border-[#24689B] text-[#24689B] bg-[#F7F8FA]'
-                  : 'border-transparent text-[#667085] hover:text-[#153650]'
-              }`}
-            >
-              5. Quotations & Proposals ({quotations.length})
-            </button>
-            <button
-              onClick={() => setActiveTab('TASKS')}
-              className={`px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider border-b-2 whitespace-nowrap transition-colors ${
-                activeTab === 'TASKS'
-                  ? 'border-[#24689B] text-[#24689B] bg-[#F7F8FA]'
-                  : 'border-transparent text-[#667085] hover:text-[#153650]'
-              }`}
-            >
-              6. Follow-ups & Tasks ({followUps.length + staffTasks.length})
-            </button>
-            <button
-              onClick={() => setActiveTab('WHATSAPP')}
-              className={`px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider border-b-2 whitespace-nowrap transition-colors ${
-                activeTab === 'WHATSAPP'
-                  ? 'border-[#24689B] text-[#24689B] bg-[#F7F8FA]'
-                  : 'border-transparent text-[#667085] hover:text-[#153650]'
-              }`}
-            >
-              7. WhatsApp Enquiries ({inboxConversations.length})
+              Enquiries &amp; Quotes ({leads.length + quotations.length})
             </button>
             <button
               onClick={() => setActiveTab('BOOKINGS')}
-              className={`px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider border-b-2 whitespace-nowrap transition-colors ${
+              className={`px-4 py-3 text-xs font-bold uppercase tracking-wider border-b-2 whitespace-nowrap transition-colors ${
                 activeTab === 'BOOKINGS'
                   ? 'border-[#24689B] text-[#24689B] bg-[#F7F8FA]'
                   : 'border-transparent text-[#667085] hover:text-[#153650]'
               }`}
             >
-              8. Confirmed Bookings ({bookings.length})
+              Bookings &amp; Holds ({bookings.length + flightHolds.length})
+            </button>
+            <button
+              onClick={() => setActiveTab('TASKS')}
+              className={`px-4 py-3 text-xs font-bold uppercase tracking-wider border-b-2 whitespace-nowrap transition-colors ${
+                activeTab === 'TASKS'
+                  ? 'border-[#24689B] text-[#24689B] bg-[#F7F8FA]'
+                  : 'border-transparent text-[#667085] hover:text-[#153650]'
+              }`}
+            >
+              Follow-ups &amp; Tasks ({followUps.length + staffTasks.length})
+            </button>
+            <button
+              onClick={() => setActiveTab('WHATSAPP')}
+              className={`px-4 py-3 text-xs font-bold uppercase tracking-wider border-b-2 whitespace-nowrap transition-colors ${
+                activeTab === 'WHATSAPP'
+                  ? 'border-[#24689B] text-[#24689B] bg-[#F7F8FA]'
+                  : 'border-transparent text-[#667085] hover:text-[#153650]'
+              }`}
+            >
+              WhatsApp &amp; Inbox ({inboxConversations.length})
             </button>
             <button
               onClick={() => setActiveTab('TIMELINE')}
-              className={`px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider border-b-2 whitespace-nowrap transition-colors ${
+              className={`px-4 py-3 text-xs font-bold uppercase tracking-wider border-b-2 whitespace-nowrap transition-colors ${
                 activeTab === 'TIMELINE'
                   ? 'border-[#24689B] text-[#24689B] bg-[#F7F8FA]'
                   : 'border-transparent text-[#667085] hover:text-[#153650]'
               }`}
             >
-              9. Unified Timeline ({timeline.length})
-            </button>
-            <button
-              onClick={() => setActiveTab('NOTES')}
-              className={`px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider border-b-2 whitespace-nowrap transition-colors ${
-                activeTab === 'NOTES'
-                  ? 'border-[#24689B] text-[#24689B] bg-[#F7F8FA]'
-                  : 'border-transparent text-[#667085] hover:text-[#153650]'
-              }`}
-            >
-              10. Internal Notes
+              Timeline &amp; Notes ({timeline.length})
             </button>
           </div>
 
@@ -735,9 +739,9 @@ export default function AdminCustomerProfilePage() {
               </div>
             )}
 
-            {/* TAB 2: TRAVEL PREFERENCES & CRM */}
-            {activeTab === 'PREFERENCES' && (
-              <div className="space-y-6">
+            {/* TAB 2 (MERGED INTO OVERVIEW): TRAVEL PREFERENCES & CRM */}
+            {activeTab === 'OVERVIEW' && (
+              <div className="space-y-6 mt-8 pt-6 border-t border-[#E5E8ED]">
                 <div className="flex items-center justify-between border-b border-[#E5E8ED] pb-3">
                   <div>
                     <h3 className="text-xs font-bold uppercase tracking-wider text-[#153650] font-mono">
@@ -986,9 +990,9 @@ export default function AdminCustomerProfilePage() {
               </div>
             )}
 
-            {/* TAB 3: FLIGHT HOLDS & PNRS */}
-            {activeTab === 'FLIGHT_HOLDS' && (
-              <div className="space-y-4">
+            {/* FLIGHT HOLDS & PNRS (GROUPED WITH BOOKINGS) */}
+            {activeTab === 'BOOKINGS' && (
+              <div className="space-y-4 mt-8 pt-6 border-t border-[#E5E8ED]">
                 <div className="flex items-center justify-between border-b border-[#E5E8ED] pb-3">
                   <div>
                     <h3 className="text-xs font-bold uppercase tracking-wider text-[#153650] font-mono">
@@ -1193,9 +1197,9 @@ export default function AdminCustomerProfilePage() {
               </div>
             )}
 
-            {/* TAB 5: QUOTATIONS */}
-            {activeTab === 'QUOTATIONS' && (
-              <div className="space-y-4">
+            {/* QUOTATIONS (GROUPED WITH ENQUIRIES) */}
+            {activeTab === 'ENQUIRIES' && (
+              <div className="space-y-4 mt-8 pt-6 border-t border-[#E5E8ED]">
                 <div className="flex items-center justify-between border-b border-[#E5E8ED] pb-3">
                   <div>
                     <h3 className="text-xs font-bold uppercase tracking-wider text-[#153650] font-mono">
@@ -1745,9 +1749,9 @@ export default function AdminCustomerProfilePage() {
               </div>
             )}
 
-            {/* TAB 7: INTERNAL NOTES */}
-            {activeTab === 'NOTES' && (
-              <div className="space-y-4">
+            {/* INTERNAL NOTES (GROUPED WITH TIMELINE) */}
+            {activeTab === 'TIMELINE' && (
+              <div className="space-y-4 mt-8 pt-6 border-t border-[#E5E8ED]">
                 <form onSubmit={handleAddNote} className="space-y-2">
                   <textarea
                     rows={3}

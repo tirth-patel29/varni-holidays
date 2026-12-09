@@ -571,9 +571,9 @@ export default function ChatbotWindow({
         {/* Typing indicator */}
         {isBotTyping && (
           <div className="flex items-center space-x-1.5 bg-white border border-slate-200 px-3.5 py-2.5 rounded-2xl rounded-tl-sm w-16 shadow-xs">
-            <span className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-bounce"></span>
-            <span className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-bounce [animation-delay:0.2s]"></span>
-            <span className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-bounce [animation-delay:0.4s]"></span>
+            <span className="w-1.5 h-1.5 bg-[#153650]/70 rounded-full motion-safe:animate-pulse"></span>
+            <span className="w-1.5 h-1.5 bg-[#153650]/70 rounded-full motion-safe:animate-pulse [animation-delay:0.2s]"></span>
+            <span className="w-1.5 h-1.5 bg-[#153650]/70 rounded-full motion-safe:animate-pulse [animation-delay:0.4s]"></span>
           </div>
         )}
 

@@ -13,6 +13,7 @@ import { useCrm } from '@/components/crm/CrmContext';
 import { PipelineStage, PriorityLevel } from '@prisma/client';
 import PageHeader from '@/components/admin/PageHeader';
 import { resolveLeadDisplayDetails } from '@/lib/crm/lead-display';
+import { formatSourceLabel, formatServiceLabel } from '@/lib/crm/lead-labels';
 import {
   LayoutGrid,
   List,
@@ -54,7 +55,7 @@ const PIPELINE_STAGES: {
     { code: 'NEW', label: '1. New Enquiries', dotColor: '#24689B', badgeBg: 'bg-sky-50', badgeText: 'text-sky-800' },
     { code: 'CONTACTED', label: '2. Contacted', dotColor: '#718096', badgeBg: 'bg-slate-100', badgeText: 'text-slate-800' },
     { code: 'QUOTED', label: '3. Quoted', dotColor: '#C58A27', badgeBg: 'bg-amber-50', badgeText: 'text-amber-800' },
-    { code: 'NEGOTIATION', label: '4. Negotiation', dotColor: '#805AD5', badgeBg: 'bg-purple-50', badgeText: 'text-purple-800' },
+    { code: 'NEGOTIATION', label: '4. Negotiation', dotColor: '#153650', badgeBg: 'bg-[#EBF3F9]', badgeText: 'text-[#153650]' },
     { code: 'WON', label: '5. Won / Converted', dotColor: '#168653', badgeBg: 'bg-emerald-50', badgeText: 'text-emerald-800' },
     { code: 'LOST', label: '6. Lost / Closed', dotColor: '#D54747', badgeBg: 'bg-rose-50', badgeText: 'text-rose-800' },
   ];
@@ -129,6 +130,8 @@ function AdminLeadsContent() {
   const [wonConverting, setWonConverting] = useState(false);
   const [wonError, setWonError] = useState<string | null>(null);
 
+  const [feedbackBanner, setFeedbackBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
   const loadLeads = async () => {
     setLoading(true);
     try {
@@ -144,9 +147,11 @@ function AdminLeadsContent() {
       });
       if (res.success && res.data) {
         setLeads(res.data);
+      } else if (res.error) {
+        setFeedbackBanner({ type: 'err', text: res.error });
       }
-    } catch (err) {
-      console.error('Failed to load leads:', err);
+    } catch (err: any) {
+      setFeedbackBanner({ type: 'err', text: err?.message || 'Failed to load pipeline leads.' });
     } finally {
       setLoading(false);
     }
@@ -185,19 +190,29 @@ function AdminLeadsContent() {
       return;
     }
 
-    await updateLeadStageAction(lead.id, targetStage as any);
-    await loadLeads();
+    const res = await updateLeadStageAction(lead.id, targetStage as any);
+    if (res.success) {
+      setFeedbackBanner({ type: 'ok', text: `Moved ${lead.referenceId} to ${targetStage}.` });
+      await loadLeads();
+    } else {
+      setFeedbackBanner({ type: 'err', text: res.error || 'Failed to update lead stage.' });
+    }
   };
 
   const handleConfirmLost = async () => {
     if (!lossModalLead) return;
-    await updateLeadStageAction(
+    const res = await updateLeadStageAction(
       lossModalLead.id,
       'LOST',
       selectedLossReason,
       lossRemarks
     );
     setLossModalLead(null);
+    if (res.success) {
+      setFeedbackBanner({ type: 'ok', text: `Marked ${lossModalLead.referenceId} as Lost (${selectedLossReason}).` });
+    } else {
+      setFeedbackBanner({ type: 'err', text: res.error || 'Failed to update lost reason.' });
+    }
     await loadLeads();
   };
 
@@ -231,8 +246,13 @@ function AdminLeadsContent() {
   };
 
   const handleAssigneeChange = async (leadId: string, newUserId: string) => {
-    await assignLeadAction(leadId, newUserId === 'UNASSIGNED' ? null : newUserId);
-    await loadLeads();
+    const res = await assignLeadAction(leadId, newUserId === 'UNASSIGNED' ? null : newUserId);
+    if (res.success) {
+      setFeedbackBanner({ type: 'ok', text: 'Consultant assignment updated.' });
+      await loadLeads();
+    } else {
+      setFeedbackBanner({ type: 'err', text: res.error || 'Failed to assign consultant.' });
+    }
   };
 
   // Map lead stage to column
@@ -399,9 +419,24 @@ function AdminLeadsContent() {
           )}
         </div>
 
+        {feedbackBanner && (
+          <div
+            className={`px-3 py-2 border text-xs flex items-center justify-between ${
+              feedbackBanner.type === 'ok'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-rose-50 border-rose-200 text-rose-700'
+            }`}
+          >
+            <span>{feedbackBanner.text}</span>
+            <button type="button" onClick={() => setFeedbackBanner(null)} className="font-bold px-1.5">
+              ✕
+            </button>
+          </div>
+        )}
+
         {/* Kanban Board View */}
         {viewMode === 'kanban' ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5 items-start">
+          <div className="flex gap-3.5 overflow-x-auto pb-4 items-start">
             {PIPELINE_STAGES.map((col) => {
               const colLeads = leads.filter((l) => getStageColumn(l.stage) === col.code);
 
@@ -410,7 +445,7 @@ function AdminLeadsContent() {
                   key={col.code}
                   onDragOver={handleDragOver}
                   onDrop={(e) => handleDrop(e, col.code)}
-                  className="bg-[#FFFFFF] border border-[#E5E8ED] rounded-none flex flex-col min-h-[550px] shadow-2xs"
+                  className="bg-[#FFFFFF] border border-[#E5E8ED] rounded-none flex flex-col min-h-[550px] min-w-[270px] w-[270px] xl:flex-1 xl:min-w-[240px] shrink-0 shadow-2xs"
                 >
                   {/* Column Header */}
                   <div className="p-3 border-b border-[#E5E8ED] bg-[#FAFBFD] flex items-center justify-between">
@@ -418,7 +453,7 @@ function AdminLeadsContent() {
                       <span className="w-2 h-2 rounded-full" style={{ backgroundColor: col.dotColor }} />
                       <span className="text-xs font-bold text-[#153650]">{col.label}</span>
                     </div>
-                    <span className="text-[11px] font-bold text-[#718096] bg-[#E5E8ED]/60 px-1.5 py-0.5 rounded-xs">
+                    <span className="text-[11px] font-bold text-[#718096] bg-[#E5E8ED]/60 px-1.5 py-0.5 rounded-none">
                       {colLeads.length}
                     </span>
                   </div>
@@ -497,7 +532,7 @@ function AdminLeadsContent() {
 
                             {/* Loss Reason display if lost */}
                             {col.code === 'LOST' && lead.lossReason && (
-                              <div className="text-[10px] bg-rose-50 border border-rose-200 text-rose-800 p-1 rounded-xs">
+                              <div className="text-[10px] bg-rose-50 border border-rose-200 text-rose-800 p-1 rounded-none">
                                 <span className="font-bold">Loss: </span>
                                 {lead.lossReason}
                               </div>
@@ -518,24 +553,24 @@ function AdminLeadsContent() {
                                 ))}
                               </select>
 
-                              {/* Stage Quick Actions Menu */}
-                              <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                              {/* Stage Quick Actions Menu (always visible on mobile/touch, hover reveal on desktop) */}
+                              <div className="flex items-center gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
                                 {col.code !== 'WON' && (
                                   <button
                                     onClick={() => triggerStageTransition(lead, 'WON')}
-                                    className="p-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-xs cursor-pointer"
+                                    className="p-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-none cursor-pointer"
                                     title="Mark Won & Convert to Booking"
                                   >
-                                    <Check size={11} />
+                                    <Check size={12} />
                                   </button>
                                 )}
                                 {col.code !== 'LOST' && (
                                   <button
                                     onClick={() => triggerStageTransition(lead, 'LOST')}
-                                    className="p-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xs cursor-pointer"
+                                    className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-none cursor-pointer"
                                     title="Mark Lost"
                                   >
-                                    <X size={11} />
+                                    <X size={12} />
                                   </button>
                                 )}
                               </div>
@@ -569,8 +604,24 @@ function AdminLeadsContent() {
               <tbody className="divide-y divide-[#E5E8ED]">
                 {leads.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="p-8 text-center text-slate-400">
-                      No leads matching selected criteria.
+                    <td colSpan={9} className="p-8 text-center text-slate-500 space-y-2">
+                      <p>No leads matching selected criteria.</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearch('');
+                          setStageFilter('ALL');
+                          setSourceFilter('ALL');
+                          setPriorityFilter('ALL');
+                          setServiceFilter('ALL');
+                          setAssigneeFilter('ALL');
+                          setDateFrom('');
+                          setDateTo('');
+                        }}
+                        className="px-3 py-1.5 bg-[#002037] hover:bg-[#24689B] text-white text-xs font-semibold transition-colors"
+                      >
+                        Reset Filters
+                      </button>
                     </td>
                   </tr>
                 ) : (
@@ -593,7 +644,7 @@ function AdminLeadsContent() {
                         <div className="text-[11px] text-slate-500 font-mono">{lead.contactPhone || lead.customer?.phoneNumber}</div>
                       </td>
                       <td className="p-3 max-w-[260px]">
-                        <div className="font-semibold text-slate-700">{lead.serviceType}</div>
+                        <div className="font-semibold text-slate-700">{formatServiceLabel(lead.serviceType)}</div>
                         <div className="text-[11px] text-[#153650] font-medium truncate" title={details.routeOrDestination}>
                           {details.routeOrDestination}
                         </div>
@@ -622,7 +673,7 @@ function AdminLeadsContent() {
                       </td>
                       <td className="p-3">
                         <span
-                          className={`text-[9px] font-bold px-1.5 py-0.5 rounded-xs uppercase tracking-wider ${lead.priorityLevel === 'URGENT'
+                          className={`text-[9px] font-bold px-1.5 py-0.5 rounded-none uppercase tracking-wider ${lead.priorityLevel === 'URGENT'
                             ? 'bg-rose-100 text-rose-800'
                             : lead.priorityLevel === 'HIGH'
                               ? 'bg-amber-100 text-amber-800'
@@ -637,7 +688,7 @@ function AdminLeadsContent() {
                           ? `₹${(lead.expectedValueInr || lead.estimatedBudgetInr).toLocaleString('en-IN')}`
                           : '—'}
                       </td>
-                      <td className="p-3 text-[11px] font-mono text-slate-500">{lead.source}</td>
+                      <td className="p-3 text-[11px] font-mono text-slate-500">{formatSourceLabel(lead.source)}</td>
                       <td className="p-3">
                         <select
                           value={lead.assignedUserId || 'UNASSIGNED'}
@@ -673,7 +724,7 @@ function AdminLeadsContent() {
 
       {/* Loss Reason Modal */}
       {lossModalLead && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-[#002037]/70 backdrop-blur-[2px] flex items-center justify-center p-4">
           <div className="bg-white w-full max-w-md border border-slate-200 shadow-2xl p-6">
             <h3 className="text-base font-bold text-rose-700 mb-2">Mark Lead as LOST ({lossModalLead.referenceId})</h3>
             <p className="text-xs text-slate-600 mb-4">
@@ -730,7 +781,7 @@ function AdminLeadsContent() {
 
       {/* Convert Won Lead to Booking Modal */}
       {wonModalLead && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-[#002037]/70 backdrop-blur-[2px] flex items-center justify-center p-4">
           <div className="bg-white w-full max-w-lg border border-slate-200 shadow-2xl p-6">
             <h3 className="text-base font-bold text-[#153650] mb-1">
               Convert Lead {wonModalLead.referenceId} to Confirmed Booking

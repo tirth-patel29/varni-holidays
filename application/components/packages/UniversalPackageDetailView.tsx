@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import {
   ArrowLeft,
   Calendar,
@@ -613,7 +614,17 @@ export default function UniversalPackageDetailView({
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
               {pkg.mediaGallery.map((m: any, idx: number) => (
                 <div key={idx} className="border border-[#E5E8ED] overflow-hidden">
-                  <img src={m.url} alt={m.caption || pkg.title} className="w-full h-44 object-cover" />
+                  <div className="relative w-full h-44">
+                    <Image
+                      src={m.url}
+                      alt={m.caption || pkg.title}
+                      fill
+                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                      loading="lazy"
+                      unoptimized
+                      className="object-cover"
+                    />
+                  </div>
                   {m.caption && <div className="p-2 text-xs text-[#4A5568]">{m.caption}</div>}
                 </div>
               ))}
