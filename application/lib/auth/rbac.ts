@@ -4,50 +4,40 @@ import prisma from '@/lib/prisma';
 
 export const ALL_ROLES = [
   {
-    code: 'OWNER',
-    name: 'Business Owner & Managing Director',
-    description: 'Supreme executive authority across Anand headquarters, rate governance, financial ledgers, and staff security.',
-    isSystem: true,
-  },
-  {
     code: 'SUPER_ADMIN',
-    name: 'Super Administrator',
-    description: 'Full organizational authority across all modules, rate governance, security audit logs, and user management.',
+    name: 'Super Admin',
+    description: 'Complete authority across all modules, roles, user revocation, security audit logs, and system settings.',
     isSystem: true,
   },
   {
     code: 'ADMIN',
-    name: 'Operations Administrator',
-    description: 'Operational oversight, lead assignment, booking validations, quotation approvals, and client communications.',
+    name: 'Admin',
+    description: 'Team viewing, invitations, permitted operational management, and CRM oversight without user revocation or SUPER ADMIN controls.',
     isSystem: true,
   },
   {
-    code: 'SALES_MANAGER',
-    name: 'Sales Manager',
-    description: 'Sales team supervision, enquiry pipelines, holiday tariff negotiations, and conversion metrics.',
+    code: 'SALES',
+    name: 'Sales',
+    description: 'Sales operations, finance ledgers, payments, quotations, bookings, and customer/enquiry workflows.',
     isSystem: true,
   },
   {
-    code: 'SALES_EXECUTIVE',
-    name: 'Senior Travel Specialist',
-    description: 'Client consultation, custom package planning, live tariff configuration, quotation dispatch, and follow-ups.',
-    isSystem: true,
-  },
-  {
-    code: 'OPERATIONS_MANAGER',
-    name: 'Operations & Logistics Manager',
-    description: 'Chauffeur coordination, hotel reservations, flight ticketing PNR, and visa submission workflows.',
-    isSystem: true,
-  },
-  {
-    code: 'OPERATIONS_EXECUTIVE',
-    name: 'Operations & Visa Executive',
-    description: 'Hotel voucher dispatch, document vault uploads, embassy appointment tracking, and traveller logistics.',
+    code: 'TRAVEL_SPECIALIST',
+    name: 'Travel Specialist',
+    description: 'Focused operational access restricted exclusively to Overview, Bookings, and Inquiries.',
     isSystem: true,
   },
 ] as const;
 
 export type RoleCode = (typeof ALL_ROLES)[number]['code'];
+
+export function normalizeRoleCode(rawCode?: string | null): RoleCode {
+  const code = (rawCode || '').trim().toUpperCase();
+  if (code === 'OWNER' || code === 'SUPER_ADMIN') return 'SUPER_ADMIN';
+  if (code === 'ADMIN' || code === 'OPERATIONS_MANAGER') return 'ADMIN';
+  if (code === 'SALES' || code === 'SALES_MANAGER' || code === 'ACCOUNTANT') return 'SALES';
+  return 'TRAVEL_SPECIALIST';
+}
 
 export const ALL_PERMISSIONS = [
   // Dashboard
@@ -109,9 +99,8 @@ export const ALL_PERMISSIONS = [
 
 export type PermissionCode = (typeof ALL_PERMISSIONS)[number]['code'];
 
-// Standard Default Permission Templates per Role
+// Standard Default Permission Templates per 4-Role RBAC
 export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
-  OWNER: ALL_PERMISSIONS.map((p) => p.code as PermissionCode),
   SUPER_ADMIN: ALL_PERMISSIONS.map((p) => p.code as PermissionCode),
   ADMIN: [
     'dashboard.view',
@@ -141,9 +130,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
     'packages.manage',
     'audit_logs.view',
   ],
-  SALES_MANAGER: [
+  SALES: [
     'dashboard.view',
-    'employees.view',
     'leads.view',
     'leads.create',
     'leads.edit',
@@ -151,43 +139,74 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
     'customers.view',
     'customers.edit',
     'bookings.view',
+    'bookings.create',
+    'bookings.edit',
     'quotations.view',
     'quotations.create',
     'quotations.send',
-    'packages.view',
+    'visa.view',
     'finance.view',
     'payments.record',
+    'packages.view',
   ],
-  SALES_EXECUTIVE: [
+  TRAVEL_SPECIALIST: [
     'dashboard.view',
     'leads.view',
     'leads.create',
     'leads.edit',
-    'customers.view',
-    'quotations.view',
-    'quotations.create',
-    'quotations.send',
-  ],
-  OPERATIONS_MANAGER: [
-    'dashboard.view',
-    'employees.view',
+    'leads.assign',
     'bookings.view',
     'bookings.create',
     'bookings.edit',
-    'visa.view',
-    'visa.manage',
-    'customers.view',
-    'finance.view',
-  ],
-  OPERATIONS_EXECUTIVE: [
-    'dashboard.view',
-    'bookings.view',
-    'bookings.edit',
-    'visa.view',
-    'visa.manage',
     'customers.view',
   ],
 };
+
+export function canAccessAdminPath(pathname: string, role: RoleCode): boolean {
+  const normalizedRole = normalizeRoleCode(role);
+  if (normalizedRole === 'SUPER_ADMIN') return true;
+
+  // Always allow public auth pages
+  if (
+    pathname.startsWith('/admin/login') ||
+    pathname.startsWith('/admin/mfa') ||
+    pathname.startsWith('/admin/forgot-password') ||
+    pathname.startsWith('/admin/reset-password') ||
+    pathname.startsWith('/admin/onboarding')
+  ) {
+    return true;
+  }
+
+  if (normalizedRole === 'TRAVEL_SPECIALIST') {
+    if (pathname === '/admin') return true;
+    if (pathname.startsWith('/admin/bookings')) return true;
+    if (pathname.startsWith('/admin/enquiries')) return true;
+    if (pathname.startsWith('/admin/leads')) return true;
+    // Allow viewing linked Customer 360 dossier from Inquiries/Bookings, but block /admin/customers/segments
+    if (/^\/admin\/customers\/[^/]+$/.test(pathname) && pathname !== '/admin/customers/segments') return true;
+    return false;
+  }
+
+  if (normalizedRole === 'SALES') {
+    const restrictedForSales = [
+      '/admin/users',
+      '/admin/settings',
+      '/admin/audit-logs',
+      '/admin/deduplication',
+      '/admin/google-sheets',
+      '/admin/subscribers',
+    ];
+    if (restrictedForSales.some((p) => pathname.startsWith(p))) return false;
+    if (pathname.startsWith('/admin/packages/new') || /\/admin\/packages\/[^/]+\/edit/.test(pathname)) return false;
+    return true;
+  }
+
+  // ADMIN: cannot access SUPER_ADMIN-only security/role-mutation settings
+  if (pathname.startsWith('/admin/settings/security') || pathname.startsWith('/admin/settings/roles')) {
+    return false;
+  }
+  return true;
+}
 
 export interface AuthenticatedUser {
   id: string;
@@ -315,8 +334,8 @@ export async function validateSessionToken(token: string): Promise<Authenticated
       return null;
     }
 
-    // Determine primary role code
-    const primaryRole = (session.user.userRoles?.[0]?.role?.code as RoleCode) || 'SALES_EXECUTIVE';
+    // Determine primary role code normalized to the 4 canonical business roles
+    const primaryRole = normalizeRoleCode(session.user.userRoles?.[0]?.role?.code);
     const permissions = await resolveUserPermissions(session.user.id, primaryRole);
 
     return {
@@ -354,8 +373,8 @@ export async function requireAuth(): Promise<AuthenticatedUser> {
 export async function requirePermission(permission: PermissionCode): Promise<AuthenticatedUser> {
   const user = await requireAuth();
 
-  // OWNER and SUPER_ADMIN have supreme permission
-  if (user.role === 'OWNER' || user.role === 'SUPER_ADMIN') {
+  // SUPER_ADMIN has supreme permission
+  if (user.role === 'SUPER_ADMIN') {
     return user;
   }
 

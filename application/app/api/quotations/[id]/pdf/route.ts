@@ -39,7 +39,6 @@ export async function GET(
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
       }
     } else if (
-      staff.role !== 'OWNER' &&
       staff.role !== 'SUPER_ADMIN' &&
       !hasPermission(staff.permissions, 'quotations.view')
     ) {

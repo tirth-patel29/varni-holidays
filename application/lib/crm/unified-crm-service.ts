@@ -206,6 +206,11 @@ export async function updateCustomerPreferences(
   if (data.specialAssistance !== undefined) updatePayload.specialAssistance = data.specialAssistance;
   if (data.assignedStaffId !== undefined) updatePayload.assignedStaffId = data.assignedStaffId || null;
   if (data.internalRemarks !== undefined) updatePayload.internalRemarks = data.internalRemarks || null;
+  if ((data as any).windowOrAisle !== undefined) updatePayload.windowOrAisle = (data as any).windowOrAisle || null;
+  if ((data as any).wheelchairRequired !== undefined) updatePayload.wheelchairRequired = Boolean((data as any).wheelchairRequired);
+  if ((data as any).frequentFlyerAirline !== undefined) updatePayload.frequentFlyerAirline = (data as any).frequentFlyerAirline || null;
+  if ((data as any).frequentFlyerNumber !== undefined) updatePayload.frequentFlyerNumber = (data as any).frequentFlyerNumber || null;
+  if ((data as any).nationality !== undefined) updatePayload.nationality = (data as any).nationality || null;
 
   const updated = await prisma.customer.update({
     where: { id: customerId },
@@ -585,7 +590,7 @@ export async function getNextRoundRobinAssignee(): Promise<string | null> {
       userRoles: {
         some: {
           role: {
-            code: { in: ['SALES_MANAGER', 'SALES_EXECUTIVE', 'ADMIN', 'SUPER_ADMIN'] },
+            code: { in: ['SUPER_ADMIN', 'ADMIN', 'SALES', 'TRAVEL_SPECIALIST', 'SALES_MANAGER', 'SALES_EXECUTIVE', 'OWNER'] },
           },
         },
       },
@@ -1069,8 +1074,8 @@ export async function assignLeadToStaff(
   staffUser: UserContext
 ) {
   // Enforce server-side role permissions
-  const canAssignAny = staffUser.role === 'OWNER' || staffUser.role === 'SUPER_ADMIN' || staffUser.role === 'ADMIN';
-  const isManager = staffUser.role === 'SALES_MANAGER' || staffUser.role === 'OPERATIONS_MANAGER';
+  const canAssignAny = staffUser.role === 'SUPER_ADMIN' || staffUser.role === 'ADMIN';
+  const isManager = staffUser.role === 'SALES';
   const isExecutive = staffUser.role === 'SALES_EXECUTIVE' || staffUser.role === 'OPERATIONS_EXECUTIVE';
 
   if (!canAssignAny && !isManager && !isExecutive) {
@@ -1507,8 +1512,8 @@ export interface CreateStaffTaskInput {
 }
 
 export async function createStaffTaskRecord(input: CreateStaffTaskInput, staffUser: UserContext) {
-  const canAssignAny = staffUser.role === 'OWNER' || staffUser.role === 'SUPER_ADMIN' || staffUser.role === 'ADMIN';
-  const isManager = staffUser.role === 'SALES_MANAGER' || staffUser.role === 'OPERATIONS_MANAGER';
+  const canAssignAny = staffUser.role === 'SUPER_ADMIN' || staffUser.role === 'ADMIN';
+  const isManager = staffUser.role === 'SALES';
 
   let targetUserId = input.assignedToId || staffUser.id;
   if (targetUserId) {
@@ -1579,8 +1584,8 @@ export async function getStaffTasksList(
   },
   staffUser: UserContext
 ) {
-  const isSuperAdmin = staffUser.role === 'OWNER' || staffUser.role === 'SUPER_ADMIN' || staffUser.role === 'ADMIN';
-  const isManager = staffUser.role === 'SALES_MANAGER' || staffUser.role === 'OPERATIONS_MANAGER';
+  const isSuperAdmin = staffUser.role === 'SUPER_ADMIN' || staffUser.role === 'ADMIN';
+  const isManager = staffUser.role === 'SALES';
 
   const where: any = {};
   const now = new Date();
@@ -2498,7 +2503,7 @@ export async function getCrmAnalyticsMetrics(
   ]);
 
   const employeePerformance = users
-    .filter(u => u.userRoles.some(r => ['SALES_MANAGER', 'SALES_EXECUTIVE', 'ADMIN', 'SUPER_ADMIN'].includes(r.role.code)))
+    .filter(u => u.userRoles.some(r => ['SUPER_ADMIN', 'ADMIN', 'SALES', 'TRAVEL_SPECIALIST', 'SALES_MANAGER', 'SALES_EXECUTIVE', 'OWNER'].includes(r.role.code)))
     .map((u) => {
       const myLeads = allLeadsWithAmounts.filter(l => l.assignedUserId === u.id);
       const total = myLeads.length;
@@ -2682,7 +2687,7 @@ export async function getUnifiedInquiriesPaginated(
 
   const where: Prisma.LeadWhereInput = { isDeleted: false };
 
-  if (!['OWNER', 'SUPER_ADMIN', 'ADMIN', 'MANAGER', 'SALES_MANAGER', 'OPERATIONS_MANAGER'].includes(staffUser.role)) {
+  if (!['SUPER_ADMIN', 'ADMIN', 'SALES'].includes(staffUser.role)) {
     where.OR = [{ assignedUserId: staffUser.id }, { assignedUserId: null }];
   }
 

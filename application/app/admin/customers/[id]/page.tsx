@@ -17,6 +17,7 @@ import {
 import { sendCustomerUpdateAction } from '@/app/actions/phase3';
 import { useCrm } from '@/components/crm/CrmContext';
 import { resolveLeadDisplayDetails } from '@/lib/crm/lead-display';
+import TravelWalletPanel from '@/components/crm/TravelWalletPanel';
 import {
   ArrowLeft,
   Mail,
@@ -736,6 +737,13 @@ export default function AdminCustomerProfilePage() {
                     </div>
                   </div>
                 )}
+              </div>
+            )}
+
+            {/* TRAVEL WALLET & ENCRYPTED DOCUMENTS (UNIFIED IN PROFILE) */}
+            {activeTab === 'OVERVIEW' && (
+              <div className="mt-8 pt-6 border-t border-[#E5E8ED]">
+                <TravelWalletPanel customerId={customer.id} customerName={customer.fullName} />
               </div>
             )}
 

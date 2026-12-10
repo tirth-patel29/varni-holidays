@@ -1,0 +1,283 @@
+'use server';
+
+import { randomBytes } from 'node:crypto';
+import { revalidatePath } from 'next/cache';
+import prisma from '@/lib/prisma';
+import { requirePermission, hasPermission } from '@/lib/auth/rbac';
+import { FlightEnquirySchema } from '@/lib/validation/schemas';
+import { validatePhoneNumber } from '@/lib/validation/phone';
+import { encryptSensitiveText, maskDocumentNumber } from '@/lib/security/travel-doc-crypto';
+
+export interface AdminFlightPassengerInput {
+  title?: string;
+  gender?: string;
+  firstName: string;
+  lastName: string;
+  dateOfBirth?: string;
+  passportNumber?: string;
+  passportExpiry?: string;
+  issuingCountry?: string;
+  panNumber?: string;
+  mealPreference?: string;
+  frequentFlyerAirline?: string;
+  frequentFlyerNumber?: string;
+  specialAssistance?: string;
+  wheelchairRequired?: boolean;
+}
+
+export interface AdminFlightEnquiryInput {
+  selectedCustomerId?: string | null;
+  fullName: string;
+  email?: string;
+  phoneCountryCode: string;
+  phoneNumber: string;
+  tripType: 'ONE_WAY' | 'ROUND_TRIP' | 'MULTI_CITY';
+  cabinClass: 'ECONOMY' | 'PREMIUM_ECONOMY' | 'BUSINESS' | 'FIRST';
+  adultsCount: number;
+  childrenCount: number;
+  infantsCount: number;
+  segments: Array<{
+    originAirport: string;
+    destinationAirport: string;
+    departureDate: string;
+    preferredTimeWindow?: string;
+  }>;
+  returnDate?: string;
+  mealPreference?: string;
+  wheelchairRequired?: boolean;
+  specialRequirements?: string;
+  passengers?: AdminFlightPassengerInput[];
+  savePrimaryToTravelWallet?: boolean;
+}
+
+function generateFlightRef(): string {
+  const d = new Date();
+  const datePart = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  const hex = randomBytes(3).toString('hex').toUpperCase();
+  return `FLT-${datePart}-${hex}`;
+}
+
+export async function createAdminFlightEnquiryAction(input: AdminFlightEnquiryInput) {
+  try {
+    const actor = await requirePermission('leads.create');
+
+    const segments = [...(input.segments || [])];
+    if (input.tripType === 'ROUND_TRIP' && segments.length === 1 && input.returnDate) {
+      segments.push({
+        originAirport: segments[0].destinationAirport,
+        destinationAirport: segments[0].originAirport,
+        departureDate: input.returnDate,
+        preferredTimeWindow: segments[0].preferredTimeWindow || 'Anytime',
+      });
+    }
+
+    const parsed = FlightEnquirySchema.safeParse({
+      fullName: input.fullName,
+      email: input.email || '',
+      phoneCountryCode: input.phoneCountryCode || '+91',
+      phoneNumber: input.phoneNumber,
+      tripType: input.tripType,
+      cabinClass: input.cabinClass,
+      adultsCount: Number(input.adultsCount) || 1,
+      childrenCount: Number(input.childrenCount) || 0,
+      infantsCount: Number(input.infantsCount) || 0,
+      segments,
+      specialRequirements: input.specialRequirements || '',
+    });
+
+    if (!parsed.success) {
+      return { success: false, error: parsed.error.errors[0]?.message || 'Invalid flight enquiry details.' };
+    }
+
+    const data = parsed.data;
+    const phoneCheck = validatePhoneNumber(data.phoneCountryCode, data.phoneNumber);
+    if (!phoneCheck.isValid || !phoneCheck.normalized) {
+      return { success: false, error: phoneCheck.error || 'Invalid mobile number.' };
+    }
+
+    const submittedName = data.fullName.trim();
+    const submittedEmail = data.email ? data.email.trim() : null;
+    const normalizedEmail = submittedEmail ? submittedEmail.toLowerCase() : null;
+    const submittedPhone = `${data.phoneCountryCode} ${data.phoneNumber.trim()}`.trim();
+
+    const sanitizedPassengers = (input.passengers || []).map((p) => ({
+      title: p.title || 'Mr',
+      gender: p.gender || '',
+      firstName: (p.firstName || '').trim(),
+      lastName: (p.lastName || '').trim(),
+      dateOfBirth: p.dateOfBirth || null,
+      passportMasked: p.passportNumber ? maskDocumentNumber(p.passportNumber) : null,
+      passportExpiry: p.passportExpiry || null,
+      issuingCountry: p.issuingCountry || null,
+      panMasked: p.panNumber ? maskDocumentNumber(p.panNumber) : null,
+      mealPreference: p.mealPreference || input.mealPreference || null,
+      frequentFlyerAirline: p.frequentFlyerAirline || null,
+      frequentFlyerNumber: p.frequentFlyerNumber || null,
+      specialAssistance: p.specialAssistance || null,
+      wheelchairRequired: Boolean(p.wheelchairRequired),
+    }));
+
+    const verifiedSegments = data.segments && data.segments.length > 0 ? data.segments : segments;
+    const firstSeg = verifiedSegments[0];
+    const lastSeg = verifiedSegments[verifiedSegments.length - 1];
+    const flightTitle = `${firstSeg.originAirport} → ${lastSeg.destinationAirport} (${data.tripType.replace('_', ' ')})`;
+    const paxTotal = data.adultsCount + data.childrenCount + data.infantsCount;
+
+    const lead = await prisma.$transaction(async (tx) => {
+      let customer = input.selectedCustomerId
+        ? await tx.customer.findFirst({
+            where: { id: input.selectedCustomerId, isDeleted: false },
+          })
+        : null;
+
+      if (!customer) {
+        customer = await tx.customer.findFirst({
+          where: {
+            isDeleted: false,
+            OR: [
+              { normalizedPhone: phoneCheck.normalized! },
+              ...(normalizedEmail ? [{ normalizedEmail }] : []),
+            ],
+          },
+        });
+      }
+
+      if (!customer) {
+        customer = await tx.customer.create({
+          data: {
+            fullName: submittedName,
+            email: submittedEmail,
+            phoneCountryCode: data.phoneCountryCode,
+            phoneNumber: data.phoneNumber.trim(),
+            normalizedPhone: phoneCheck.normalized!,
+            normalizedEmail,
+            mealPreference: input.mealPreference || null,
+            wheelchairRequired: Boolean(input.wheelchairRequired),
+          },
+        });
+      }
+
+      // Optionally sync encrypted PAN / Passport for primary traveller when user has customers.edit or is creator
+      const leadPax = input.passengers?.[0];
+      if (
+        input.savePrimaryToTravelWallet &&
+        leadPax &&
+        (actor.role === 'SUPER_ADMIN' || hasPermission(actor.permissions, 'customers.edit'))
+      ) {
+        if (leadPax.panNumber?.trim()) {
+          await tx.customer.update({
+            where: { id: customer.id },
+            data: {
+              panEncrypted: encryptSensitiveText(leadPax.panNumber.trim().toUpperCase()),
+              panMasked: maskDocumentNumber(leadPax.panNumber.trim().toUpperCase()),
+            },
+          });
+        }
+        if (leadPax.passportNumber?.trim()) {
+          await tx.customerTravelDocument.create({
+            data: {
+              customerId: customer.id,
+              documentType: 'PASSPORT',
+              documentNumberEncrypted: encryptSensitiveText(leadPax.passportNumber.trim().toUpperCase()),
+              documentNumberMasked: maskDocumentNumber(leadPax.passportNumber.trim().toUpperCase()),
+              firstName: leadPax.firstName || null,
+              lastName: leadPax.lastName || null,
+              fullNameOnDoc: `${leadPax.firstName || ''} ${leadPax.lastName || ''}`.trim() || submittedName,
+              gender: leadPax.gender || null,
+              dateOfBirth: leadPax.dateOfBirth ? new Date(leadPax.dateOfBirth) : null,
+              issuingCountry: leadPax.issuingCountry || null,
+              expiryDate: leadPax.passportExpiry ? new Date(leadPax.passportExpiry) : null,
+              ocrVerified: false,
+              verifiedByUserId: actor.id,
+              verifiedAt: new Date(),
+            },
+          });
+        }
+      }
+
+      const referenceId = generateFlightRef();
+      const createdLead = await tx.lead.create({
+        data: {
+          referenceId,
+          contactName: submittedName,
+          contactEmail: submittedEmail,
+          contactPhone: submittedPhone,
+          serviceType: 'FLIGHT',
+          stage: 'NEW',
+          priorityLevel: 'MEDIUM',
+          source: 'CRM_MANUAL',
+          customerId: customer.id,
+          assignedUserId: actor.id,
+          title: flightTitle,
+          origin: firstSeg.originAirport,
+          destination: lastSeg.destinationAirport,
+          travelStartDate: new Date(firstSeg.departureDate),
+          travelEndDate: data.tripType === 'ROUND_TRIP' && verifiedSegments[1] ? new Date(verifiedSegments[1].departureDate) : null,
+          passengerCount: paxTotal,
+          description: data.specialRequirements || `${flightTitle} | ${paxTotal} Pax | ${data.cabinClass}`,
+          flightDetail: {
+            create: {
+              tripType: data.tripType,
+              adultsCount: data.adultsCount,
+              childrenCount: data.childrenCount,
+              infantsCount: data.infantsCount,
+              cabinClass: data.cabinClass,
+              specialRequirements: data.specialRequirements || null,
+              mealPreferenceCode: input.mealPreference || null,
+              wheelchairAssistanceCode: input.wheelchairRequired ? 'WCHR' : null,
+              passengersJson: sanitizedPassengers.length > 0 ? (sanitizedPassengers as any) : undefined,
+              segments: {
+                create: verifiedSegments.map((seg, i) => ({
+                  segmentOrder: i + 1,
+                  originAirport: seg.originAirport,
+                  destinationAirport: seg.destinationAirport,
+                  departureDate: new Date(seg.departureDate),
+                  preferredTimeWindow: (seg as any).preferredTimeWindow || 'Anytime',
+                })),
+              },
+            },
+          },
+          activities: {
+            create: {
+              userId: actor.id,
+              activityType: 'INTERNAL_NOTE',
+              summary: 'Complete Flight Enquiry created in Admin CRM',
+              details: `Route: ${flightTitle}. Pax: ${paxTotal}. Created by ${actor.fullName}.`,
+            },
+          },
+        },
+      });
+
+      await tx.adminNotification.create({
+        data: {
+          leadId: createdLead.id,
+          referenceId: createdLead.referenceId,
+          serviceType: 'FLIGHT',
+          contactName: submittedName,
+          assignedUserId: actor.id,
+        },
+      });
+
+      return createdLead;
+    });
+
+    try {
+      revalidatePath('/admin/enquiries');
+      revalidatePath('/admin/leads');
+    } catch {
+      // Ignore outside request context
+    }
+
+    return {
+      success: true,
+      leadId: lead.id,
+      referenceId: lead.referenceId,
+    };
+  } catch (err: any) {
+    console.error('[createAdminFlightEnquiryAction Error]:', err);
+    return {
+      success: false,
+      error: err?.message || 'Failed to create flight enquiry.',
+    };
+  }
+}

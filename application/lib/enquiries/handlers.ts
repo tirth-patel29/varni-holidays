@@ -276,6 +276,17 @@ async function persistCustomerAndLeadAtomic<TLead extends { id: string; referenc
             ...(mergedInternalNotes ? { internalNotes: mergedInternalNotes } : {}),
           },
         });
+
+        await tx.adminNotification.create({
+          data: {
+            leadId: dbLead.id,
+            referenceId: dbLead.referenceId,
+            serviceType: (dbLead as any).serviceType || params.dedupCheck.serviceType,
+            contactName: submittedFullName || "Website Visitor",
+            assignedUserId: (dbLead as any).assignedUserId || null,
+          },
+        });
+
         return { customer: dbCustomer, lead: dbLead as unknown as TLead, deduplicated: false };
       });
       if (!txResult.deduplicated) {

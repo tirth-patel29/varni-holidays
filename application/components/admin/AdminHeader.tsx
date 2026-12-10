@@ -1,12 +1,16 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCrm } from '@/components/crm/CrmContext';
+import { formatServiceLabel } from '@/lib/crm/lead-labels';
 import {
   Search,
   Bell,
+  Volume2,
+  VolumeX,
+  CheckCheck,
   MapPin,
   Menu,
   ChevronDown,
@@ -48,8 +52,188 @@ export default function AdminHeader({
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
 
+  // Real-time New Enquiry Notifications + Sound Preference
+  const [notifications, setNotifications] = useState<Array<{
+    id: string;
+    leadId: string;
+    referenceId: string;
+    serviceType: string;
+    contactName: string;
+    createdAt: string;
+    isRead: boolean;
+  }>>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [soundEnabled, setSoundEnabled] = useState(false);
+  const [sseConnected, setSseConnected] = useState(false);
+  const seenIdsRef = useRef<Set<string>>(new Set());
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const soundEnabledRef = useRef(false);
+
   const profileMenuRef = useRef<HTMLDivElement>(null);
   const notifMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem('varni_notif_sound');
+      if (saved === 'on') setSoundEnabled(true);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const playNotificationChime = useCallback(() => {
+    if (!soundEnabledRef.current) return;
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = new AudioCtx();
+      }
+      const ctx = audioCtxRef.current;
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+      const now = ctx.currentTime;
+      const playTone = (freq: number, start: number, dur: number) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.exponentialRampToValueAtTime(0.14, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + dur);
+      };
+      playTone(880, now, 0.16);
+      playTone(1174.66, now + 0.14, 0.24);
+    } catch {
+      // Ignore audio restrictions if browser has not unlocked AudioContext yet
+    }
+  }, []);
+
+  const toggleSound = () => {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    soundEnabledRef.current = next;
+    try {
+      window.localStorage.setItem('varni_notif_sound', next ? 'on' : 'off');
+    } catch {
+      // Ignore
+    }
+    if (next) {
+      try {
+        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        if (AudioCtx && !audioCtxRef.current) {
+          audioCtxRef.current = new AudioCtx();
+        }
+        audioCtxRef.current?.resume().catch(() => {});
+        playNotificationChime();
+      } catch {
+        // Ignore
+      }
+    }
+  };
+
+  const fetchNotifications = useCallback(async (notifyOnNew = false) => {
+    try {
+      const res = await fetch('/api/admin/notifications', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      const list = Array.isArray(data.notifications) ? data.notifications : [];
+      let hasBrandNew = false;
+      for (const n of list) {
+        if (!seenIdsRef.current.has(n.id)) {
+          if (seenIdsRef.current.size > 0 && notifyOnNew && !n.isRead) {
+            hasBrandNew = true;
+          }
+          seenIdsRef.current.add(n.id);
+        }
+      }
+      setNotifications(list);
+      setUnreadCount(Number(data.unreadCount || 0));
+      if (hasBrandNew) {
+        playNotificationChime();
+      }
+    } catch {
+      // Ignore transient network failures
+    }
+  }, [playNotificationChime]);
+
+  useEffect(() => {
+    fetchNotifications(false);
+
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource('/api/admin/notifications/stream');
+      es.addEventListener('connected', () => setSseConnected(true));
+      es.addEventListener('new_enquiry', (evt) => {
+        try {
+          const item = JSON.parse((evt as MessageEvent).data);
+          if (!item?.id || seenIdsRef.current.has(item.id)) return;
+          seenIdsRef.current.add(item.id);
+          setNotifications((prev) => [item, ...prev.slice(0, 24)]);
+          setUnreadCount((c) => c + 1);
+          playNotificationChime();
+        } catch {
+          // Ignore malformed event
+        }
+      });
+      es.onerror = () => {
+        setSseConnected(false);
+      };
+    } catch {
+      setSseConnected(false);
+    }
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        fetchNotifications(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    // Lightweight fallback poll if SSE is disconnected
+    const fallbackTimer = setInterval(() => {
+      fetchNotifications(true);
+    }, 30000);
+
+    return () => {
+      es?.close();
+      document.removeEventListener('visibilitychange', onVisibility);
+      clearInterval(fallbackTimer);
+    };
+  }, [fetchNotifications, playNotificationChime]);
+
+  const handleOpenNotification = async (item: { id: string; leadId: string; isRead: boolean }) => {
+    setNotificationsOpen(false);
+    if (!item.isRead) {
+      setNotifications((prev) => prev.map((n) => (n.id === item.id ? { ...n, isRead: true } : n)));
+      setUnreadCount((c) => Math.max(0, c - 1));
+      fetch('/api/admin/notifications', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ notificationId: item.id }),
+      }).catch(() => {});
+    }
+    router.push(`/admin/leads/${item.leadId}`);
+  };
+
+  const handleMarkAllRead = async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    setUnreadCount(0);
+    await fetch('/api/admin/notifications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ markAll: true }),
+    }).catch(() => {});
+  };
 
   // Close menus when clicking outside
   useEffect(() => {
@@ -162,52 +346,113 @@ export default function AdminHeader({
             </div>
 
             {/* Notifications Dropdown */}
-            <div className="relative" ref={notifMenuRef}>
+            <div className="relative flex items-center gap-1.5" ref={notifMenuRef}>
+              <button
+                type="button"
+                onClick={toggleSound}
+                title={soundEnabled ? 'Mute enquiry alert sound' : 'Enable enquiry alert sound'}
+                aria-label={soundEnabled ? 'Mute enquiry alert sound' : 'Enable enquiry alert sound'}
+                className={`w-9 h-9 flex items-center justify-center border rounded-none transition-colors ${
+                  soundEnabled
+                    ? 'bg-[#FEF6E6] border-[#E9B95E] text-[#8F6111]'
+                    : 'bg-white border-[#E5E8ED] text-[#718096] hover:text-[#153650]'
+                }`}
+              >
+                {soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
+              </button>
+
               <button
                 type="button"
                 onClick={() => setNotificationsOpen(!notificationsOpen)}
                 className="relative w-9 h-9 flex items-center justify-center text-[#172B45] hover:bg-[#F4F6F9] border border-[#E5E8ED] rounded-none transition-colors"
-                title="Recent System Alerts"
+                title="Live Enquiry Notifications"
                 aria-label="Notifications"
               >
                 <Bell size={16} />
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-[#E9B95E] rounded-none ring-2 ring-[#FFFFFF]" />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-[#D54747] text-white text-[10px] font-bold flex items-center justify-center rounded-none">
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
               </button>
 
               {notificationsOpen && (
-                <div className="absolute right-0 mt-1.5 w-80 bg-[#FFFFFF] border border-[#E5E8ED] shadow-xl z-50 text-xs text-[#172B45] rounded-none animate-in fade-in duration-150">
+                <div className="absolute right-0 top-11 w-80 sm:w-96 bg-[#FFFFFF] border border-[#E5E8ED] shadow-xl z-50 text-xs text-[#172B45] rounded-none">
                   <div className="p-3 border-b border-[#E5E8ED] flex items-center justify-between bg-[#F8FAFC]">
-                    <span className="font-bold text-[#153650] uppercase tracking-wider text-[11px]">
-                      Operational Notifications
-                    </span>
-                    <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-[#153650] text-[#FFFFFF] rounded-none">
-                      Active
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-[#153650] uppercase tracking-wider text-[11px]">
+                        New Enquiries
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                          sseConnected ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'
+                        }`}
+                      >
+                        {sseConnected ? 'Live SSE' : 'Sync'}
+                      </span>
+                    </div>
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleMarkAllRead}
+                        className="text-[11px] font-semibold text-[#24689B] hover:underline inline-flex items-center gap-1"
+                      >
+                        <CheckCheck size={12} /> Mark all read
+                      </button>
+                    )}
                   </div>
-                  <div className="divide-y divide-[#E5E8ED] max-h-64 overflow-y-auto crm-scrollbar">
-                    <div className="p-3 hover:bg-[#F8FAFC] transition-colors">
-                      <p className="font-semibold text-[#153650] text-xs">New Flight Enquiry Logged</p>
-                      <p className="text-[11px] text-[#718096] mt-0.5">Suresh Patel • AMD → DXB • Round Trip</p>
-                      <span className="text-[10px] text-[#A0AEC0] mt-1 block">5 minutes ago</span>
-                    </div>
-                    <div className="p-3 hover:bg-[#F8FAFC] transition-colors">
-                      <p className="font-semibold text-[#153650] text-xs">Google Sheets Reconciled</p>
-                      <p className="text-[11px] text-[#718096] mt-0.5">Two-way audit worksheet updated.</p>
-                      <span className="text-[10px] text-[#A0AEC0] mt-1 block">22 minutes ago</span>
-                    </div>
-                    <div className="p-3 hover:bg-[#F8FAFC] transition-colors">
-                      <p className="font-semibold text-[#153650] text-xs">Booking Confirmed</p>
-                      <p className="text-[11px] text-[#718096] mt-0.5">Bhavik Joshi • Kerala 6N/7D Luxury • ₹76,700</p>
-                      <span className="text-[10px] text-[#A0AEC0] mt-1 block">1 hour ago</span>
-                    </div>
+
+                  <div className="divide-y divide-[#E5E8ED] max-h-72 overflow-y-auto crm-scrollbar">
+                    {notifications.length === 0 ? (
+                      <div className="p-5 text-center text-[#718096]">
+                        No recent enquiry notifications.
+                      </div>
+                    ) : (
+                      notifications.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleOpenNotification(item)}
+                          className={`w-full text-left p-3 hover:bg-[#F8FAFC] transition-colors flex items-start justify-between gap-2 ${
+                            !item.isRead ? 'bg-[#EBF3F9]/50' : ''
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              {!item.isRead && <span className="w-2 h-2 bg-[#24689B] shrink-0" />}
+                              <span className="font-mono font-bold text-[#153650] text-[11px]">
+                                {item.referenceId}
+                              </span>
+                              <span className="px-1.5 py-0.5 bg-slate-100 border border-[#E5E8ED] text-[9px] font-bold text-[#4A5568]">
+                                {formatServiceLabel(item.serviceType)}
+                              </span>
+                            </div>
+                            <p className="font-semibold text-[#002037] text-xs mt-1 truncate">
+                              {item.contactName}
+                            </p>
+                            <span className="text-[10px] text-[#718096] mt-0.5 block">
+                              {new Date(item.createdAt).toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                        </button>
+                      ))
+                    )}
                   </div>
-                  <div className="p-2 border-t border-[#E5E8ED] text-center bg-[#F8FAFC]">
+
+                  <div className="p-2 border-t border-[#E5E8ED] flex items-center justify-between bg-[#F8FAFC]">
+                    <button
+                      type="button"
+                      onClick={toggleSound}
+                      className="text-[11px] font-semibold text-[#153650] hover:underline"
+                    >
+                      {soundEnabled ? '🔊 Sound On' : '🔇 Enable Alert Sound'}
+                    </button>
                     <Link
-                      href="/admin/audit-logs"
+                      href="/admin/enquiries"
                       onClick={() => setNotificationsOpen(false)}
                       className="text-[11px] font-bold text-[#24689B] hover:text-[#153650]"
                     >
-                      View All Activity Logs →
+                      View All Enquiries →
                     </Link>
                   </div>
                 </div>

@@ -133,8 +133,8 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/#flights" className="hover:text-amber-300 hover:translate-x-1 transition-all inline-block">
-                  Flight Consultation
+                <Link href="/flights" className="hover:text-amber-300 hover:translate-x-1 transition-all inline-block">
+                  Book a Flight
                 </Link>
               </li>
               <li>
@@ -170,35 +170,47 @@ export default function Footer() {
             </ul>
           </div>
 
-          {/* Our Services */}
+          {/* Services */}
           <div className="lg:col-span-3 flex flex-col gap-3">
             <h4 className="font-headline text-lg font-bold text-white flex items-center gap-1.5 pb-1 border-b border-white/15 w-fit">
-              <span>Our Core Services</span>
+              <span>Services</span>
             </h4>
             <ul className="flex flex-col gap-2.5 text-sm text-slate-200 font-medium">
-              <li className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[18px] text-sky-400 shrink-0">flight</span>
-                <span>Domestic & Global Flight Routing</span>
+              <li>
+                <Link href="/flights" className="flex items-center gap-2 hover:text-amber-300 transition-colors">
+                  <span className="material-symbols-outlined text-[18px] text-sky-400 shrink-0">flight</span>
+                  <span>Book a Flight</span>
+                </Link>
               </li>
-              <li className="flex items-center gap-2">
-                <Palmtree size={17} className="text-emerald-400 shrink-0" />
-                <span>Kerala Backwaters & Hill Stations</span>
+              <li>
+                <Link href="/travel-insurance" className="flex items-center gap-2 hover:text-amber-300 transition-colors">
+                  <span className="material-symbols-outlined text-[18px] text-emerald-400 shrink-0">verified_user</span>
+                  <span>Travel Insurance</span>
+                </Link>
               </li>
-              <li className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[18px] text-amber-300 shrink-0">ac_unit</span>
-                <span>Kashmir Snow Valleys & Houseboats</span>
+              <li>
+                <Link href="/packages" className="flex items-center gap-2 hover:text-amber-300 transition-colors">
+                  <Palmtree size={17} className="text-emerald-400 shrink-0" />
+                  <span>Tour &amp; Holiday Packages</span>
+                </Link>
               </li>
-              <li className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[18px] text-amber-300 shrink-0">assignment_ind</span>
-                <span>Visa Documentation Guidance</span>
+              <li>
+                <Link href="/visa" className="flex items-center gap-2 hover:text-amber-300 transition-colors">
+                  <span className="material-symbols-outlined text-[18px] text-amber-300 shrink-0">assignment_ind</span>
+                  <span>Visa Assistance</span>
+                </Link>
               </li>
-              <li className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[18px] text-amber-400 shrink-0">temple_hindu</span>
-                <span>South India Temple Pilgrimages</span>
+              <li>
+                <Link href="/hotels" className="flex items-center gap-2 hover:text-amber-300 transition-colors">
+                  <span className="material-symbols-outlined text-[18px] text-amber-400 shrink-0">hotel</span>
+                  <span>Hotel Reservations</span>
+                </Link>
               </li>
-              <li className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[18px] text-sky-400 shrink-0">family_restroom</span>
-                <span>Custom Family Vacation Curations</span>
+              <li>
+                <Link href="/destinations" className="flex items-center gap-2 hover:text-amber-300 transition-colors">
+                  <span className="material-symbols-outlined text-[18px] text-sky-400 shrink-0">explore</span>
+                  <span>Custom Holiday Planner</span>
+                </Link>
               </li>
             </ul>
           </div>

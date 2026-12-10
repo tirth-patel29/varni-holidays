@@ -22,7 +22,9 @@ import {
 import { useCrm } from '@/components/crm/CrmContext';
 import { createFollowUpAction as createUnifiedFollowUpAction } from '@/app/actions/crm-unified';
 import { createManualBookingAction, recordPaymentAction } from '@/app/actions/phase3';
-import { submitFlightEnquiry, submitPackageEnquiry, submitVisaEnquiry } from '@/app/actions/enquiries';
+import { submitPackageEnquiry, submitVisaEnquiry } from '@/app/actions/enquiries';
+import { createAdminFlightEnquiryAction, AdminFlightPassengerInput } from '@/app/actions/admin-flight-enquiry';
+import CustomerQuickSearch, { QuickSearchCustomer } from '@/components/crm/CustomerQuickSearch';
 
 export type QuickActionType =
   | 'enquiry'
@@ -53,13 +55,49 @@ export default function QuickActionModal({
   // Form states
   // 1. Enquiry
   const [enquiryService, setEnquiryService] = useState<'FLIGHT' | 'PACKAGE' | 'VISA'>('FLIGHT');
+  const [selectedEnquiryCustomer, setSelectedEnquiryCustomer] = useState<QuickSearchCustomer | null>(null);
   const [enquiryName, setEnquiryName] = useState('');
   const [enquiryEmail, setEnquiryEmail] = useState('');
+  const [enquiryPhoneCode, setEnquiryPhoneCode] = useState('+91');
   const [enquiryPhone, setEnquiryPhone] = useState('');
   const [enquiryDest, setEnquiryDest] = useState('');
   const [enquiryDate, setEnquiryDate] = useState('');
   const [enquiryPax, setEnquiryPax] = useState('2');
   const [enquiryNotes, setEnquiryNotes] = useState('');
+
+  // Complete Flight Enquiry Fields
+  const [flightTripType, setFlightTripType] = useState<'ONE_WAY' | 'ROUND_TRIP' | 'MULTI_CITY'>('ROUND_TRIP');
+  const [flightCabin, setFlightCabin] = useState<'ECONOMY' | 'PREMIUM_ECONOMY' | 'BUSINESS' | 'FIRST'>('ECONOMY');
+  const [flightOrigin, setFlightOrigin] = useState('AMD - Ahmedabad');
+  const [flightDest, setFlightDest] = useState('');
+  const [flightDepartDate, setFlightDepartDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [flightReturnDate, setFlightReturnDate] = useState('');
+  const [extraSegments, setExtraSegments] = useState<Array<{ originAirport: string; destinationAirport: string; departureDate: string }>>([]);
+  const [flightAdults, setFlightAdults] = useState(1);
+  const [flightChildren, setFlightChildren] = useState(0);
+  const [flightInfants, setFlightInfants] = useState(0);
+  const [flightMeal, setFlightMeal] = useState('');
+  const [flightWheelchair, setFlightWheelchair] = useState(false);
+  const [showPassengerDetails, setShowPassengerDetails] = useState(true);
+  const [saveToTravelWallet, setSaveToTravelWallet] = useState(true);
+  const [flightPassengers, setFlightPassengers] = useState<AdminFlightPassengerInput[]>([
+    {
+      title: 'Mr',
+      gender: 'Male',
+      firstName: '',
+      lastName: '',
+      dateOfBirth: '',
+      passportNumber: '',
+      passportExpiry: '',
+      issuingCountry: 'India',
+      panNumber: '',
+      mealPreference: '',
+      frequentFlyerAirline: '',
+      frequentFlyerNumber: '',
+      specialAssistance: '',
+      wheelchairRequired: false,
+    },
+  ]);
 
   // 2. Follow-up
   const [followUpLeadId, setFollowUpLeadId] = useState('');
@@ -90,10 +128,38 @@ export default function QuickActionModal({
     setErrorMessage(null);
   };
 
+  const handleSelectEnquiryCustomer = (cust: QuickSearchCustomer | null) => {
+    setSelectedEnquiryCustomer(cust);
+    if (!cust) return;
+    setEnquiryName(cust.fullName);
+    setEnquiryPhoneCode(cust.phoneCountryCode || '+91');
+    setEnquiryPhone(cust.phoneNumber);
+    setEnquiryEmail(cust.email || '');
+    if (cust.mealPreference) setFlightMeal(cust.mealPreference);
+    if (cust.wheelchairRequired) setFlightWheelchair(true);
+    const parts = cust.fullName.trim().split(/\s+/);
+    setFlightPassengers((prev) => {
+      const next = [...prev];
+      if (next[0]) {
+        next[0] = {
+          ...next[0],
+          firstName: next[0].firstName || parts[0] || '',
+          lastName: next[0].lastName || parts.slice(1).join(' ') || '',
+          mealPreference: next[0].mealPreference || cust.mealPreference || '',
+          frequentFlyerAirline: next[0].frequentFlyerAirline || cust.frequentFlyerAirline || '',
+          frequentFlyerNumber: next[0].frequentFlyerNumber || cust.frequentFlyerNumber || '',
+          specialAssistance: next[0].specialAssistance || cust.specialAssistance || '',
+          wheelchairRequired: next[0].wheelchairRequired || Boolean(cust.wheelchairRequired),
+        };
+      }
+      return next;
+    });
+  };
+
   // Submit Quick Enquiry
   const handleEnquirySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!enquiryName || !enquiryPhone) {
+    if (!enquiryName.trim() || !enquiryPhone.trim()) {
       setErrorMessage('Full name and mobile number are required.');
       return;
     }
@@ -102,24 +168,42 @@ export default function QuickActionModal({
     try {
       let res: any;
       if (enquiryService === 'FLIGHT') {
-        res = await submitFlightEnquiry({
+        if (!flightOrigin.trim() || !flightDest.trim() || !flightDepartDate) {
+          setErrorMessage('Origin airport, destination airport, and departure date are required.');
+          setLoading(false);
+          return;
+        }
+        if (flightTripType === 'ROUND_TRIP' && !flightReturnDate) {
+          setErrorMessage('Return date is required for round-trip flight enquiries.');
+          setLoading(false);
+          return;
+        }
+        const segments = [
+          {
+            originAirport: flightOrigin.trim(),
+            destinationAirport: flightDest.trim(),
+            departureDate: flightDepartDate,
+          },
+          ...(flightTripType === 'MULTI_CITY' ? extraSegments.filter((s) => s.originAirport && s.destinationAirport && s.departureDate) : []),
+        ];
+        res = await createAdminFlightEnquiryAction({
+          selectedCustomerId: selectedEnquiryCustomer?.id || null,
           fullName: enquiryName.trim(),
           email: enquiryEmail.trim() || undefined,
-          phoneCountryCode: '+91',
+          phoneCountryCode: enquiryPhoneCode || '+91',
           phoneNumber: enquiryPhone.trim(),
-          tripType: 'ROUND_TRIP',
-          cabinClass: 'ECONOMY',
-          adultsCount: parseInt(enquiryPax) || 1,
-          childrenCount: 0,
-          infantsCount: 0,
-          segments: [
-            {
-              originAirport: 'AMD - Ahmedabad',
-              destinationAirport: enquiryDest.trim() || 'DXB - Dubai',
-              departureDate: enquiryDate || new Date().toISOString().split('T')[0],
-            },
-          ],
+          tripType: flightTripType,
+          cabinClass: flightCabin,
+          adultsCount: flightAdults,
+          childrenCount: flightChildren,
+          infantsCount: flightInfants,
+          segments,
+          returnDate: flightTripType === 'ROUND_TRIP' ? flightReturnDate : undefined,
+          mealPreference: flightMeal.trim() || undefined,
+          wheelchairRequired: flightWheelchair,
           specialRequirements: enquiryNotes.trim() || undefined,
+          passengers: flightPassengers.filter((p) => p.firstName.trim() || p.lastName.trim() || p.passportNumber?.trim() || p.panNumber?.trim()),
+          savePrimaryToTravelWallet: saveToTravelWallet,
         });
       } else if (enquiryService === 'PACKAGE') {
         res = await submitPackageEnquiry({
@@ -387,7 +471,7 @@ export default function QuickActionModal({
                     onClick={() => setEnquiryService('PACKAGE')}
                     className={`flex items-center justify-center gap-1.5 py-2 text-xs font-semibold border rounded-none transition-colors ${
                       enquiryService === 'PACKAGE'
-                        ? 'border-[#7E22CE] bg-[#FAF5FF] text-[#7E22CE]'
+                        ? 'border-[#C58A27] bg-[#FEF6E6] text-[#8F6111]'
                         : 'border-[#E5E8ED] bg-[#FFFFFF] text-[#667085] hover:bg-[#F9FAFB]'
                     }`}
                   >
@@ -409,7 +493,12 @@ export default function QuickActionModal({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <CustomerQuickSearch
+                selectedCustomer={selectedEnquiryCustomer}
+                onSelect={handleSelectEnquiryCustomer}
+              />
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-[#153650] mb-1">
                     Customer Full Name *
@@ -420,74 +509,471 @@ export default function QuickActionModal({
                     value={enquiryName}
                     onChange={(e) => setEnquiryName(e.target.value)}
                     placeholder="e.g. Rajesh Shah"
-                    className="w-full h-9 px-3 text-xs bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none focus:outline-none focus:border-[#24689B]"
+                    className="w-full h-9 px-3 text-xs bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#153650] mb-1">
                     Mobile / WhatsApp *
                   </label>
+                  <div className="flex gap-1">
+                    <input
+                      type="text"
+                      value={enquiryPhoneCode}
+                      onChange={(e) => setEnquiryPhoneCode(e.target.value)}
+                      className="w-14 h-9 px-2 text-xs font-mono bg-[#F8FAFC] border border-[#E5E8ED] text-[#172B45] rounded-none"
+                    />
+                    <input
+                      type="tel"
+                      required
+                      value={enquiryPhone}
+                      onChange={(e) => setEnquiryPhone(e.target.value)}
+                      placeholder="98250 12345"
+                      className="flex-1 h-9 px-3 text-xs bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#153650] mb-1">
+                    Customer Email (Optional)
+                  </label>
                   <input
-                    type="tel"
-                    required
-                    value={enquiryPhone}
-                    onChange={(e) => setEnquiryPhone(e.target.value)}
-                    placeholder="e.g. +91 98250 12345"
-                    className="w-full h-9 px-3 text-xs bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none focus:outline-none focus:border-[#24689B]"
+                    type="email"
+                    value={enquiryEmail}
+                    onChange={(e) => setEnquiryEmail(e.target.value)}
+                    placeholder="rajesh@example.com"
+                    className="w-full h-9 px-3 text-xs bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#153650] mb-1">
-                    Destination / Route
-                  </label>
-                  <input
-                    type="text"
-                    value={enquiryDest}
-                    onChange={(e) => setEnquiryDest(e.target.value)}
-                    placeholder="e.g. Dubai, Kerala, Singapore"
-                    className="w-full h-9 px-3 text-xs bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none focus:outline-none focus:border-[#24689B]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#153650] mb-1">
-                    Travel Date
-                  </label>
-                  <input
-                    type="date"
-                    value={enquiryDate}
-                    onChange={(e) => setEnquiryDate(e.target.value)}
-                    className="w-full h-9 px-3 text-xs bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none focus:outline-none focus:border-[#24689B]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#153650] mb-1">
-                    Passengers / Count
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={enquiryPax}
-                    onChange={(e) => setEnquiryPax(e.target.value)}
-                    className="w-full h-9 px-3 text-xs bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none focus:outline-none focus:border-[#24689B]"
-                  />
-                </div>
-              </div>
+              {enquiryService === 'FLIGHT' ? (
+                <div className="space-y-3 border border-[#E5E8ED] bg-[#FAFBFD] p-3.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#153650] mb-1">Trip Type *</label>
+                      <select
+                        value={flightTripType}
+                        onChange={(e) => setFlightTripType(e.target.value as any)}
+                        className="w-full h-9 px-2 text-xs bg-white border border-[#E5E8ED] rounded-none"
+                      >
+                        <option value="ONE_WAY">One Way</option>
+                        <option value="ROUND_TRIP">Round Trip</option>
+                        <option value="MULTI_CITY">Multi-City</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#153650] mb-1">Cabin Class *</label>
+                      <select
+                        value={flightCabin}
+                        onChange={(e) => setFlightCabin(e.target.value as any)}
+                        className="w-full h-9 px-2 text-xs bg-white border border-[#E5E8ED] rounded-none"
+                      >
+                        <option value="ECONOMY">Economy</option>
+                        <option value="PREMIUM_ECONOMY">Premium Economy</option>
+                        <option value="BUSINESS">Business</option>
+                        <option value="FIRST">First Class</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#153650] mb-1">Adults</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={20}
+                        value={flightAdults}
+                        onChange={(e) => setFlightAdults(Number(e.target.value) || 1)}
+                        className="w-full h-9 px-2 text-xs bg-white border border-[#E5E8ED] rounded-none"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <div>
+                        <label className="block text-[11px] font-bold text-[#153650] mb-1">Child</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={10}
+                          value={flightChildren}
+                          onChange={(e) => setFlightChildren(Number(e.target.value) || 0)}
+                          className="w-full h-9 px-2 text-xs bg-white border border-[#E5E8ED] rounded-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-[#153650] mb-1">Infant</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={5}
+                          value={flightInfants}
+                          onChange={(e) => setFlightInfants(Number(e.target.value) || 0)}
+                          className="w-full h-9 px-2 text-xs bg-white border border-[#E5E8ED] rounded-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#153650] mb-1">
-                  Customer Email (Optional)
-                </label>
-                <input
-                  type="email"
-                  value={enquiryEmail}
-                  onChange={(e) => setEnquiryEmail(e.target.value)}
-                  placeholder="rajesh@example.com"
-                  className="w-full h-9 px-3 text-xs bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none focus:outline-none focus:border-[#24689B]"
-                />
-              </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#153650] mb-1">Origin Airport *</label>
+                      <input
+                        type="text"
+                        required
+                        value={flightOrigin}
+                        onChange={(e) => setFlightOrigin(e.target.value)}
+                        placeholder="e.g. AMD - Ahmedabad"
+                        className="w-full h-9 px-2.5 text-xs bg-white border border-[#E5E8ED] rounded-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#153650] mb-1">Destination Airport *</label>
+                      <input
+                        type="text"
+                        required
+                        value={flightDest}
+                        onChange={(e) => setFlightDest(e.target.value)}
+                        placeholder="e.g. LHR - London"
+                        className="w-full h-9 px-2.5 text-xs bg-white border border-[#E5E8ED] rounded-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#153650] mb-1">Departure Date *</label>
+                      <input
+                        type="date"
+                        required
+                        value={flightDepartDate}
+                        onChange={(e) => setFlightDepartDate(e.target.value)}
+                        className="w-full h-9 px-2 text-xs bg-white border border-[#E5E8ED] rounded-none"
+                      />
+                    </div>
+                    {flightTripType === 'ROUND_TRIP' && (
+                      <div>
+                        <label className="block text-[11px] font-bold text-[#153650] mb-1">Return Date *</label>
+                        <input
+                          type="date"
+                          required
+                          value={flightReturnDate}
+                          onChange={(e) => setFlightReturnDate(e.target.value)}
+                          className="w-full h-9 px-2 text-xs bg-white border border-[#E5E8ED] rounded-none"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {flightTripType === 'MULTI_CITY' && (
+                    <div className="space-y-2 pt-1">
+                      {extraSegments.map((seg, idx) => (
+                        <div key={idx} className="grid grid-cols-3 gap-2">
+                          <input
+                            type="text"
+                            placeholder="From Airport"
+                            value={seg.originAirport}
+                            onChange={(e) => {
+                              const next = [...extraSegments];
+                              next[idx].originAirport = e.target.value;
+                              setExtraSegments(next);
+                            }}
+                            className="h-8 px-2 text-xs bg-white border border-[#E5E8ED]"
+                          />
+                          <input
+                            type="text"
+                            placeholder="To Airport"
+                            value={seg.destinationAirport}
+                            onChange={(e) => {
+                              const next = [...extraSegments];
+                              next[idx].destinationAirport = e.target.value;
+                              setExtraSegments(next);
+                            }}
+                            className="h-8 px-2 text-xs bg-white border border-[#E5E8ED]"
+                          />
+                          <input
+                            type="date"
+                            value={seg.departureDate}
+                            onChange={(e) => {
+                              const next = [...extraSegments];
+                              next[idx].departureDate = e.target.value;
+                              setExtraSegments(next);
+                            }}
+                            className="h-8 px-2 text-xs bg-white border border-[#E5E8ED]"
+                          />
+                        </div>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExtraSegments((prev) => [
+                            ...prev,
+                            { originAirport: '', destinationAirport: '', departureDate: flightDepartDate },
+                          ])
+                        }
+                        className="text-[11px] font-bold text-[#24689B] hover:underline"
+                      >
+                        + Add Multi-City Segment
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#153650] mb-1">Meal Preference</label>
+                      <input
+                        type="text"
+                        value={flightMeal}
+                        onChange={(e) => setFlightMeal(e.target.value)}
+                        placeholder="e.g. Vegetarian (VGML) / Jain"
+                        className="w-full h-9 px-2.5 text-xs bg-white border border-[#E5E8ED] rounded-none"
+                      />
+                    </div>
+                    <label className="flex items-center gap-2 text-xs font-semibold text-[#153650] pt-4 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={flightWheelchair}
+                        onChange={(e) => setFlightWheelchair(e.target.checked)}
+                      />
+                      <span>Wheelchair / Special Mobility Assistance</span>
+                    </label>
+                  </div>
+
+                  {/* Passenger Details */}
+                  <div className="border-t border-[#E5E8ED] pt-2.5 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() => setShowPassengerDetails((v) => !v)}
+                        className="text-[11px] font-bold uppercase tracking-wider text-[#24689B] hover:underline"
+                      >
+                        {showPassengerDetails ? '▼' : '▶'} Passenger Details ({flightPassengers.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFlightPassengers((prev) => [
+                            ...prev,
+                            {
+                              title: 'Mr',
+                              gender: 'Male',
+                              firstName: '',
+                              lastName: '',
+                              dateOfBirth: '',
+                              passportNumber: '',
+                              passportExpiry: '',
+                              issuingCountry: 'India',
+                              panNumber: '',
+                              mealPreference: flightMeal,
+                              frequentFlyerAirline: '',
+                              frequentFlyerNumber: '',
+                              specialAssistance: '',
+                              wheelchairRequired: false,
+                            },
+                          ])
+                        }
+                        className="text-[11px] font-bold text-[#168653] hover:underline"
+                      >
+                        + Add Passenger
+                      </button>
+                    </div>
+
+                    {showPassengerDetails && (
+                      <div className="space-y-2.5">
+                        {flightPassengers.map((pax, idx) => (
+                          <div key={idx} className="p-2.5 bg-white border border-[#E5E8ED] space-y-2">
+                            <div className="flex items-center justify-between text-[10px] font-bold uppercase text-[#718096]">
+                              <span>Passenger {idx + 1}</span>
+                              {flightPassengers.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setFlightPassengers((prev) => prev.filter((_, i) => i !== idx))}
+                                  className="text-[#D54747] hover:underline"
+                                >
+                                  Remove
+                                </button>
+                              )}
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                              <select
+                                value={pax.title || 'Mr'}
+                                onChange={(e) => {
+                                  const next = [...flightPassengers];
+                                  next[idx] = { ...next[idx], title: e.target.value };
+                                  setFlightPassengers(next);
+                                }}
+                                className="h-8 px-2 text-xs border border-[#E5E8ED]"
+                              >
+                                <option value="Mr">Mr</option>
+                                <option value="Mrs">Mrs</option>
+                                <option value="Ms">Ms</option>
+                                <option value="Master">Master</option>
+                                <option value="Miss">Miss</option>
+                              </select>
+                              <select
+                                value={pax.gender || 'Male'}
+                                onChange={(e) => {
+                                  const next = [...flightPassengers];
+                                  next[idx] = { ...next[idx], gender: e.target.value };
+                                  setFlightPassengers(next);
+                                }}
+                                className="h-8 px-2 text-xs border border-[#E5E8ED]"
+                              >
+                                <option value="Male">Male</option>
+                                <option value="Female">Female</option>
+                                <option value="Other">Other</option>
+                              </select>
+                              <input
+                                type="text"
+                                placeholder="First Name"
+                                value={pax.firstName}
+                                onChange={(e) => {
+                                  const next = [...flightPassengers];
+                                  next[idx] = { ...next[idx], firstName: e.target.value };
+                                  setFlightPassengers(next);
+                                }}
+                                className="h-8 px-2 text-xs border border-[#E5E8ED]"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Last Name"
+                                value={pax.lastName}
+                                onChange={(e) => {
+                                  const next = [...flightPassengers];
+                                  next[idx] = { ...next[idx], lastName: e.target.value };
+                                  setFlightPassengers(next);
+                                }}
+                                className="h-8 px-2 text-xs border border-[#E5E8ED]"
+                              />
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                              <input
+                                type="date"
+                                title="Date of Birth"
+                                value={pax.dateOfBirth || ''}
+                                onChange={(e) => {
+                                  const next = [...flightPassengers];
+                                  next[idx] = { ...next[idx], dateOfBirth: e.target.value };
+                                  setFlightPassengers(next);
+                                }}
+                                className="h-8 px-2 text-xs border border-[#E5E8ED]"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Passport No."
+                                value={pax.passportNumber || ''}
+                                onChange={(e) => {
+                                  const next = [...flightPassengers];
+                                  next[idx] = { ...next[idx], passportNumber: e.target.value };
+                                  setFlightPassengers(next);
+                                }}
+                                className="h-8 px-2 text-xs font-mono border border-[#E5E8ED]"
+                              />
+                              <input
+                                type="date"
+                                title="Passport Expiry"
+                                value={pax.passportExpiry || ''}
+                                onChange={(e) => {
+                                  const next = [...flightPassengers];
+                                  next[idx] = { ...next[idx], passportExpiry: e.target.value };
+                                  setFlightPassengers(next);
+                                }}
+                                className="h-8 px-2 text-xs border border-[#E5E8ED]"
+                              />
+                              <input
+                                type="text"
+                                placeholder="PAN (e.g. ABCDE1234F)"
+                                value={pax.panNumber || ''}
+                                onChange={(e) => {
+                                  const next = [...flightPassengers];
+                                  next[idx] = { ...next[idx], panNumber: e.target.value.toUpperCase() };
+                                  setFlightPassengers(next);
+                                }}
+                                className="h-8 px-2 text-xs font-mono border border-[#E5E8ED]"
+                              />
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <input
+                                type="text"
+                                placeholder="Frequent Flyer Airline"
+                                value={pax.frequentFlyerAirline || ''}
+                                onChange={(e) => {
+                                  const next = [...flightPassengers];
+                                  next[idx] = { ...next[idx], frequentFlyerAirline: e.target.value };
+                                  setFlightPassengers(next);
+                                }}
+                                className="h-8 px-2 text-xs border border-[#E5E8ED]"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Frequent Flyer Number"
+                                value={pax.frequentFlyerNumber || ''}
+                                onChange={(e) => {
+                                  const next = [...flightPassengers];
+                                  next[idx] = { ...next[idx], frequentFlyerNumber: e.target.value };
+                                  setFlightPassengers(next);
+                                }}
+                                className="h-8 px-2 text-xs font-mono border border-[#E5E8ED]"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Special Assistance / Seat"
+                                value={pax.specialAssistance || ''}
+                                onChange={(e) => {
+                                  const next = [...flightPassengers];
+                                  next[idx] = { ...next[idx], specialAssistance: e.target.value };
+                                  setFlightPassengers(next);
+                                }}
+                                className="h-8 px-2 text-xs border border-[#E5E8ED]"
+                              />
+                            </div>
+                          </div>
+                        ))}
+                        <label className="flex items-center gap-2 text-[11px] font-semibold text-[#153650] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={saveToTravelWallet}
+                            onChange={(e) => setSaveToTravelWallet(e.target.checked)}
+                          />
+                          <span>Encrypt &amp; save primary passenger Passport / PAN to Customer Travel Wallet</span>
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#153650] mb-1">
+                      Destination / Route
+                    </label>
+                    <input
+                      type="text"
+                      value={enquiryDest}
+                      onChange={(e) => setEnquiryDest(e.target.value)}
+                      placeholder="e.g. Dubai, Kerala, Singapore"
+                      className="w-full h-9 px-3 text-xs bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#153650] mb-1">
+                      Travel Date
+                    </label>
+                    <input
+                      type="date"
+                      value={enquiryDate}
+                      onChange={(e) => setEnquiryDate(e.target.value)}
+                      className="w-full h-9 px-3 text-xs bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#153650] mb-1">
+                      Passengers / Count
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={enquiryPax}
+                      onChange={(e) => setEnquiryPax(e.target.value)}
+                      className="w-full h-9 px-3 text-xs bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none"
+                    />
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-[#153650] mb-1">

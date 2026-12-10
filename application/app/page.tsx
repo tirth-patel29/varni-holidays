@@ -1,7 +1,6 @@
 import React from "react";
 import Image from "next/image";
 import Link from "next/link";
-import FlightSearchSection from "@/components/FlightSearchSection";
 import DynamicPricingCalculator from "@/components/DynamicPricingCalculator";
 import VisaEnquirySection from "@/components/VisaEnquirySection";
 import { COMPANY_CONTACT } from "@/lib/config/contact";
@@ -161,12 +160,7 @@ export default function HomePage() {
       </section>
 
       {/* ==================================================== */}
-      {/* SECTION 2: FLIGHT SEARCH & ENQUIRY MODULE            */}
-      {/* ==================================================== */}
-      <FlightSearchSection />
-
-      {/* ==================================================== */}
-      {/* SECTION 3: KERALA 6N7D & DYNAMIC PRICING ENGINE      */}
+      {/* SECTION 2: KERALA 6N7D & DYNAMIC PRICING ENGINE      */}
       {/* ==================================================== */}
       <section id="packages" className="w-full max-w-[1380px] mx-auto px-4 md:px-8 py-12 scroll-mt-24">
         <div className="text-center max-w-2xl mx-auto mb-8">
@@ -285,13 +279,13 @@ export default function HomePage() {
                 </p>
                 <div className="flex items-center justify-between pt-2 border-t border-surface-sand-tint">
                   <span className="text-xs font-bold text-secondary">{dest.price}</span>
-                  <a
-                    href="#flights"
+                  <Link
+                    href="/contact"
                     className="text-xs font-bold text-primary inline-flex items-center gap-1 hover:text-secondary"
                   >
                     <span>Enquire</span>
                     <span className="material-symbols-outlined text-[16px]">east</span>
-                  </a>
+                  </Link>
                 </div>
               </div>
             </div>

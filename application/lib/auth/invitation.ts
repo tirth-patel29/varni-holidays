@@ -354,11 +354,11 @@ export async function createEmployeeInvitation(
   if (roleCode === 'OWNER') {
     return { success: false, error: 'Owner accounts cannot be created via invitation.' };
   }
-  if (roleCode === 'SUPER_ADMIN' && actorUser.role !== 'OWNER' && actorUser.role !== 'SUPER_ADMIN') {
-    return { success: false, error: 'Only an Owner or Super Administrator can invite a Super Administrator.' };
+  if (roleCode === 'SUPER_ADMIN' && actorUser.role !== 'SUPER_ADMIN') {
+    return { success: false, error: 'Only a Super Administrator can invite a Super Administrator.' };
   }
-  if (roleCode === 'ADMIN' && actorUser.role !== 'OWNER' && actorUser.role !== 'SUPER_ADMIN' && actorUser.role !== 'ADMIN') {
-    return { success: false, error: 'You do not have permission to invite an Operations Administrator.' };
+  if (roleCode === 'ADMIN' && actorUser.role !== 'SUPER_ADMIN' && actorUser.role !== 'ADMIN') {
+    return { success: false, error: 'You do not have permission to invite an Admin.' };
   }
 
   try {

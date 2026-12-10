@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import PageHeader from '@/components/admin/PageHeader';
 import RoleSelectorDropdown from '@/components/admin/RoleSelectorDropdown';
+import { useCrm } from '@/components/crm/CrmContext';
 import {
   getEmployeesListAction,
   inviteEmployeeAction,
@@ -37,6 +38,8 @@ import {
 } from 'lucide-react';
 
 export default function StaffManagementPage() {
+  const { currentUser } = useCrm();
+  const isSuperAdmin = currentUser.role === 'SUPER_ADMIN';
   const [employees, setEmployees] = useState<any[]>([]);
   const [pendingInvitations, setPendingInvitations] = useState<any[]>([]);
   const [roles, setRoles] = useState<readonly any[]>([]);
@@ -53,7 +56,7 @@ export default function StaffManagementPage() {
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const [inviteFullName, setInviteFullName] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRoleCode, setInviteRoleCode] = useState('SALES_EXECUTIVE');
+  const [inviteRoleCode, setInviteRoleCode] = useState('TRAVEL_SPECIALIST');
   const [inviteSubmitting, setInviteSubmitting] = useState(false);
   const [inviteSuccessData, setInviteSuccessData] = useState<{
     message: string;
@@ -373,28 +376,34 @@ export default function StaffManagementPage() {
                           {emp.lastLoginAt ? new Date(emp.lastLoginAt).toLocaleDateString() : 'Never'}
                         </td>
                         <td className="px-4 py-3 text-right space-x-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditUserModal(emp);
-                              setEditRoleCode(emp.roleCode);
-                            }}
-                            className="px-2 py-1 text-[11px] font-semibold text-[#153650] hover:bg-[#F1F5F9] border border-[#CBD5E1]"
-                          >
-                            Edit Role
-                          </button>
-                          {emp.roleCode !== 'OWNER' && (
-                            <button
-                              type="button"
-                              onClick={() => handleToggleStatus(emp)}
-                              className={`px-2 py-1 text-[11px] font-semibold border ${
-                                emp.status === 'ACTIVE'
-                                  ? 'text-[#DC2626] border-[#FECACA] hover:bg-[#FEF2F2]'
-                                  : 'text-[#168653] border-[#BCF0DA] hover:bg-[#DEF7EC]'
-                              }`}
-                            >
-                              {emp.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
-                            </button>
+                          {isSuperAdmin ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditUserModal(emp);
+                                  setEditRoleCode(emp.roleCode);
+                                }}
+                                className="px-2 py-1 text-[11px] font-semibold text-[#153650] hover:bg-[#F1F5F9] border border-[#CBD5E1]"
+                              >
+                                Edit Role
+                              </button>
+                              {emp.roleCode !== 'OWNER' && emp.roleCode !== 'SUPER_ADMIN' && emp.id !== currentUser.id && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleStatus(emp)}
+                                  className={`px-2 py-1 text-[11px] font-semibold border ${
+                                    emp.status === 'ACTIVE'
+                                      ? 'text-[#DC2626] border-[#FECACA] hover:bg-[#FEF2F2]'
+                                      : 'text-[#168653] border-[#BCF0DA] hover:bg-[#DEF7EC]'
+                                  }`}
+                                >
+                                  {emp.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
+                                </button>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-[11px] text-[#718096]">View Only</span>
                           )}
                         </td>
                       </tr>
@@ -687,14 +696,11 @@ export default function StaffManagementPage() {
                     label="Role & Operational Boundary"
                     value={inviteRoleCode}
                     onChange={(newCode) => setInviteRoleCode(newCode)}
-                    allowedRoles={[
-                      'SUPER_ADMIN',
-                      'ADMIN',
-                      'SALES_MANAGER',
-                      'SALES_EXECUTIVE',
-                      'OPERATIONS_MANAGER',
-                      'OPERATIONS_EXECUTIVE',
-                    ]}
+                    allowedRoles={
+                      isSuperAdmin
+                        ? ['SUPER_ADMIN', 'ADMIN', 'SALES', 'TRAVEL_SPECIALIST']
+                        : ['ADMIN', 'SALES', 'TRAVEL_SPECIALIST']
+                    }
                   />
                 </div>
 
@@ -748,14 +754,7 @@ export default function StaffManagementPage() {
                   label="Select Role"
                   value={editRoleCode}
                   onChange={(newCode) => setEditRoleCode(newCode)}
-                  allowedRoles={[
-                    'SUPER_ADMIN',
-                    'ADMIN',
-                    'SALES_MANAGER',
-                    'SALES_EXECUTIVE',
-                    'OPERATIONS_MANAGER',
-                    'OPERATIONS_EXECUTIVE',
-                  ]}
+                  allowedRoles={['SUPER_ADMIN', 'ADMIN', 'SALES', 'TRAVEL_SPECIALIST']}
                 />
               </div>
 

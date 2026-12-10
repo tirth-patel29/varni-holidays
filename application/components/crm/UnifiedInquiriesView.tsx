@@ -443,9 +443,18 @@ export default function UnifiedInquiriesView({
                       </span>
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap">
-                      <div className="font-semibold text-slate-800">
-                        {item.contactName || item.customer?.fullName || 'Unknown'}
-                      </div>
+                      {item.customer?.id ? (
+                        <Link
+                          href={`/admin/customers/${item.customer.id}`}
+                          className="font-semibold text-[#153650] hover:text-[#24689B] hover:underline"
+                        >
+                          {item.contactName || item.customer?.fullName || 'Unknown'}
+                        </Link>
+                      ) : (
+                        <div className="font-semibold text-slate-800">
+                          {item.contactName || item.customer?.fullName || 'Unknown'}
+                        </div>
+                      )}
                       <div className="font-mono text-[11px] text-slate-500 mt-0.5">{phone}</div>
                     </td>
                     <td className="py-2.5 px-3 max-w-[230px]">

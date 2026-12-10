@@ -1,13 +1,18 @@
 export type UserRoleCode =
   | 'SUPER_ADMIN'
   | 'ADMIN'
+  | 'SALES'
+  | 'TRAVEL_SPECIALIST';
+
+export type LegacyOrCanonicalRoleCode =
+  | UserRoleCode
+  | 'OWNER'
   | 'MANAGER'
   | 'FLIGHTS_AGENT'
   | 'PACKAGES_AGENT'
   | 'VISA_AGENT'
   | 'ACCOUNTANT'
   | 'OPERATIONS'
-  | 'OWNER'
   | 'SALES_MANAGER'
   | 'SALES_EXECUTIVE'
   | 'OPERATIONS_MANAGER'

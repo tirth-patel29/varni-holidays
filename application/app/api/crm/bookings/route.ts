@@ -10,7 +10,6 @@ export async function GET() {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   if (
-    user.role !== 'OWNER' &&
     user.role !== 'SUPER_ADMIN' &&
     !hasPermission(user.permissions, 'bookings.view')
   ) {

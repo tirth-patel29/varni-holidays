@@ -45,7 +45,7 @@ const DEFAULT_FALLBACK_USER: UserSession = {
   id: '',
   email: '',
   fullName: 'Authenticating...',
-  role: 'SALES_EXECUTIVE',
+  role: 'TRAVEL_SPECIALIST',
   servicePermissions: ['FLIGHT', 'PACKAGE', 'VISA', 'GENERAL'],
   canViewSupplierCosts: false,
   canApprovePricing: false,
@@ -160,7 +160,7 @@ export function CrmProvider({
     };
   }, [initialAuthUser, initialStaffList]);
 
-  const isSuperAdmin = currentUser.role === 'OWNER' || (currentUser.role as any) === 'SUPER_ADMIN';
+  const isSuperAdmin = currentUser.role === 'SUPER_ADMIN';
   const isAdmin = isSuperAdmin || currentUser.role === 'ADMIN';
 
   const setCurrentUserId = (id: string) => {

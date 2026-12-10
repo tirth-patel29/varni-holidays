@@ -93,16 +93,17 @@ function AdminSidebarInner({
   const currentService = searchParams?.get('service') || null;
   const currentTab = searchParams?.get('tab') || null;
 
-  const isExecutiveOrAdmin = ['OWNER', 'SUPER_ADMIN', 'ADMIN'].includes(currentUser.role as string);
-  const isManagerOrAbove =
-    isExecutiveOrAdmin ||
-    ['MANAGER', 'SALES_MANAGER', 'OPERATIONS_MANAGER'].includes(currentUser.role as string);
-  const isFinanceOrAdmin = isExecutiveOrAdmin || currentUser.role === ('ACCOUNTANT' as string);
-  const canSeeUsers = Boolean(currentUser.canManageUsers) || isExecutiveOrAdmin;
-  const canSeeAudit = Boolean(currentUser.canViewAuditLogs) || isExecutiveOrAdmin;
-  const canSeeMerge = Boolean(currentUser.canMergeCustomers) || isExecutiveOrAdmin;
+  const roleStr = (currentUser.role as string) || 'TRAVEL_SPECIALIST';
+  const isSuperAdmin = roleStr === 'SUPER_ADMIN' || roleStr === 'OWNER';
+  const isAdminOrAbove = isSuperAdmin || roleStr === 'ADMIN' || roleStr === 'OPERATIONS_MANAGER';
+  const isSalesOrAbove = isAdminOrAbove || roleStr === 'SALES' || roleStr === 'SALES_MANAGER' || roleStr === 'ACCOUNTANT';
+  const isTravelSpecialistOnly = !isSalesOrAbove;
 
-  // Role-filtered 7-Category Navigation Hierarchy (no duplicate entries)
+  const canSeeUsers = isAdminOrAbove;
+  const canSeeAudit = isAdminOrAbove || Boolean(currentUser.canViewAuditLogs);
+  const canSeeMerge = isAdminOrAbove || Boolean(currentUser.canMergeCustomers);
+
+  // 4-Role Filtered Navigation Hierarchy (TRAVEL_SPECIALIST sees ONLY Overview, Bookings, Inquiries)
   const rawCategories: NavCategory[] = [
     {
       id: 'overview',
@@ -111,42 +112,42 @@ function AdminSidebarInner({
       defaultHref: '/admin',
       children: [
         { label: 'Business Overview', href: '/admin' },
-        { label: 'Staff Tasks', href: '/admin/tasks' },
-        { label: 'Priority Inbox', href: '/admin?tab=inbox' },
-        { label: 'Recent Activity', href: '/admin?tab=activity' },
+        { label: 'Staff Tasks', href: '/admin/tasks', requiredPermission: !isTravelSpecialistOnly },
+        { label: 'Priority Inbox', href: '/admin?tab=inbox', requiredPermission: !isTravelSpecialistOnly },
+        { label: 'Recent Activity', href: '/admin?tab=activity', requiredPermission: !isTravelSpecialistOnly },
       ],
     },
     {
       id: 'crm',
-      label: 'Customers & CRM',
+      label: isTravelSpecialistOnly ? 'Inquiries' : 'Customers & CRM',
       icon: Users,
       defaultHref: '/admin/enquiries',
       children: [
         { label: 'All Enquiries', href: '/admin/enquiries' },
         { label: 'Lead Pipeline', href: '/admin/leads' },
-        { label: 'All Customers', href: '/admin/customers' },
-        { label: 'Unified Inbox', href: '/admin/inbox' },
-        { label: 'WP Leads', href: '/admin/wp-leads' },
-        { label: 'Follow-ups & Reminders', href: '/admin/follow-ups' },
-        { label: 'Customer Segments', href: '/admin/customers/segments' },
+        { label: 'All Customers', href: '/admin/customers', requiredPermission: !isTravelSpecialistOnly },
+        { label: 'Unified Inbox', href: '/admin/inbox', requiredPermission: !isTravelSpecialistOnly },
+        { label: 'WP Leads', href: '/admin/wp-leads', requiredPermission: !isTravelSpecialistOnly },
+        { label: 'Follow-ups & Reminders', href: '/admin/follow-ups', requiredPermission: !isTravelSpecialistOnly },
+        { label: 'Customer Segments', href: '/admin/customers/segments', requiredPermission: !isTravelSpecialistOnly },
       ],
     },
     {
       id: 'bookings',
-      label: 'Bookings & Operations',
+      label: isTravelSpecialistOnly ? 'Bookings' : 'Bookings & Operations',
       icon: BookmarkCheck,
       defaultHref: '/admin/bookings',
       children: [
         { label: 'All Bookings', href: '/admin/bookings' },
-        { label: 'Flight Bookings', href: '/admin/bookings/flights' },
-        { label: 'Flight Hold Queue', href: '/admin/bookings/flights/hold-queue' },
-        { label: 'Issuance Reminders', href: '/admin/bookings/flights/reminders' },
-        { label: 'Hotel Bookings', href: '/admin/bookings?service=HOTEL' },
-        { label: 'Tour Package Bookings', href: '/admin/bookings?service=PACKAGE' },
-        { label: 'Visa Applications', href: '/admin/bookings?service=VISA' },
-        { label: 'Travel Insurance', href: '/admin/bookings?service=INSURANCE' },
-        { label: 'Upcoming Departures', href: '/admin/operations/departures' },
-        { label: 'Booking Calendar', href: '/admin/operations/calendar' },
+        { label: 'Flight Bookings', href: '/admin/bookings/flights', requiredPermission: !isTravelSpecialistOnly },
+        { label: 'Flight Hold Queue', href: '/admin/bookings/flights/hold-queue', requiredPermission: !isTravelSpecialistOnly },
+        { label: 'Issuance Reminders', href: '/admin/bookings/flights/reminders', requiredPermission: !isTravelSpecialistOnly },
+        { label: 'Hotel Bookings', href: '/admin/bookings?service=HOTEL', requiredPermission: !isTravelSpecialistOnly },
+        { label: 'Tour Package Bookings', href: '/admin/bookings?service=PACKAGE', requiredPermission: !isTravelSpecialistOnly },
+        { label: 'Visa Applications', href: '/admin/bookings?service=VISA', requiredPermission: !isTravelSpecialistOnly },
+        { label: 'Travel Insurance', href: '/admin/bookings?service=INSURANCE', requiredPermission: !isTravelSpecialistOnly },
+        { label: 'Upcoming Departures', href: '/admin/operations/departures', requiredPermission: !isTravelSpecialistOnly },
+        { label: 'Booking Calendar', href: '/admin/operations/calendar', requiredPermission: !isTravelSpecialistOnly },
       ],
     },
     {
@@ -154,13 +155,14 @@ function AdminSidebarInner({
       label: 'Sales & Finance',
       icon: CreditCard,
       defaultHref: '/admin/quotations',
+      requiredPermission: isSalesOrAbove,
       children: [
         { label: 'Quotations', href: '/admin/quotations' },
-        { label: 'Invoices', href: '/admin/invoices', requiredPermission: isFinanceOrAdmin || isManagerOrAbove },
-        { label: 'Payments', href: '/admin/payments', requiredPermission: isFinanceOrAdmin || isManagerOrAbove },
-        { label: 'Pending Payments', href: '/admin/payments/pending', requiredPermission: isFinanceOrAdmin || isManagerOrAbove },
-        { label: 'Revenue Overview', href: '/admin/finance/revenue', requiredPermission: isFinanceOrAdmin },
-        { label: 'Financial Transactions', href: '/admin/finance/transactions', requiredPermission: isFinanceOrAdmin },
+        { label: 'Invoices', href: '/admin/invoices' },
+        { label: 'Payments', href: '/admin/payments' },
+        { label: 'Pending Payments', href: '/admin/payments/pending' },
+        { label: 'Revenue Overview', href: '/admin/finance/revenue' },
+        { label: 'Financial Transactions', href: '/admin/finance/transactions' },
       ],
     },
     {
@@ -168,15 +170,16 @@ function AdminSidebarInner({
       label: 'Communications',
       icon: MessageSquare,
       defaultHref: '/admin/communications/visa',
+      requiredPermission: isSalesOrAbove,
       children: [
         { label: 'Visa Management', href: '/admin/communications/visa' },
-        { label: 'Visa Email Templates', href: '/admin/communications/visa/templates' },
+        { label: 'Visa Email Templates', href: '/admin/communications/visa/templates', requiredPermission: isAdminOrAbove },
         { label: 'Communication History', href: '/admin/communications' },
         { label: 'Email Records', href: '/admin/communications/emails' },
         { label: 'WhatsApp Records', href: '/admin/communications/whatsapp' },
         { label: 'Call Logs', href: '/admin/communications/calls' },
-        { label: 'Templates', href: '/admin/communications/templates' },
-        { label: 'Newsletter Subscribers', href: '/admin/subscribers', requiredPermission: isManagerOrAbove },
+        { label: 'Templates', href: '/admin/communications/templates', requiredPermission: isAdminOrAbove },
+        { label: 'Newsletter Subscribers', href: '/admin/subscribers', requiredPermission: isAdminOrAbove },
       ],
     },
     {
@@ -184,14 +187,14 @@ function AdminSidebarInner({
       label: 'Reports & Analytics',
       icon: BarChart3,
       defaultHref: '/admin/reports',
-      requiredPermission: isManagerOrAbove || isFinanceOrAdmin,
+      requiredPermission: isAdminOrAbove,
       children: [
         { label: 'Business Performance', href: '/admin/reports' },
         { label: 'Enquiry Analytics', href: '/admin/reports/enquiries' },
         { label: 'Sales Analytics', href: '/admin/reports/sales' },
         { label: 'Booking Analytics', href: '/admin/reports/bookings' },
-        { label: 'Revenue Reports', href: '/admin/reports/revenue', requiredPermission: isFinanceOrAdmin },
-        { label: 'Employee Performance', href: '/admin/reports/employees', requiredPermission: isManagerOrAbove },
+        { label: 'Revenue Reports', href: '/admin/reports/revenue' },
+        { label: 'Employee Performance', href: '/admin/reports/employees' },
         { label: 'Customer Insights', href: '/admin/reports/customers' },
       ],
     },
@@ -200,15 +203,16 @@ function AdminSidebarInner({
       label: 'Settings & Packages',
       icon: Settings,
       defaultHref: '/admin/packages',
+      requiredPermission: isSalesOrAbove,
       children: [
         { label: 'Package Builder & Catalog', href: '/admin/packages' },
         { label: 'Team Members', href: '/admin/users', requiredPermission: canSeeUsers },
-        { label: 'Security & Sessions', href: '/admin/settings/security', requiredPermission: isExecutiveOrAdmin },
-        { label: 'Roles & Permissions', href: '/admin/settings/roles', requiredPermission: canSeeUsers },
-        { label: 'Business Profile', href: '/admin/settings/profile', requiredPermission: isExecutiveOrAdmin },
-        { label: 'Email Configuration', href: '/admin/settings/email', requiredPermission: isExecutiveOrAdmin },
-        { label: 'WhatsApp Configuration', href: '/admin/settings/whatsapp', requiredPermission: isExecutiveOrAdmin },
-        { label: 'Google Sheets Integration', href: '/admin/google-sheets', requiredPermission: isExecutiveOrAdmin },
+        { label: 'Security & Sessions', href: '/admin/settings/security', requiredPermission: isSuperAdmin },
+        { label: 'Roles & Permissions', href: '/admin/settings/roles', requiredPermission: isSuperAdmin },
+        { label: 'Business Profile', href: '/admin/settings/profile', requiredPermission: isAdminOrAbove },
+        { label: 'Email Configuration', href: '/admin/settings/email', requiredPermission: isAdminOrAbove },
+        { label: 'WhatsApp Configuration', href: '/admin/settings/whatsapp', requiredPermission: isAdminOrAbove },
+        { label: 'Google Sheets Integration', href: '/admin/google-sheets', requiredPermission: isAdminOrAbove },
         { label: 'Customer Deduplication', href: '/admin/deduplication', requiredPermission: canSeeMerge },
         { label: 'System Activity Logs', href: '/admin/audit-logs', requiredPermission: canSeeAudit },
       ],

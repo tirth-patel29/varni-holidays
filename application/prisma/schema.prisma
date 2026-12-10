@@ -317,15 +317,23 @@ model Customer {
   preferredDestinations String?
   preferredCabinClass  String?
   preferredSeat        String?
+  windowOrAisle        String?
   mealPreference       String?
   budgetRange          String?
   specialAssistance    String?
+  wheelchairRequired   Boolean     @default(false)
+  frequentFlyerAirline String?
+  frequentFlyerNumber  String?
+  nationality          String?
+  panEncrypted         String?     @db.Text
+  panMasked            String?
   assignedStaffId      String?
   assignedStaff        User?       @relation("CustomerRelationshipManager", fields: [assignedStaffId], references: [id], onDelete: SetNull)
   internalRemarks      String?     @db.Text
   inboxConversations   InboxConversation[]
   followUps            FollowUp[]
   staffTasks           StaffTask[]
+  travelDocuments      CustomerTravelDocument[]
 
   @@index([normalizedPhone])
   @@index([normalizedEmail])
@@ -507,6 +515,7 @@ model FlightEnquiryDetail {
   mealPreferenceDescription       String?
   wheelchairAssistanceCode        String?
   wheelchairAssistanceDescription String?
+  passengersJson                  Json?
 
   segments FlightSegment[]
 
@@ -2131,5 +2140,67 @@ model StaffTask {
   @@index([customerId])
   @@index([leadId])
   @@map("staff_tasks")
+}
+
+// ====================================================
+// TRAVEL WALLET DOCUMENTS (ENCRYPTED SENSITIVE RECORDS)
+// ====================================================
+model CustomerTravelDocument {
+  id                        String    @id @default(uuid())
+  customerId                String
+  customer                  Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  documentType              String    @default("PASSPORT") // PASSPORT | PAN | VISA | OTHER
+  documentNumberEncrypted   String?   @db.Text
+  documentNumberMasked      String?
+  fullNameOnDoc             String?
+  firstName                 String?
+  lastName                  String?
+  gender                    String?
+  dateOfBirth               DateTime?
+  nationality               String?
+  issuingCountry            String?
+  issueDate                 DateTime?
+  expiryDate                DateTime?
+  fileDataEncrypted         String?   @db.Text
+  fileMimeType              String?
+  fileName                  String?
+  ocrVerified               Boolean   @default(false)
+  verifiedByUserId          String?
+  verifiedAt                DateTime?
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
+
+  @@index([customerId, documentType])
+  @@map("customer_travel_documents")
+}
+
+// ====================================================
+// REAL-TIME ADMIN ENQUIRY NOTIFICATIONS (NO PII PAYLOAD)
+// ====================================================
+model AdminNotification {
+  id             String                  @id @default(uuid())
+  leadId         String
+  referenceId    String
+  serviceType    String
+  contactName    String
+  assignedUserId String?
+  createdAt      DateTime                @default(now())
+  reads          AdminNotificationRead[]
+
+  @@index([createdAt(sort: Desc)])
+  @@index([leadId])
+  @@map("admin_notifications")
+}
+
+model AdminNotificationRead {
+  id             String            @id @default(uuid())
+  notificationId String
+  notification   AdminNotification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  userId         String
+  readAt         DateTime          @default(now())
+
+  @@unique([notificationId, userId])
+  @@index([userId])
+  @@map("admin_notification_reads")
 }
 

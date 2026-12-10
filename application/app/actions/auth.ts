@@ -27,6 +27,7 @@ import {
   ALL_PERMISSIONS,
   DEFAULT_ROLE_PERMISSIONS,
   RoleCode,
+  normalizeRoleCode,
   PermissionCode,
 } from '@/lib/auth/rbac';
 import { recordSecurityEvent } from '@/lib/auth/audit';
@@ -523,9 +524,17 @@ export async function inviteEmployeeAction(input: InviteEmployeeInput): Promise<
 }> {
   try {
     const user = await requirePermission('employees.invite');
+    const normalizedRole = normalizeRoleCode(input.roleCode);
+    if (normalizedRole === 'SUPER_ADMIN' && user.role !== 'SUPER_ADMIN') {
+      return {
+        success: false,
+        error: 'Unauthorized: Only SUPER ADMIN can invite a SUPER ADMIN account.',
+      };
+    }
     const context = getClientContext();
     return await createEmployeeInvitation(user, {
       ...input,
+      roleCode: normalizedRole,
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,
     });
@@ -721,7 +730,11 @@ export async function updateEmployeeRoleAction(params: {
 }) {
   try {
     const actor = await requirePermission('roles.manage');
-    const { targetUserId, newRoleCode, customPermissionOverrides } = params;
+    if (actor.role !== 'SUPER_ADMIN') {
+      return { success: false, error: 'Unauthorized: Only SUPER ADMIN can modify user roles.' };
+    }
+    const { targetUserId, customPermissionOverrides } = params;
+    const newRoleCode = normalizeRoleCode(params.newRoleCode);
     const context = getClientContext();
     const targetUser = await prisma.user.findUnique({
       where: { id: targetUserId },
@@ -732,16 +745,20 @@ export async function updateEmployeeRoleAction(params: {
       return { success: false, error: 'Employee not found.' };
     }
 
-    const currentRole = targetUser.userRoles?.[0]?.role?.code;
+    const currentRole = normalizeRoleCode(targetUser.userRoles?.[0]?.role?.code);
 
-    // Protection rule: Cannot modify OWNER unless caller is OWNER
-    if (currentRole === 'OWNER' && actor.role !== 'OWNER') {
-      return { success: false, error: 'Unauthorized: Cannot modify the Business Owner account.' };
-    }
-
-    // Protection rule: Only OWNER can promote someone to OWNER or SUPER_ADMIN
-    if ((newRoleCode === 'OWNER' || newRoleCode === 'SUPER_ADMIN') && actor.role !== 'OWNER') {
-      return { success: false, error: 'Unauthorized: Only the Business Owner can grant Executive roles.' };
+    // Safe recovery path: prevent removing or downgrading the last active SUPER_ADMIN
+    if (currentRole === 'SUPER_ADMIN' && newRoleCode !== 'SUPER_ADMIN') {
+      const superAdminCount = await prisma.user.count({
+        where: {
+          isDeleted: false,
+          status: 'ACTIVE',
+          userRoles: { some: { role: { code: { in: ['SUPER_ADMIN', 'OWNER'] } } } },
+        },
+      });
+      if (superAdminCount <= 1) {
+        return { success: false, error: 'Protected: Cannot downgrade the last active SUPER ADMIN.' };
+      }
     }
 
     let role = await prisma.role.findUnique({ where: { code: newRoleCode } });
@@ -805,6 +822,9 @@ export async function updateEmployeeRoleAction(params: {
 export async function toggleEmployeeStatusAction(targetUserId: string, newStatus: 'ACTIVE' | 'DISABLED') {
   try {
     const actor = await requirePermission('employees.suspend');
+    if (actor.role !== 'SUPER_ADMIN') {
+      return { success: false, error: 'Unauthorized: Only SUPER ADMIN can revoke or suspend user access.' };
+    }
     const context = getClientContext();
 
     const targetUser = await prisma.user.findUnique({
@@ -818,9 +838,9 @@ export async function toggleEmployeeStatusAction(targetUserId: string, newStatus
       return { success: false, error: 'Cannot modify your own account status.' };
     }
 
-    const currentRole = targetUser.userRoles?.[0]?.role?.code;
-    if (currentRole === 'OWNER') {
-      return { success: false, error: 'Unauthorized: The Business Owner account cannot be suspended.' };
+    const currentRole = normalizeRoleCode(targetUser.userRoles?.[0]?.role?.code);
+    if (currentRole === 'SUPER_ADMIN') {
+      return { success: false, error: 'Unauthorized: SUPER ADMIN accounts cannot be suspended here.' };
     }
 
     await prisma.user.update({
@@ -935,7 +955,7 @@ export async function getCurrentAuthUserAction() {
     status: user.status,
     twoFactorEnabled: user.twoFactorEnabled,
     permissions: user.permissions,
-    isSuperAdmin: user.role === 'OWNER' || user.role === 'SUPER_ADMIN',
-    isAdmin: user.role === 'OWNER' || user.role === 'SUPER_ADMIN' || user.role === 'ADMIN',
+    isSuperAdmin: user.role === 'SUPER_ADMIN',
+    isAdmin: user.role === 'SUPER_ADMIN' || user.role === 'ADMIN',
   };
 }
