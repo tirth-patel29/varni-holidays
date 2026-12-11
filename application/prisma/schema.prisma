@@ -584,6 +584,11 @@ model PackageEnquiryDetail {
   departureId String?
   departure   PackageDeparture? @relation(fields: [departureId], references: [id], onDelete: SetNull)
 
+  departureCity       String?
+  occupancyType       String? // FOUR_SHARING | TRIPLE_SHARING | DOUBLE_SHARING | SINGLE_OCCUPANCY
+  enquirySource       String? // GROUP_TOUR | PERSONAL_TOUR | PACKAGE_PAGE
+  packageNameSnapshot String?
+
   specialRequests String?
 
   @@map("package_enquiry_details")
@@ -636,6 +641,13 @@ model CustomHolidayDetail {
   visaAssistanceRequired   Boolean  @default(false)
   flightAssistanceRequired Boolean  @default(false)
   travelInsuranceRequired  Boolean  @default(false)
+  budgetAmount             Decimal? @db.Decimal(12, 2)
+  budgetBasis              String? // TOTAL | PER_PERSON | FLEXIBLE
+  budgetCurrency           String?  @default("INR")
+  flexibleDates            Boolean  @default(false)
+  preferredMonth           String?
+  childAges                Int[]    @default([])
+  activities               String[] @default([])
 
   // Physical Register Operational Follow-Up Fields
   confirmedFlightDetails String? @db.Text
@@ -723,6 +735,13 @@ model Package {
   seoJson              Json?
   status               PackageStatus @default(DRAFT)
   featured             Boolean       @default(false)
+  tourType             String        @default("PERSONAL") // GROUP | PERSONAL | BOTH
+  departureCities      String[]      @default([])
+  originalPrice        Decimal?      @db.Decimal(10, 2)
+  offerLabel           String?
+  faqsJson             Json?
+  destinationId        String?
+  destinationRef       Destination?  @relation(fields: [destinationId], references: [id], onDelete: SetNull)
 
   // Soft Deletion
   isDeleted Boolean   @default(false)
@@ -742,7 +761,30 @@ model Package {
 
   @@index([status, isDeleted, featured])
   @@index([category, destination])
+  @@index([tourType, status, isDeleted])
   @@map("packages")
+}
+
+model Destination {
+  id              String   @id @default(uuid())
+  slug            String   @unique
+  name            String
+  country         String   @default("India")
+  region          String   @default("India")
+  isInternational Boolean  @default(false)
+  description     String?  @db.Text
+  coverImageUrl   String?
+  galleryImages   String[] @default([])
+  seoJson         Json?
+  featured        Boolean  @default(false)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  packages Package[]
+
+  @@index([isActive, isInternational, featured])
+  @@map("destinations")
 }
 
 model PackageItineraryDay {
@@ -848,14 +890,19 @@ model PackageDeparture {
   packageId String
   package   Package @relation(fields: [packageId], references: [id], onDelete: Cascade)
 
-  departureType  String    @default("FLEXIBLE") // FIXED | FLEXIBLE
-  departureDate  DateTime? @db.Date
-  returnDate     DateTime? @db.Date
-  label          String?
-  totalSeats     Int?
-  availableSeats Int?
-  priceOverride  Decimal?  @db.Decimal(10, 2)
-  status         String    @default("ON_REQUEST") // AVAILABLE | LIMITED | SOLD_OUT | ON_REQUEST
+  departureType        String    @default("FLEXIBLE") // FIXED | FLEXIBLE
+  departureDate        DateTime? @db.Date
+  returnDate           DateTime? @db.Date
+  departureCity        String?
+  label                String?
+  totalSeats           Int?
+  availableSeats       Int?
+  priceOverride        Decimal?  @db.Decimal(10, 2)
+  fourSharingPrice     Decimal?  @db.Decimal(10, 2)
+  tripleSharingPrice   Decimal?  @db.Decimal(10, 2)
+  doubleSharingPrice   Decimal?  @db.Decimal(10, 2)
+  singleOccupancyPrice Decimal?  @db.Decimal(10, 2)
+  status               String    @default("ON_REQUEST") // AVAILABLE | LIMITED | SOLD_OUT | ON_REQUEST
   notes          String?
   isActive       Boolean   @default(true)
 

@@ -125,15 +125,36 @@ export const PackageVariantSchema = z.object({
   notes: z.string().optional().default(''),
 });
 
+export const TOUR_TYPES = ['GROUP', 'PERSONAL', 'BOTH'] as const;
+export type TourType = (typeof TOUR_TYPES)[number];
+
+export const OCCUPANCY_TYPES = [
+  'FOUR_SHARING',
+  'TRIPLE_SHARING',
+  'DOUBLE_SHARING',
+  'SINGLE_OCCUPANCY',
+] as const;
+export type OccupancyType = (typeof OCCUPANCY_TYPES)[number];
+
+export const FaqItemSchema = z.object({
+  question: z.string().trim().min(1),
+  answer: z.string().trim().min(1),
+});
+
 export const PackageDepartureSchema = z.object({
   id: z.string().optional(),
   departureType: z.enum(['FIXED', 'FLEXIBLE']).default('FLEXIBLE'),
   departureDate: z.string().nullable().optional(),
   returnDate: z.string().nullable().optional(),
+  departureCity: z.string().optional().default(''),
   label: z.string().optional().default(''),
   totalSeats: z.number().int().nonnegative().nullable().optional(),
   availableSeats: z.number().int().nonnegative().nullable().optional(),
   priceOverride: z.number().nonnegative().nullable().optional(),
+  fourSharingPrice: z.number().nonnegative().nullable().optional(),
+  tripleSharingPrice: z.number().nonnegative().nullable().optional(),
+  doubleSharingPrice: z.number().nonnegative().nullable().optional(),
+  singleOccupancyPrice: z.number().nonnegative().nullable().optional(),
   status: z.enum(['AVAILABLE', 'LIMITED', 'SOLD_OUT', 'ON_REQUEST']).default('ON_REQUEST'),
   notes: z.string().optional().default(''),
   isActive: z.boolean().optional().default(true),
@@ -201,7 +222,13 @@ export const PackageDraftInputSchema = z.object({
   isEnquiryOnly: z.boolean().optional().default(false),
   currency: z.string().optional().default('INR'),
   startingPrice: z.number().nonnegative().nullable().optional(),
+  originalPrice: z.number().nonnegative().nullable().optional(),
+  offerLabel: z.string().optional().default(''),
   featured: z.boolean().optional().default(false),
+  tourType: z.enum(TOUR_TYPES).optional().default('PERSONAL'),
+  departureCities: z.array(z.string()).optional().default([]),
+  destinationId: z.string().nullable().optional(),
+  faqs: z.array(FaqItemSchema).optional().default([]),
   transportSummary: TransportSummarySchema.optional().default({}),
   mealPlanSummary: MealPlanSummarySchema.optional().default({}),
   policies: PoliciesSchema.optional().default({}),

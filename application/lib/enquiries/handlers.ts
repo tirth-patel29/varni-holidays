@@ -626,14 +626,18 @@ export async function handlePackageEnquiry(
       ? Number(matchedVariant.startingPrice)
       : null;
 
-    const effectiveUnitPrice = variantUnitPrice ?? pricingResult.unitPricePerAdult;
-    const effectiveTotalEstimate = variantUnitPrice
+    const effectiveUnitPrice = data.selectedUnitPrice ?? variantUnitPrice ?? pricingResult.unitPricePerAdult;
+    const effectiveTotalEstimate = data.selectedUnitPrice
+      ? data.selectedUnitPrice * Math.max(1, data.adultsCount)
+      : variantUnitPrice
       ? variantUnitPrice * Math.max(1, data.adultsCount)
       : pricingResult.totalEstimate;
 
     const pkgPax = data.adultsCount + data.childrenWithBedCount + data.childrenNoBedCount + data.infantsCount;
     const variantLabel = matchedVariant?.name || data.variantName || data.hotelTier;
-    const description = `Package: ${packageName} (${variantLabel})${data.departureLabel ? ` | Departure: ${data.departureLabel}` : ""}${data.specialRequests ? ` | Remarks: ${data.specialRequests}` : ""}`;
+    const occupancyLabel = data.occupancyType ? ` | Occupancy: ${data.occupancyType.replace('_', ' ')}` : '';
+    const depCityLabel = data.departureCity ? ` | From: ${data.departureCity}` : '';
+    const description = `Package: ${packageName} (${variantLabel})${depCityLabel}${data.departureLabel ? ` | Departure: ${data.departureLabel}` : ""}${occupancyLabel}${data.specialRequests ? ` | Remarks: ${data.specialRequests}` : ""}`;
 
     let result;
     try {
@@ -691,7 +695,7 @@ export async function handlePackageEnquiry(
             serviceType: "PACKAGE",
             stage: "REQUESTS",
             priorityLevel: "HIGH",
-            source: "WEBSITE_PACKAGE_PAGE",
+            source: data.enquirySource === "GROUP_TOUR" ? "WEBSITE_GROUP_TOUR" : data.enquirySource === "PERSONAL_TOUR" ? "WEBSITE_PERSONAL_TOUR" : "WEBSITE_PACKAGE_PAGE",
             customerId,
             assignedUserId: assignedStaffId,
             title: packageName,
@@ -723,6 +727,10 @@ export async function handlePackageEnquiry(
                     variantId: matchedVariant?.id || null,
                     variantName: matchedVariant?.name || data.variantName || null,
                     departureId: matchedDeparture?.id || null,
+                    departureCity: data.departureCity || null,
+                    occupancyType: data.occupancyType || null,
+                    enquirySource: data.enquirySource || "PACKAGE_PAGE",
+                    packageNameSnapshot: data.packageNameSnapshot || packageName,
                     specialRequests: data.specialRequests || null,
                   },
                 }
@@ -1005,7 +1013,13 @@ export async function handleCustomHolidayEnquiry(
 
     const customTitle = `Custom Tour: ${data.destinations}`;
     const customPax = (data.adultsCount || 0) + (data.childrenCount || 0) + (data.infantsCount || 0);
-    const description = `Destination: ${data.destinations} (${data.mealPlan}, ${data.hotelCategory})${data.specialRequirements ? ` | Remarks: ${data.specialRequirements}` : ""}`;
+    const fallbackStartDate = data.departureDate
+      ? new Date(data.departureDate)
+      : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    const fallbackEndDate = data.returnDate
+      ? new Date(data.returnDate)
+      : new Date(fallbackStartDate.getTime() + 5 * 24 * 60 * 60 * 1000);
+    const description = `Destination: ${data.destinations} (${data.mealPlan}, ${data.hotelCategory})${data.flexibleDates ? ` | Flexible Dates${data.preferredMonth ? ` (${data.preferredMonth})` : ''}` : ''}${data.specialRequirements ? ` | Remarks: ${data.specialRequirements}` : ""}`;
 
     let result;
     try {
@@ -1035,21 +1049,28 @@ export async function handleCustomHolidayEnquiry(
           assignedUserId: staffId,
           title: customTitle,
           destination: data.destinations,
-          travelStartDate: new Date(data.departureDate),
-          travelEndDate: new Date(data.returnDate),
+          travelStartDate: fallbackStartDate,
+          travelEndDate: fallbackEndDate,
           passengerCount: customPax || 2,
           description,
           customHolidayDetail: {
             create: {
-              departureDate: new Date(data.departureDate),
-              returnDate: new Date(data.returnDate),
+              departureDate: fallbackStartDate,
+              returnDate: fallbackEndDate,
               destinations: data.destinations,
               adultsCount: data.adultsCount,
               childrenCount: data.childrenCount,
+              childAges: data.childAges || [],
               infantsCount: data.infantsCount,
               mealPlan: data.mealPlan,
               hotelCategory: data.hotelCategory,
               transferPreference: data.transferPreference,
+              budgetAmount: data.budgetAmount ?? null,
+              budgetBasis: data.budgetBasis || (data.budgetAmount ? "TOTAL" : "FLEXIBLE"),
+              budgetCurrency: data.budgetCurrency || "INR",
+              flexibleDates: Boolean(data.flexibleDates),
+              preferredMonth: data.preferredMonth || null,
+              activities: data.activities || [],
               specialRequirements: data.specialRequirements || null,
               visaAssistanceRequired: Boolean(data.needVisa),
               flightAssistanceRequired: Boolean(data.needFlights),

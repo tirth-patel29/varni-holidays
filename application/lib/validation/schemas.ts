@@ -81,6 +81,13 @@ export const PackageEnquirySchema = z.object({
   roomsCount: z.number().int().min(1).max(10).default(1),
   preferredTravelDate: optionalDateString,
   preferredEndDate: optionalDateString,
+  departureCity: z.string().trim().max(120).optional(),
+  occupancyType: z
+    .enum(["FOUR_SHARING", "TRIPLE_SHARING", "DOUBLE_SHARING", "SINGLE_OCCUPANCY"])
+    .optional(),
+  enquirySource: z.string().trim().max(80).optional(),
+  packageNameSnapshot: z.string().trim().max(200).optional(),
+  selectedUnitPrice: z.number().nonnegative().optional(),
   includeHouseboatUpgrade: z.boolean().default(false),
   includeMealPlan: z.boolean().default(false),
   includeAthirapillyTrip: z.boolean().default(false),
@@ -162,19 +169,34 @@ export const CustomHolidayEnquirySchema = z.object({
     .trim(),
   phoneCountryCode: z.string().min(1, "Country code is required").default("+91"),
   phoneNumber: z.string().min(5, "Phone number is required"),
-  departureDate: requiredDateString("Departure date"),
-  returnDate: requiredDateString("Return date"),
+  departureDate: optionalDateString,
+  returnDate: optionalDateString,
+  flexibleDates: z.boolean().default(false),
+  preferredMonth: z.string().trim().max(60).optional(),
   destinations: z.string().trim().min(2, "Please specify your destination(s)").max(300),
   adultsCount: z.number().int().min(1, "At least 1 adult required").max(50).default(2),
   childrenCount: z.number().int().min(0).max(20).default(0),
+  childAges: z.array(z.number().int().min(0).max(17)).max(20).optional(),
   infantsCount: z.number().int().min(0).max(10).default(0),
   mealPlan: z.enum(["CPAI", "MAP", "APAI", "EP"]).default("CPAI"),
   hotelCategory: z.enum(["THREE_STAR", "FOUR_STAR", "FIVE_STAR", "FLEXIBLE"]).default("FOUR_STAR"),
   transferPreference: z.enum(["SHARING", "PRIVATE", "RECOMMEND"]).default("PRIVATE"),
+  budgetAmount: z.number().nonnegative().nullable().optional(),
+  budgetBasis: z.enum(["TOTAL", "PER_PERSON", "FLEXIBLE"]).optional(),
+  budgetCurrency: z.string().trim().max(10).default("INR"),
+  activities: z.array(z.string().trim().max(100)).max(20).optional(),
   specialRequirements: z.string().max(1000).optional().or(z.literal("")),
   needVisa: z.boolean().default(false),
   needFlights: z.boolean().default(false),
   needInsurance: z.boolean().default(false),
+}).refine((data) => {
+  if (!data.flexibleDates && (!data.departureDate || !data.returnDate)) {
+    return false;
+  }
+  return true;
+}, {
+  message: "Please select departure and return dates or choose flexible dates",
+  path: ["departureDate"],
 }).refine((data) => {
   if (data.departureDate && data.returnDate) {
     return new Date(data.returnDate) >= new Date(data.departureDate);

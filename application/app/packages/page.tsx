@@ -1,37 +1,26 @@
 import React from 'react';
 import { Metadata } from 'next';
-import { listPublishedPackages } from '@/lib/packages/package-service';
-import PublicPackagesCatalogue from '@/components/packages/PublicPackagesCatalogue';
+import { getPackagesHomepageData } from '@/lib/packages/public-catalogue';
+import PackagesHomepage from '@/components/packages/PackagesHomepage';
 
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'Holiday Packages — Domestic & International Tours | Varni Holidays',
+  title: 'Holiday Packages — Group, Personal & Customized Tours | Varni Holidays',
   description:
-    'Explore curated holiday packages, pilgrimage yatras, honeymoon escapes, and family tours from Varni Holidays, Anand.',
+    'Discover fixed-departure Group Tours, private Personal Holidays, and 100% Customized travel packages across India and international destinations with Varni Holidays.',
   alternates: {
     canonical: 'https://www.varnitours.com/packages',
   },
   openGraph: {
-    title: 'Holiday Packages — Domestic & International Tours | Varni Holidays',
+    title: 'Holiday Packages — Group, Personal & Customized Tours | Varni Holidays',
     description:
-      'Explore curated holiday packages, pilgrimage yatras, honeymoon escapes, and family tours from Varni Holidays.',
+      'Discover fixed-departure Group Tours, private Personal Holidays, and Customized travel packages from Varni Holidays.',
     url: 'https://www.varnitours.com/packages',
   },
 };
 
-export default async function PackagesListingPage({
-  searchParams,
-}: {
-  searchParams?: { search?: string; category?: string; destination?: string };
-}) {
-  const packages = await listPublishedPackages();
-  return (
-    <PublicPackagesCatalogue
-      packages={packages}
-      initialSearch={typeof searchParams?.search === 'string' ? searchParams.search : ''}
-      initialCategory={typeof searchParams?.category === 'string' ? searchParams.category : 'ALL'}
-      initialDestination={typeof searchParams?.destination === 'string' ? searchParams.destination : 'ALL'}
-    />
-  );
+export default async function PackagesHomePage() {
+  const data = await getPackagesHomepageData();
+  return <PackagesHomepage {...data} />;
 }

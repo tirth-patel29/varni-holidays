@@ -143,6 +143,18 @@ export default function PackageBuilderWizard({ initialData }: PackageBuilderWiza
   );
   const [difficultyLevel, setDifficultyLevel] = useState(initialData?.difficultyLevel || '');
   const [featured, setFeatured] = useState(Boolean(initialData?.featured));
+  const [tourType, setTourType] = useState<'GROUP' | 'PERSONAL' | 'BOTH'>(
+    initialData?.tourType || 'PERSONAL'
+  );
+  const [departureCitiesText, setDepartureCitiesText] = useState(
+    Array.isArray(initialData?.departureCities)
+      ? initialData.departureCities.join(', ')
+      : ''
+  );
+  const [originalPrice, setOriginalPrice] = useState<string>(
+    initialData?.originalPrice ? String(initialData.originalPrice) : ''
+  );
+  const [offerLabel, setOfferLabel] = useState<string>(initialData?.offerLabel || '');
 
   // Step 2: Itinerary
   const [itineraries, setItineraries] = useState<any[]>(
@@ -317,6 +329,13 @@ export default function PackageBuilderWizard({ initialData }: PackageBuilderWiza
     isEnquiryOnly,
     currency,
     featured,
+    tourType,
+    departureCities: departureCitiesText
+      .split(',')
+      .map((s: string) => s.trim())
+      .filter(Boolean),
+    originalPrice: originalPrice ? Number(originalPrice) : null,
+    offerLabel,
     transportSummary,
     mealPlanSummary,
     policies,
@@ -610,6 +629,49 @@ export default function PackageBuilderWizard({ initialData }: PackageBuilderWiza
                       </option>
                     ))}
                   </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#153650] mb-1">Tour Experience Type</label>
+                  <select
+                    value={tourType}
+                    onChange={(e) => setTourType(e.target.value as 'GROUP' | 'PERSONAL' | 'BOTH')}
+                    className="w-full px-3 py-2 text-sm border border-[#CBD5E1] bg-white"
+                  >
+                    <option value="PERSONAL">Personal Holiday (Private)</option>
+                    <option value="GROUP">Group Tour (Fixed Departure)</option>
+                    <option value="BOTH">Both Group &amp; Personal</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#153650] mb-1">Departure Cities (comma separated)</label>
+                  <input
+                    type="text"
+                    value={departureCitiesText}
+                    onChange={(e) => setDepartureCitiesText(e.target.value)}
+                    placeholder="e.g. Ahmedabad, Mumbai, Delhi"
+                    className="w-full px-3 py-2 text-sm border border-[#CBD5E1]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#153650] mb-1">Offer Badge (optional)</label>
+                  <input
+                    type="text"
+                    value={offerLabel}
+                    onChange={(e) => setOfferLabel(e.target.value)}
+                    placeholder="e.g. Early Bird Offer"
+                    className="w-full px-3 py-2 text-sm border border-[#CBD5E1]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#153650] mb-1">Original Price (optional strike-through)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={originalPrice}
+                    onChange={(e) => setOriginalPrice(e.target.value)}
+                    placeholder="e.g. 34999"
+                    className="w-full px-3 py-2 text-sm border border-[#CBD5E1]"
+                  />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-[#153650] mb-1">Country</label>
@@ -1860,6 +1922,78 @@ export default function PackageBuilderWizard({ initialData }: PackageBuilderWiza
                         >
                           <Trash2 size={14} />
                         </button>
+                      </div>
+                      <div className="md:col-span-6 grid grid-cols-2 md:grid-cols-5 gap-2 pt-2 border-t border-[#E2E8F0]">
+                        <div>
+                          <label className="block text-[10px] font-bold text-[#4A5568] mb-1">Departure City</label>
+                          <input
+                            type="text"
+                            value={dep.departureCity || ''}
+                            placeholder="e.g. Ahmedabad"
+                            onChange={(e) => {
+                              const copy = [...departures];
+                              copy[idx] = { ...dep, departureCity: e.target.value };
+                              setDepartures(copy);
+                            }}
+                            className="w-full px-2 py-1 text-xs border border-[#CBD5E1] bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-[#4A5568] mb-1">4 Sharing (₹)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={dep.fourSharingPrice ?? ''}
+                            onChange={(e) => {
+                              const copy = [...departures];
+                              copy[idx] = { ...dep, fourSharingPrice: e.target.value ? Number(e.target.value) : null };
+                              setDepartures(copy);
+                            }}
+                            className="w-full px-2 py-1 text-xs border border-[#CBD5E1] bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-[#4A5568] mb-1">3 Sharing (₹)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={dep.tripleSharingPrice ?? ''}
+                            onChange={(e) => {
+                              const copy = [...departures];
+                              copy[idx] = { ...dep, tripleSharingPrice: e.target.value ? Number(e.target.value) : null };
+                              setDepartures(copy);
+                            }}
+                            className="w-full px-2 py-1 text-xs border border-[#CBD5E1] bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-[#4A5568] mb-1">2 Sharing (₹)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={dep.doubleSharingPrice ?? ''}
+                            onChange={(e) => {
+                              const copy = [...departures];
+                              copy[idx] = { ...dep, doubleSharingPrice: e.target.value ? Number(e.target.value) : null };
+                              setDepartures(copy);
+                            }}
+                            className="w-full px-2 py-1 text-xs border border-[#CBD5E1] bg-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-[#4A5568] mb-1">Single Occ. (₹)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={dep.singleOccupancyPrice ?? ''}
+                            onChange={(e) => {
+                              const copy = [...departures];
+                              copy[idx] = { ...dep, singleOccupancyPrice: e.target.value ? Number(e.target.value) : null };
+                              setDepartures(copy);
+                            }}
+                            className="w-full px-2 py-1 text-xs border border-[#CBD5E1] bg-white"
+                          />
+                        </div>
                       </div>
                     </div>
                   ))}
