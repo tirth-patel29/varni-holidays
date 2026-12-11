@@ -12,7 +12,6 @@ export default function Header() {
 
   const navLinks = [
     { label: "Home", href: "/" },
-    { label: "Flight", href: "/#flights" },
     { label: "Hotel", href: "/hotels" },
     { label: "Visa", href: "/visa" },
     { label: "Tour Packages", href: "/packages" },

@@ -6,6 +6,10 @@ import Image from 'next/image';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useCrm } from '@/components/crm/CrmContext';
 import {
+  AdminNavCategory,
+  resolveActiveAdminNav,
+} from '@/lib/admin/navigation';
+import {
   LayoutDashboard,
   Users,
   Layers,
@@ -39,21 +43,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 
-interface NavChild {
-  label: string;
-  href: string;
-  icon?: any;
-  requiredPermission?: boolean;
-}
-
-interface NavCategory {
-  id: string;
-  label: string;
-  icon: any;
-  defaultHref: string;
-  children: NavChild[];
-  requiredPermission?: boolean;
-}
+type NavCategory = AdminNavCategory<any>;
 
 interface AdminSidebarProps {
   collapsed: boolean;
@@ -90,9 +80,6 @@ function AdminSidebarInner({
   const searchParams = useSearchParams();
   const { currentUser } = useCrm();
 
-  const currentService = searchParams?.get('service') || null;
-  const currentTab = searchParams?.get('tab') || null;
-
   const roleStr = (currentUser.role as string) || 'TRAVEL_SPECIALIST';
   const isSuperAdmin = roleStr === 'SUPER_ADMIN' || roleStr === 'OWNER';
   const isAdminOrAbove = isSuperAdmin || roleStr === 'ADMIN' || roleStr === 'OPERATIONS_MANAGER';
@@ -111,10 +98,10 @@ function AdminSidebarInner({
       icon: LayoutDashboard,
       defaultHref: '/admin',
       children: [
-        { label: 'Business Overview', href: '/admin' },
-        { label: 'Staff Tasks', href: '/admin/tasks', requiredPermission: !isTravelSpecialistOnly },
-        { label: 'Priority Inbox', href: '/admin?tab=inbox', requiredPermission: !isTravelSpecialistOnly },
-        { label: 'Recent Activity', href: '/admin?tab=activity', requiredPermission: !isTravelSpecialistOnly },
+        { id: 'overview-business', label: 'Business Overview', href: '/admin', exactOnly: true },
+        { id: 'overview-tasks', label: 'Staff Tasks', href: '/admin/tasks', requiredPermission: !isTravelSpecialistOnly },
+        { id: 'overview-inbox', label: 'Priority Inbox', href: '/admin?tab=inbox', requiredPermission: !isTravelSpecialistOnly },
+        { id: 'overview-activity', label: 'Recent Activity', href: '/admin?tab=activity', requiredPermission: !isTravelSpecialistOnly },
       ],
     },
     {
@@ -123,13 +110,13 @@ function AdminSidebarInner({
       icon: Users,
       defaultHref: '/admin/enquiries',
       children: [
-        { label: 'All Enquiries', href: '/admin/enquiries' },
-        { label: 'Lead Pipeline', href: '/admin/leads' },
-        { label: 'All Customers', href: '/admin/customers', requiredPermission: !isTravelSpecialistOnly },
-        { label: 'Unified Inbox', href: '/admin/inbox', requiredPermission: !isTravelSpecialistOnly },
-        { label: 'WP Leads', href: '/admin/wp-leads', requiredPermission: !isTravelSpecialistOnly },
-        { label: 'Follow-ups & Reminders', href: '/admin/follow-ups', requiredPermission: !isTravelSpecialistOnly },
-        { label: 'Customer Segments', href: '/admin/customers/segments', requiredPermission: !isTravelSpecialistOnly },
+        { id: 'crm-enquiries', label: 'All Enquiries', href: '/admin/enquiries' },
+        { id: 'crm-leads', label: 'Lead Pipeline', href: '/admin/leads' },
+        { id: 'crm-customers', label: 'All Customers', href: '/admin/customers', requiredPermission: !isTravelSpecialistOnly },
+        { id: 'crm-inbox', label: 'Unified Inbox', href: '/admin/inbox', requiredPermission: !isTravelSpecialistOnly },
+        { id: 'crm-wp-leads', label: 'WP Leads', href: '/admin/wp-leads', requiredPermission: !isTravelSpecialistOnly },
+        { id: 'crm-follow-ups', label: 'Follow-ups & Reminders', href: '/admin/follow-ups', requiredPermission: !isTravelSpecialistOnly },
+        { id: 'crm-segments', label: 'Customer Segments', href: '/admin/customers/segments', requiredPermission: !isTravelSpecialistOnly },
       ],
     },
     {
@@ -138,16 +125,16 @@ function AdminSidebarInner({
       icon: BookmarkCheck,
       defaultHref: '/admin/bookings',
       children: [
-        { label: 'All Bookings', href: '/admin/bookings' },
-        { label: 'Flight Bookings', href: '/admin/bookings/flights', requiredPermission: !isTravelSpecialistOnly },
-        { label: 'Flight Hold Queue', href: '/admin/bookings/flights/hold-queue', requiredPermission: !isTravelSpecialistOnly },
-        { label: 'Issuance Reminders', href: '/admin/bookings/flights/reminders', requiredPermission: !isTravelSpecialistOnly },
-        { label: 'Hotel Bookings', href: '/admin/bookings?service=HOTEL', requiredPermission: !isTravelSpecialistOnly },
-        { label: 'Tour Package Bookings', href: '/admin/bookings?service=PACKAGE', requiredPermission: !isTravelSpecialistOnly },
-        { label: 'Visa Applications', href: '/admin/bookings?service=VISA', requiredPermission: !isTravelSpecialistOnly },
-        { label: 'Travel Insurance', href: '/admin/bookings?service=INSURANCE', requiredPermission: !isTravelSpecialistOnly },
-        { label: 'Upcoming Departures', href: '/admin/operations/departures', requiredPermission: !isTravelSpecialistOnly },
-        { label: 'Booking Calendar', href: '/admin/operations/calendar', requiredPermission: !isTravelSpecialistOnly },
+        { id: 'bookings-all', label: 'All Bookings', href: '/admin/bookings' },
+        { id: 'bookings-flights', label: 'Flight Bookings', href: '/admin/bookings/flights', requiredPermission: !isTravelSpecialistOnly },
+        { id: 'bookings-flight-hold-queue', label: 'Flight Hold Queue', href: '/admin/bookings/flights/hold-queue', requiredPermission: !isTravelSpecialistOnly },
+        { id: 'bookings-flight-reminders', label: 'Issuance Reminders', href: '/admin/bookings/flights/reminders', requiredPermission: !isTravelSpecialistOnly },
+        { id: 'bookings-hotel', label: 'Hotel Bookings', href: '/admin/bookings?service=HOTEL', requiredPermission: !isTravelSpecialistOnly },
+        { id: 'bookings-package', label: 'Tour Package Bookings', href: '/admin/bookings?service=PACKAGE', requiredPermission: !isTravelSpecialistOnly },
+        { id: 'bookings-visa', label: 'Visa Applications', href: '/admin/bookings?service=VISA', requiredPermission: !isTravelSpecialistOnly },
+        { id: 'bookings-insurance', label: 'Travel Insurance', href: '/admin/bookings?service=INSURANCE', requiredPermission: !isTravelSpecialistOnly },
+        { id: 'bookings-departures', label: 'Upcoming Departures', href: '/admin/operations/departures', requiredPermission: !isTravelSpecialistOnly },
+        { id: 'bookings-calendar', label: 'Booking Calendar', href: '/admin/operations/calendar', requiredPermission: !isTravelSpecialistOnly },
       ],
     },
     {
@@ -157,12 +144,12 @@ function AdminSidebarInner({
       defaultHref: '/admin/quotations',
       requiredPermission: isSalesOrAbove,
       children: [
-        { label: 'Quotations', href: '/admin/quotations' },
-        { label: 'Invoices', href: '/admin/invoices' },
-        { label: 'Payments', href: '/admin/payments' },
-        { label: 'Pending Payments', href: '/admin/payments/pending' },
-        { label: 'Revenue Overview', href: '/admin/finance/revenue' },
-        { label: 'Financial Transactions', href: '/admin/finance/transactions' },
+        { id: 'sales-quotations', label: 'Quotations', href: '/admin/quotations' },
+        { id: 'sales-invoices', label: 'Invoices', href: '/admin/invoices' },
+        { id: 'sales-payments', label: 'Payments', href: '/admin/payments', exactOnly: true },
+        { id: 'sales-payments-pending', label: 'Pending Payments', href: '/admin/payments/pending' },
+        { id: 'sales-revenue', label: 'Revenue Overview', href: '/admin/finance/revenue' },
+        { id: 'sales-transactions', label: 'Financial Transactions', href: '/admin/finance/transactions' },
       ],
     },
     {
@@ -172,14 +159,14 @@ function AdminSidebarInner({
       defaultHref: '/admin/communications/visa',
       requiredPermission: isSalesOrAbove,
       children: [
-        { label: 'Visa Management', href: '/admin/communications/visa' },
-        { label: 'Visa Email Templates', href: '/admin/communications/visa/templates', requiredPermission: isAdminOrAbove },
-        { label: 'Communication History', href: '/admin/communications' },
-        { label: 'Email Records', href: '/admin/communications/emails' },
-        { label: 'WhatsApp Records', href: '/admin/communications/whatsapp' },
-        { label: 'Call Logs', href: '/admin/communications/calls' },
-        { label: 'Templates', href: '/admin/communications/templates', requiredPermission: isAdminOrAbove },
-        { label: 'Newsletter Subscribers', href: '/admin/subscribers', requiredPermission: isAdminOrAbove },
+        { id: 'comm-visa', label: 'Visa Management', href: '/admin/communications/visa' },
+        { id: 'comm-visa-templates', label: 'Visa Email Templates', href: '/admin/communications/visa/templates', requiredPermission: isAdminOrAbove },
+        { id: 'comm-history', label: 'Communication History', href: '/admin/communications', exactOnly: true },
+        { id: 'comm-emails', label: 'Email Records', href: '/admin/communications/emails' },
+        { id: 'comm-whatsapp', label: 'WhatsApp Records', href: '/admin/communications/whatsapp' },
+        { id: 'comm-calls', label: 'Call Logs', href: '/admin/communications/calls' },
+        { id: 'comm-templates', label: 'Templates', href: '/admin/communications/templates', requiredPermission: isAdminOrAbove },
+        { id: 'comm-subscribers', label: 'Newsletter Subscribers', href: '/admin/subscribers', requiredPermission: isAdminOrAbove },
       ],
     },
     {
@@ -189,13 +176,13 @@ function AdminSidebarInner({
       defaultHref: '/admin/reports',
       requiredPermission: isAdminOrAbove,
       children: [
-        { label: 'Business Performance', href: '/admin/reports' },
-        { label: 'Enquiry Analytics', href: '/admin/reports/enquiries' },
-        { label: 'Sales Analytics', href: '/admin/reports/sales' },
-        { label: 'Booking Analytics', href: '/admin/reports/bookings' },
-        { label: 'Revenue Reports', href: '/admin/reports/revenue' },
-        { label: 'Employee Performance', href: '/admin/reports/employees' },
-        { label: 'Customer Insights', href: '/admin/reports/customers' },
+        { id: 'reports-business', label: 'Business Performance', href: '/admin/reports', exactOnly: true },
+        { id: 'reports-enquiries', label: 'Enquiry Analytics', href: '/admin/reports/enquiries' },
+        { id: 'reports-sales', label: 'Sales Analytics', href: '/admin/reports/sales' },
+        { id: 'reports-bookings', label: 'Booking Analytics', href: '/admin/reports/bookings' },
+        { id: 'reports-revenue', label: 'Revenue Reports', href: '/admin/reports/revenue' },
+        { id: 'reports-employees', label: 'Employee Performance', href: '/admin/reports/employees' },
+        { id: 'reports-customers', label: 'Customer Insights', href: '/admin/reports/customers' },
       ],
     },
     {
@@ -205,16 +192,16 @@ function AdminSidebarInner({
       defaultHref: '/admin/packages',
       requiredPermission: isSalesOrAbove,
       children: [
-        { label: 'Package Builder & Catalog', href: '/admin/packages' },
-        { label: 'Team Members', href: '/admin/users', requiredPermission: canSeeUsers },
-        { label: 'Security & Sessions', href: '/admin/settings/security', requiredPermission: isSuperAdmin },
-        { label: 'Roles & Permissions', href: '/admin/settings/roles', requiredPermission: isSuperAdmin },
-        { label: 'Business Profile', href: '/admin/settings/profile', requiredPermission: isAdminOrAbove },
-        { label: 'Email Configuration', href: '/admin/settings/email', requiredPermission: isAdminOrAbove },
-        { label: 'WhatsApp Configuration', href: '/admin/settings/whatsapp', requiredPermission: isAdminOrAbove },
-        { label: 'Google Sheets Integration', href: '/admin/google-sheets', requiredPermission: isAdminOrAbove },
-        { label: 'Customer Deduplication', href: '/admin/deduplication', requiredPermission: canSeeMerge },
-        { label: 'System Activity Logs', href: '/admin/audit-logs', requiredPermission: canSeeAudit },
+        { id: 'settings-packages', label: 'Package Builder & Catalog', href: '/admin/packages' },
+        { id: 'settings-users', label: 'Team Members', href: '/admin/users', requiredPermission: canSeeUsers },
+        { id: 'settings-security', label: 'Security & Sessions', href: '/admin/settings/security', requiredPermission: isSuperAdmin },
+        { id: 'settings-roles', label: 'Roles & Permissions', href: '/admin/settings/roles', requiredPermission: isSuperAdmin },
+        { id: 'settings-profile', label: 'Business Profile', href: '/admin/settings/profile', requiredPermission: isAdminOrAbove },
+        { id: 'settings-email', label: 'Email Configuration', href: '/admin/settings/email', requiredPermission: isAdminOrAbove },
+        { id: 'settings-whatsapp', label: 'WhatsApp Configuration', href: '/admin/settings/whatsapp', requiredPermission: isAdminOrAbove },
+        { id: 'settings-sheets', label: 'Google Sheets Integration', href: '/admin/google-sheets', requiredPermission: isAdminOrAbove },
+        { id: 'settings-dedup', label: 'Customer Deduplication', href: '/admin/deduplication', requiredPermission: canSeeMerge },
+        { id: 'settings-audit', label: 'System Activity Logs', href: '/admin/audit-logs', requiredPermission: canSeeAudit },
       ],
     },
   ];
@@ -227,42 +214,25 @@ function AdminSidebarInner({
     }))
     .filter((cat) => cat.children.length > 0);
 
-  // Helper: check if a child item is active
-  const isChildActive = (href: string) => {
-    if (!pathname) return false;
-    const [pathPart, queryPart] = href.split('?');
-    if (pathPart === '/admin') {
-      if (queryPart) {
-        return pathname === '/admin' && currentTab === queryPart.split('=')[1];
-      }
-      return pathname === '/admin' && !currentTab;
-    }
-    if (queryPart) {
-      const expectedService = queryPart.split('=')[1];
-      return pathname === pathPart && currentService === expectedService;
-    }
-    if (currentService) return false;
-    return pathname === pathPart || (pathname.startsWith && pathname.startsWith(`${pathPart}/`));
-  };
+  const { activeItemId, activeCategoryId } = resolveActiveAdminNav(
+    categories,
+    pathname,
+    searchParams
+  );
 
-  // Helper: check if any child of a category is active
-  const isCategoryActive = (category: NavCategory) => {
-    return category.children.some((child) => isChildActive(child.href));
-  };
+  // State to track expanded category IDs — initialize with only the active category
+  const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>(() =>
+    activeCategoryId ? { [activeCategoryId]: true } : { overview: true }
+  );
 
-  // State to track expanded category IDs
-  const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({
-    overview: true,
-  });
-
-  // Automatically expand the category containing the active route
+  // Automatically expand the category containing the active route on navigation
   useEffect(() => {
-    categories.forEach((cat) => {
-      if (isCategoryActive(cat)) {
-        setExpandedCategories((prev) => ({ ...prev, [cat.id]: true }));
-      }
-    });
-  }, [pathname, currentService, currentTab]);
+    if (activeCategoryId) {
+      setExpandedCategories((prev) =>
+        prev[activeCategoryId] ? prev : { ...prev, [activeCategoryId]: true }
+      );
+    }
+  }, [activeCategoryId]);
 
   const toggleCategory = (categoryId: string) => {
     setExpandedCategories((prev) => ({
@@ -319,7 +289,7 @@ function AdminSidebarInner({
       <div className="flex-1 overflow-y-auto px-2 py-3 space-y-1.5 crm-scrollbar">
         {categories.map((category) => {
           const isExpanded = !!expandedCategories[category.id];
-          const hasActiveChild = isCategoryActive(category);
+          const hasActiveChild = activeCategoryId === category.id;
           const Icon = category.icon;
 
           if (collapsed) {
@@ -371,10 +341,10 @@ function AdminSidebarInner({
               {isExpanded && (
                 <div className="pl-6 pr-1 py-0.5 space-y-0.5 border-l border-[#E5E8ED] ml-4">
                   {category.children.map((child) => {
-                    const active = isChildActive(child.href);
+                    const active = activeItemId === child.id;
                     return (
                       <Link
-                        key={child.href}
+                        key={child.id}
                         href={child.href}
                         onClick={onCloseMobile}
                         className={`block px-2.5 py-2 text-xs font-medium rounded-none transition-colors ${
