@@ -220,6 +220,8 @@ export async function createQuotationAction(payload: {
   transportType?: string;
   sourcePackageSlug?: string;
   sourceHotelId?: string;
+  packageId?: string;
+  packageVariantId?: string;
 
   pricing: QuotationPricingInput;
   flightDetails?: FlightQuotationDetails;
@@ -338,6 +340,15 @@ export async function createQuotationAction(payload: {
     }
 
     const quoteId = `quo-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    let resolvedPackageId = payload.packageId || null;
+    if (!resolvedPackageId && payload.sourcePackageSlug) {
+      const matchedPkg = await prisma.package.findFirst({
+        where: { slug: payload.sourcePackageSlug, isDeleted: false },
+        select: { id: true },
+      });
+      resolvedPackageId = matchedPkg?.id || null;
+    }
+
     let dbQuo: any = null;
     let lastDbErr: any = null;
 
@@ -371,6 +382,8 @@ export async function createQuotationAction(payload: {
             transportType: payload.transportType,
             sourcePackageSlug: payload.sourcePackageSlug,
             sourceHotelId: payload.sourceHotelId,
+            packageId: resolvedPackageId,
+            packageVariantId: payload.packageVariantId || null,
             basePriceAmountInr: calc.basePriceInr || 0,
             transportAmountInr: calc.transportChargesInr || 0,
             extraChargesAmountInr: calc.extraChargesInr || 0,
@@ -1220,11 +1233,162 @@ export async function searchCrmCustomersAndLeadsAction(query: string) {
   }
 }
 
+function mapDbPackageToCatalogueItem(pkg: any) {
+  const variants = Array.isArray(pkg.variants) ? pkg.variants : [];
+  const defaultVariant = variants.find((v: any) => v.isDefault) || variants[0] || null;
+  const startingPriceNum = Number(
+    defaultVariant?.startingPrice ?? defaultVariant?.adultPrice ?? pkg.startingPrice ?? 0
+  );
+  const mealSummary = pkg.mealPlanSummaryJson as { plan?: string; details?: string } | null;
+  const transportSummary = pkg.transportSummaryJson as { modes?: string[] } | null;
+
+  return {
+    id: pkg.id,
+    slug: pkg.slug,
+    title: pkg.title,
+    destination: pkg.destination,
+    region: pkg.region,
+    tourType: pkg.tourType || 'PERSONAL',
+    category: pkg.category || 'Holiday Package',
+    durationNights: pkg.durationNights,
+    durationDays: pkg.durationDays,
+    overview: pkg.overview || pkg.shortDescription || '',
+    shortDescription: pkg.shortDescription || null,
+    highlights: Array.isArray(pkg.highlights) ? pkg.highlights : [],
+    bestTravelSeason: pkg.bestTravelSeason || null,
+    pickupLocation: pkg.pickupLocation || '',
+    dropLocation: pkg.dropLocation || '',
+    defaultPriceInr: Number.isFinite(startingPriceNum) ? startingPriceNum : 0,
+    currency: pkg.currency || 'INR',
+    hotelCategory: defaultVariant?.hotelCategory || null,
+    mealPlan:
+      defaultVariant?.mealPlan ||
+      (mealSummary?.details ? `${mealSummary.plan || ''} (${mealSummary.details})`.trim() : mealSummary?.plan || null),
+    transportType:
+      defaultVariant?.transportType ||
+      (Array.isArray(transportSummary?.modes) && transportSummary.modes.length > 0
+        ? transportSummary.modes.join(' / ')
+        : null),
+    hotelTiersAvailable: variants
+      .map((v: any) => v.hotelCategory || v.name)
+      .filter((x: unknown): x is string => Boolean(x)),
+    vehicleTypesAvailable: Array.isArray(transportSummary?.modes) ? transportSummary.modes : [],
+    inclusions: Array.isArray(pkg.inclusions) ? pkg.inclusions : [],
+    exclusions: Array.isArray(pkg.exclusions) ? pkg.exclusions : [],
+    importantNotes: Array.isArray(pkg.importantNotes) ? pkg.importantNotes : [],
+    packageOptions: variants.map((v: any) => ({
+      id: v.id,
+      name: v.name,
+      code: v.code,
+      startingPriceInr: Number(v.startingPrice ?? v.adultPrice ?? pkg.startingPrice ?? 0),
+      hotelCategory: v.hotelCategory || null,
+      mealPlan: v.mealPlan || null,
+      transportType: v.transportType || null,
+      hotelNames: Array.isArray(v.hotelNames) ? v.hotelNames : [],
+      notes: v.notes || null,
+    })),
+    accommodations: Array.isArray(pkg.accommodations)
+      ? pkg.accommodations.map((a: any) => ({
+          hotelName: a.hotelName,
+          destination: a.destination,
+          nightsCount: a.nightsCount,
+          mealPlan: a.mealPlan || null,
+        }))
+      : [],
+    itineraryDays: Array.isArray(pkg.itineraries)
+      ? pkg.itineraries.map((d: any) => ({
+          dayNumber: d.dayNumber,
+          title: d.title,
+          description: d.description,
+          meals: d.mealsIncluded || '',
+          stayDestination: d.stayDestination || d.overnightStay || d.destination || '',
+        }))
+      : [],
+  };
+}
+
 /**
- * Return Tour Packages Catalogue
+ * Return Tour Packages Catalogue dynamically from PostgreSQL (published & non-deleted)
  */
 export async function getPackageCatalogueAction() {
-  return { success: true, packages: TOUR_PACKAGES_CATALOGUE };
+  try {
+    const dbPackages = await prisma.package.findMany({
+      where: {
+        status: 'PUBLISHED',
+        isDeleted: false,
+      },
+      orderBy: [{ featured: 'desc' }, { updatedAt: 'desc' }],
+      include: {
+        variants: {
+          where: { isActive: true },
+          orderBy: { sortOrder: 'asc' },
+        },
+        itineraries: {
+          orderBy: { dayNumber: 'asc' },
+        },
+        accommodations: {
+          orderBy: { sortOrder: 'asc' },
+        },
+      },
+    });
+
+    return {
+      success: true,
+      packages: dbPackages.map(mapDbPackageToCatalogueItem),
+    };
+  } catch (err: any) {
+    console.error('[getPackageCatalogueAction] Failed to load DB packages:', err);
+    return {
+      success: false,
+      packages: [],
+      error: err?.message || 'Failed to load package catalogue',
+    };
+  }
+}
+
+/**
+ * Fetch a single published catalogue package by id or slug (for async autofill without page refresh)
+ */
+export async function getPackageCatalogueItemAction(idOrSlug: string) {
+  try {
+    if (!idOrSlug?.trim()) {
+      return { success: false, error: 'Package identifier is required' };
+    }
+    const pkg = await prisma.package.findFirst({
+      where: {
+        status: 'PUBLISHED',
+        isDeleted: false,
+        OR: [{ id: idOrSlug }, { slug: idOrSlug }],
+      },
+      include: {
+        variants: {
+          where: { isActive: true },
+          orderBy: { sortOrder: 'asc' },
+        },
+        itineraries: {
+          orderBy: { dayNumber: 'asc' },
+        },
+        accommodations: {
+          orderBy: { sortOrder: 'asc' },
+        },
+      },
+    });
+
+    if (!pkg) {
+      return { success: false, error: 'Published catalogue package not found' };
+    }
+
+    return {
+      success: true,
+      package: mapDbPackageToCatalogueItem(pkg),
+    };
+  } catch (err: any) {
+    console.error('[getPackageCatalogueItemAction] Failed to fetch package:', err);
+    return {
+      success: false,
+      error: err?.message || 'Failed to load package details',
+    };
+  }
 }
 
 /**

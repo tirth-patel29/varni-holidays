@@ -13,15 +13,44 @@ export interface TourPackageCatalogueItem {
   slug: string;
   title: string;
   destination: string;
+  region?: string;
+  tourType?: string;
+  category?: string;
   durationNights: number;
   durationDays: number;
   overview: string;
+  shortDescription?: string | null;
+  highlights?: string[];
+  bestTravelSeason?: string | null;
+  pickupLocation?: string;
+  dropLocation?: string;
   defaultPriceInr: number;
   currency: string;
+  hotelCategory?: string | null;
+  mealPlan?: string | null;
+  transportType?: string | null;
   hotelTiersAvailable: string[];
   vehicleTypesAvailable: string[];
   inclusions: string[];
   exclusions: string[];
+  importantNotes?: string[];
+  packageOptions?: Array<{
+    id: string;
+    name: string;
+    code: string;
+    startingPriceInr: number;
+    hotelCategory?: string | null;
+    mealPlan?: string | null;
+    transportType?: string | null;
+    hotelNames?: string[];
+    notes?: string | null;
+  }>;
+  accommodations?: Array<{
+    hotelName: string;
+    destination: string;
+    nightsCount: number;
+    mealPlan?: string | null;
+  }>;
   itineraryDays: Array<{
     dayNumber: number;
     title: string;

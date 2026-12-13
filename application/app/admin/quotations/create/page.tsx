@@ -11,6 +11,7 @@ import {
   getQuotationDetailsAction,
   searchCrmCustomersAndLeadsAction,
   getPackageCatalogueAction,
+  getPackageCatalogueItemAction,
   getHotelCatalogueAction,
 } from '@/app/actions/quotations';
 import { calculateQuotationPricing, QuotationPricingInput } from '@/lib/quotations/pricing';
@@ -36,6 +37,7 @@ import {
   AlertCircle,
   HelpCircle,
   ChevronDown,
+  Loader2,
 } from 'lucide-react';
 
 export default function CreateQuotationPage() {
@@ -107,6 +109,28 @@ function CreateQuotationContent() {
   const [packages, setPackages] = useState<any[]>([]);
   const [hotels, setHotels] = useState<any[]>([]);
   const [selectedPackageSlug, setSelectedPackageSlug] = useState('');
+  const [selectedPackageId, setSelectedPackageId] = useState('');
+  const [selectedPackageVariantId, setSelectedPackageVariantId] = useState('');
+  const [packageSearchQuery, setPackageSearchQuery] = useState('');
+  const [loadingPackageDetails, setLoadingPackageDetails] = useState(false);
+  const [selectedPackageMeta, setSelectedPackageMeta] = useState<{
+    highlights?: string[];
+    accommodations?: Array<{ hotelName: string; destination: string; nightsCount: number; mealPlan?: string | null }>;
+    bestTravelSeason?: string | null;
+    pickupLocation?: string;
+    dropLocation?: string;
+    packageOptions?: Array<{
+      id: string;
+      name: string;
+      code: string;
+      startingPriceInr: number;
+      hotelCategory?: string | null;
+      mealPlan?: string | null;
+      transportType?: string | null;
+      hotelNames?: string[];
+      notes?: string | null;
+    }>;
+  } | null>(null);
   const [selectedHotelId, setSelectedHotelId] = useState('');
 
   // Proposal Meta
@@ -372,30 +396,83 @@ function CreateQuotationContent() {
     setCrmSearch('');
   };
 
-  // Handle Selecting a Tour Package from Catalogue
-  const handleSelectPackage = (slug: string) => {
-    setSelectedPackageSlug(slug);
-    if (!slug) return;
-    const pkg = packages.find((p) => p.slug === slug || p.id === slug);
-    if (pkg) {
-      setTitle(pkg.title);
-      setDestination(pkg.destination);
-      setDurationNights(pkg.durationNights);
-      setDurationDays(pkg.durationDays);
+  const applyPackageDataToForm = (pkg: any) => {
+    if (!pkg) return;
+    setSelectedPackageId(pkg.id || '');
+    setTitle(pkg.title || '');
+    setDestination(pkg.destination || '');
+    if (pkg.durationNights) setDurationNights(pkg.durationNights);
+    if (pkg.durationDays) setDurationDays(pkg.durationDays);
+    if (typeof pkg.defaultPriceInr === 'number' && pkg.defaultPriceInr > 0) {
       setBasePrice(pkg.defaultPriceInr);
-      setInclusions([...pkg.inclusions]);
-      setExclusions([...pkg.exclusions]);
-      setItineraryDays(
-        pkg.itineraryDays.map((d: any) => ({
-          dayNumber: d.dayNumber,
-          title: d.title,
-          description: d.description,
-          meals: d.meals,
-          stayDestination: d.stayDestination,
-        }))
-      );
-      setTaxPercent(5); // 5% GST standard for tour packages
     }
+    if (pkg.hotelCategory) setHotelCategory(pkg.hotelCategory);
+    if (pkg.mealPlan) setMealPlan(pkg.mealPlan);
+    if (pkg.transportType) setTransportType(pkg.transportType);
+    setInclusions(Array.isArray(pkg.inclusions) ? [...pkg.inclusions] : []);
+    setExclusions(Array.isArray(pkg.exclusions) ? [...pkg.exclusions] : []);
+    setItineraryDays(
+      Array.isArray(pkg.itineraryDays)
+        ? pkg.itineraryDays.map((d: any) => ({
+            dayNumber: d.dayNumber,
+            title: d.title || '',
+            description: d.description || '',
+            meals: d.meals || '',
+            stayDestination: d.stayDestination || '',
+          }))
+        : []
+    );
+    setTaxPercent(5); // 5% GST standard for tour packages
+    const opts = Array.isArray(pkg.packageOptions) ? pkg.packageOptions : [];
+    setSelectedPackageVariantId(opts[0]?.id || '');
+    setSelectedPackageMeta({
+      highlights: Array.isArray(pkg.highlights) ? pkg.highlights : [],
+      accommodations: Array.isArray(pkg.accommodations) ? pkg.accommodations : [],
+      bestTravelSeason: pkg.bestTravelSeason || null,
+      pickupLocation: pkg.pickupLocation || '',
+      dropLocation: pkg.dropLocation || '',
+      packageOptions: opts,
+    });
+  };
+
+  // Handle Selecting a Tour Package from Catalogue (async, no page refresh, preserves customer fields)
+  const handleSelectPackage = async (slugOrId: string) => {
+    setSelectedPackageSlug(slugOrId);
+    if (!slugOrId) {
+      setSelectedPackageId('');
+      setSelectedPackageVariantId('');
+      setSelectedPackageMeta(null);
+      return;
+    }
+
+    const cachedPkg = packages.find((p) => p.slug === slugOrId || p.id === slugOrId);
+    if (cachedPkg) {
+      applyPackageDataToForm(cachedPkg);
+    }
+
+    setLoadingPackageDetails(true);
+    try {
+      const res = await getPackageCatalogueItemAction(slugOrId);
+      if (res.success && res.package) {
+        applyPackageDataToForm(res.package);
+      }
+    } catch (err) {
+      console.warn('Async package detail fetch warning:', err);
+    } finally {
+      setLoadingPackageDetails(false);
+    }
+  };
+
+  const handleSelectPackageVariant = (variantId: string) => {
+    setSelectedPackageVariantId(variantId);
+    const opt = selectedPackageMeta?.packageOptions?.find((o) => o.id === variantId);
+    if (!opt) return;
+    if (typeof opt.startingPriceInr === 'number' && opt.startingPriceInr > 0) {
+      setBasePrice(opt.startingPriceInr);
+    }
+    if (opt.hotelCategory) setHotelCategory(opt.hotelCategory);
+    if (opt.mealPlan) setMealPlan(opt.mealPlan);
+    if (opt.transportType) setTransportType(opt.transportType);
   };
 
   // Handle Selecting a Hotel from Catalogue
@@ -537,6 +614,8 @@ function CreateQuotationContent() {
         mealPlan,
         transportType,
         sourcePackageSlug: selectedPackageSlug || undefined,
+        packageId: selectedPackageId || undefined,
+        packageVariantId: selectedPackageVariantId || undefined,
         sourceHotelId: selectedHotelId || undefined,
 
         pricing: {
@@ -907,20 +986,82 @@ function CreateQuotationContent() {
               </div>
 
               {/* Catalogue Dropdown */}
-              <div className="w-64">
+              <div className="w-full sm:w-80 space-y-1.5">
                 {quotationType === 'PACKAGE' ? (
-                  <select
-                    value={selectedPackageSlug}
-                    onChange={(e) => handleSelectPackage(e.target.value)}
-                    className="w-full h-8 px-2 text-xs bg-[#F8FAFC] border border-[#CBD5E1] text-[#153650] font-semibold rounded-none"
-                  >
-                    <option value="">-- Choose Catalogue Package --</option>
-                    {packages.map((p) => (
-                      <option key={p.slug} value={p.slug}>
-                        {p.title}
-                      </option>
-                    ))}
-                  </select>
+                  <>
+                    <div className="relative">
+                      <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#718096]" />
+                      <input
+                        type="text"
+                        value={packageSearchQuery}
+                        onChange={(e) => setPackageSearchQuery(e.target.value)}
+                        placeholder="Search catalogue packages..."
+                        className="w-full h-7 pl-7 pr-2 text-[11px] bg-white border border-[#CBD5E1] text-[#172B45] rounded-none focus:outline-none focus:border-[#24689B]"
+                      />
+                    </div>
+                    {(() => {
+                      const q = packageSearchQuery.trim().toLowerCase();
+                      const filteredPackages = q
+                        ? packages.filter(
+                            (p) =>
+                              p.title?.toLowerCase().includes(q) ||
+                              p.destination?.toLowerCase().includes(q) ||
+                              p.category?.toLowerCase().includes(q)
+                          )
+                        : packages;
+                      const groupTours = filteredPackages.filter(
+                        (p) => p.tourType === 'GROUP' || p.tourType === 'BOTH'
+                      );
+                      const personalTours = filteredPackages.filter(
+                        (p) => !p.tourType || p.tourType === 'PERSONAL' || p.tourType === 'BOTH'
+                      );
+                      const customizedTours = filteredPackages.filter(
+                        (p) => p.tourType === 'CUSTOMIZED' || p.tourType === 'CUSTOM'
+                      );
+                      return (
+                        <select
+                          value={selectedPackageSlug}
+                          onChange={(e) => handleSelectPackage(e.target.value)}
+                          className="w-full h-8 px-2 text-xs bg-[#F8FAFC] border border-[#CBD5E1] text-[#153650] font-semibold rounded-none"
+                        >
+                          <option value="">-- Choose Catalogue Package ({filteredPackages.length}) --</option>
+                          {groupTours.length > 0 && (
+                            <optgroup label="Group Tours">
+                              {groupTours.map((p) => (
+                                <option key={`grp-${p.slug}`} value={p.slug}>
+                                  {p.title} ({p.durationNights}N/{p.durationDays}D)
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                          {personalTours.length > 0 && (
+                            <optgroup label="Personal Tours">
+                              {personalTours.map((p) => (
+                                <option key={`per-${p.slug}`} value={p.slug}>
+                                  {p.title} ({p.durationNights}N/{p.durationDays}D)
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                          {customizedTours.length > 0 && (
+                            <optgroup label="Customized Tours">
+                              {customizedTours.map((p) => (
+                                <option key={`cus-${p.slug}`} value={p.slug}>
+                                  {p.title} ({p.durationNights}N/{p.durationDays}D)
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                        </select>
+                      );
+                    })()}
+                    {loadingPackageDetails && (
+                      <div className="flex items-center gap-1.5 text-[11px] text-[#24689B] font-medium">
+                        <Loader2 size={12} className="animate-spin" />
+                        <span>Fetching package details...</span>
+                      </div>
+                    )}
+                  </>
                 ) : (
                   <select
                     value={selectedHotelId}
@@ -1033,6 +1174,107 @@ function CreateQuotationContent() {
                 </div>
               )}
             </div>
+
+            {/* Package Specifications (Hotel, Meal Plan, Transport, Variant) */}
+            {quotationType === 'PACKAGE' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 pt-2 border-t border-[#E5E8ED]">
+                {selectedPackageMeta?.packageOptions && selectedPackageMeta.packageOptions.length > 0 && (
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-[#718096] mb-1">
+                      Package Tier / Variant
+                    </label>
+                    <select
+                      value={selectedPackageVariantId}
+                      onChange={(e) => handleSelectPackageVariant(e.target.value)}
+                      className="w-full h-9 px-2 text-xs bg-[#F8FAFC] border border-[#CBD5E1] text-[#153650] font-semibold rounded-none"
+                    >
+                      {selectedPackageMeta.packageOptions.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.name} (₹{Number(opt.startingPriceInr || 0).toLocaleString('en-IN')})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-[#718096] mb-1">
+                    Hotel Category
+                  </label>
+                  <input
+                    type="text"
+                    value={hotelCategory}
+                    onChange={(e) => setHotelCategory(e.target.value)}
+                    className="w-full h-9 px-3 text-xs bg-[#F8FAFC] border border-[#CBD5E1] text-[#172B45] rounded-none"
+                    placeholder="e.g. Deluxe (3-Star Premium)"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-[#718096] mb-1">
+                    Meal Plan
+                  </label>
+                  <input
+                    type="text"
+                    value={mealPlan}
+                    onChange={(e) => setMealPlan(e.target.value)}
+                    className="w-full h-9 px-3 text-xs bg-[#F8FAFC] border border-[#CBD5E1] text-[#172B45] rounded-none"
+                    placeholder="e.g. CPAI (Breakfast Included)"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-[#718096] mb-1">
+                    Transportation
+                  </label>
+                  <input
+                    type="text"
+                    value={transportType}
+                    onChange={(e) => setTransportType(e.target.value)}
+                    className="w-full h-9 px-3 text-xs bg-[#F8FAFC] border border-[#CBD5E1] text-[#172B45] rounded-none"
+                    placeholder="e.g. AC Sedan (Etios / Dzire)"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Selected Catalogue Snapshot (Highlights & Hotels) */}
+            {quotationType === 'PACKAGE' &&
+              selectedPackageMeta &&
+              ((selectedPackageMeta.highlights?.length ?? 0) > 0 ||
+                (selectedPackageMeta.accommodations?.length ?? 0) > 0) && (
+                <div className="p-3 bg-[#F8FAFC] border border-[#E2E8F0] text-xs space-y-2">
+                  {selectedPackageMeta.highlights && selectedPackageMeta.highlights.length > 0 && (
+                    <div>
+                      <span className="font-bold text-[#153650] uppercase tracking-wider text-[10px] block mb-1">
+                        Package Highlights (Autofilled Reference)
+                      </span>
+                      <ul className="list-disc pl-4 space-y-0.5 text-[#475569]">
+                        {selectedPackageMeta.highlights.slice(0, 5).map((h, i) => (
+                          <li key={i}>{h}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {selectedPackageMeta.accommodations && selectedPackageMeta.accommodations.length > 0 && (
+                    <div>
+                      <span className="font-bold text-[#153650] uppercase tracking-wider text-[10px] block mb-1">
+                        Suggested Accommodations
+                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        {selectedPackageMeta.accommodations.map((a, i) => (
+                          <span
+                            key={i}
+                            className="px-2 py-0.5 bg-white border border-[#CBD5E1] text-[11px] text-[#334155]"
+                          >
+                            {a.destination} ({a.nightsCount}N): {a.hotelName}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
             {/* Package Itinerary Editor */}
             {quotationType === 'PACKAGE' && (
