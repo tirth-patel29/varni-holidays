@@ -2,7 +2,7 @@
  * Centralized Application URL and Domain Configuration for Varni Holidays
  * 
  * STRICT ARCHITECTURE RULE:
- * 1. Production domain is ALWAYS https://varni-holidays.vercel.app.
+ * 1. Production domain is ALWAYS https://www.varnitours.com.
  * 2. Outbound email workflows (employee invitations, password resets, customer quotes)
  *    must NEVER send localhost or 127.0.0.1 links to recipients. Real users open emails
  *    on smartphones or other networks where localhost is unreachable.
@@ -49,7 +49,7 @@ export function normalizeAppUrl(rawUrl?: string | null): string {
  * Priority:
  * 1. NEXT_PUBLIC_APP_URL (if configured and not localhost when in production)
  * 2. Vercel System URLs (VERCEL_PROJECT_PRODUCTION_URL, VERCEL_URL)
- * 3. Canonical production domain fallback: https://varni-holidays.vercel.app
+ * 3. Canonical production domain fallback: https://www.varnitours.com
  */
 export function getAppBaseUrl(): string {
   const isProd =
@@ -101,23 +101,42 @@ export function getAppBaseUrl(): string {
 }
 
 /**
+ * Returns true if the URL points to localhost, webtest, or an ephemeral Vercel preview/default host
+ * that must never be sent in production outbound employee/customer emails.
+ */
+export function isNonCanonicalEmailHost(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === 'webtest.varnitours.com' ||
+      host.endsWith('.vercel.app')
+    );
+  } catch {
+    return true;
+  }
+}
+
+/**
  * Resolves the public URL for outbound emails (invitations, password resets).
- * 
- * Critical: Even when developers/admins test locally, emails dispatched through Resend
- * go to real inboxes (like Gmail on mobile). Therefore, outbound action links MUST
- * point to a publicly routable HTTPS domain (https://varni-holidays.vercel.app)
- * unless explicitly overridden for mock testing.
+ *
+ * Critical: Outbound action links (invitations, password resets) MUST always
+ * point to the canonical production domain (https://www.varnitours.com),
+ * never localhost, webtest.varnitours.com, or *.vercel.app preview URLs.
  */
 export function getOutboundEmailBaseUrl(): string {
-  // Allow explicit override if a public staging URL is provided via NEXT_PUBLIC_APP_URL
   const baseUrl = getAppBaseUrl();
 
-  // If baseUrl contains localhost, it cannot be reached by a recipient's phone/browser
   if (baseUrl.includes('localhost') || baseUrl.includes('127.0.0.1')) {
-    // If not strictly mocked, use the live production domain
-    if (process.env.ALLOW_LOCAL_EMAIL_URLS !== 'true') {
-      return PRODUCTION_APP_URL;
+    if (process.env.ALLOW_LOCAL_EMAIL_URLS === 'true') {
+      return baseUrl;
     }
+    return PRODUCTION_APP_URL;
+  }
+
+  if (isNonCanonicalEmailHost(baseUrl)) {
+    return PRODUCTION_APP_URL;
   }
 
   return baseUrl;
@@ -125,7 +144,7 @@ export function getOutboundEmailBaseUrl(): string {
 
 /**
  * Generate absolute, production-grade employee onboarding invitation URL.
- * Output: https://varni-holidays.vercel.app/admin/onboarding?token={TOKEN}
+ * Output: https://www.varnitours.com/admin/onboarding?token={TOKEN}
  */
 export function getEmployeeInvitationUrl(token: string): string {
   if (!token || typeof token !== 'string') {
@@ -146,7 +165,7 @@ export function getEmployeeInvitationUrl(token: string): string {
 
 /**
  * Generate absolute, production-grade password reset URL.
- * Output: https://varni-holidays.vercel.app/admin/reset-password?token={TOKEN}
+ * Output: https://www.varnitours.com/admin/reset-password?token={TOKEN}
  */
 export function getPasswordResetUrl(token: string): string {
   if (!token || typeof token !== 'string') {

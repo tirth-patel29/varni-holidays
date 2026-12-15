@@ -92,7 +92,7 @@ function buildInvitationEmailHtml(params: {
                 <tr>
                   <td align="center">
                     <div style="background-color: #FFFFFF; border-radius: 8px; padding: 8px 18px; display: inline-block; box-shadow: 0 2px 6px rgba(0,0,0,0.15); margin-bottom: 8px;">
-                      <img src="https://varni-holidays.vercel.app/logo.webp" alt="Varni Holidays" height="38" style="height: 38px; width: auto; max-width: 170px; display: block; border: 0;" />
+                      <img src="${PRODUCTION_APP_URL}/logo.webp" alt="Varni Holidays" height="38" style="height: 38px; width: auto; max-width: 170px; display: block; border: 0;" />
                     </div>
                     <p style="color: #CBD5E1; font-size: 11px; margin: 4px 0 0; text-transform: uppercase; letter-spacing: 1.5px; font-weight: 600;">Enterprise Administrative & Operations Desk</p>
                   </td>
@@ -224,7 +224,7 @@ export async function sendInvitationEmail(params: {
   const fromEmail = getVerifiedSenderEmail();
 
   if (!apiKey) {
-    console.warn('[Resend API Key Missing]: Skipping real email dispatch; inviteUrl:', inviteUrl);
+    console.warn('[Resend API Key Missing]: Skipping real email dispatch for invitation.');
     return { success: true, resendEmailId: 'mock-dev-email-id' };
   }
 
@@ -234,12 +234,18 @@ export async function sendInvitationEmail(params: {
     timeZone: 'Asia/Kolkata',
   });
 
-  // Strict Defense: Outbound emails must never point to localhost
+  // Strict Defense: Outbound invitation emails must always use canonical production domain (never localhost, webtest, or *.vercel.app)
   let safeInviteUrl = inviteUrl;
-  if (safeInviteUrl.includes('localhost') || safeInviteUrl.includes('127.0.0.1')) {
-    if (process.env.ALLOW_LOCAL_EMAIL_URLS !== 'true') {
-      safeInviteUrl = safeInviteUrl.replace(/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?/, PRODUCTION_APP_URL);
+  try {
+    const parsed = new URL(safeInviteUrl);
+    const host = parsed.hostname.toLowerCase();
+    const isLocal = host === 'localhost' || host === '127.0.0.1';
+    const isNonProdHost = host === 'webtest.varnitours.com' || host.endsWith('.vercel.app');
+    if ((isLocal && process.env.ALLOW_LOCAL_EMAIL_URLS !== 'true') || isNonProdHost) {
+      safeInviteUrl = `${PRODUCTION_APP_URL}${parsed.pathname}${parsed.search}${parsed.hash}`;
     }
+  } catch {
+    // Keep original if URL parsing fails
   }
 
   const { html, text } = buildInvitationEmailHtml({
