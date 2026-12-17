@@ -422,13 +422,24 @@ export function generateQuotationPdf(data: QuotationPdfData): Buffer {
 
       // Option Fare Breakdown Table
       const p = opt.pricing;
-      const totalPax = Math.max(1, (p.adultsCount || 1) + (p.childrenCount || 0) + (p.infantsCount || 0));
-      const baseTotal = Math.round((p.baseFarePerPax || 0) * totalPax * 100) / 100;
+      const adults = Math.max(1, p.adultsCount || 1);
+      const children = Math.max(0, p.childrenCount || 0);
+      const infants = Math.max(0, p.infantsCount || 0);
+      const hasPerPaxBreakdown = p.adultFarePerPax !== undefined || p.childFarePerPax !== undefined || p.infantFarePerPax !== undefined;
+      const adultUnit = hasPerPaxBreakdown ? (p.adultFarePerPax || 0) : (p.baseFarePerPax || 0);
+      const childUnit = hasPerPaxBreakdown ? (p.childFarePerPax || 0) : (p.baseFarePerPax || 0);
+      const infantUnit = hasPerPaxBreakdown ? (p.infantFarePerPax || 0) : (p.baseFarePerPax || 0);
 
       const fareRows: any[] = [
-        [`Base Airfare (${fmtMoney(p.baseFarePerPax)} x ${totalPax} Pax)`, fmtMoney(baseTotal)],
-        ['Airline Taxes & Airport Fees', fmtMoney(p.taxesAndFees)],
+        [`Adult Fare (${adults} x ${fmtMoney(adultUnit)})`, fmtMoney(Math.round(adults * adultUnit * 100) / 100)],
       ];
+      if (children > 0) {
+        fareRows.push([`Child Fare (${children} x ${fmtMoney(childUnit)})`, fmtMoney(Math.round(children * childUnit * 100) / 100)]);
+      }
+      if (infants > 0) {
+        fareRows.push([`Infant Fare (${infants} x ${fmtMoney(infantUnit)})`, fmtMoney(Math.round(infants * infantUnit * 100) / 100)]);
+      }
+      fareRows.push(['Airline Taxes & Airport Fees', fmtMoney(p.taxesAndFees)]);
       if ((p.additionalCharges || 0) > 0) {
         fareRows.push(['Additional / Service Charges', fmtMoney(p.additionalCharges)]);
       }

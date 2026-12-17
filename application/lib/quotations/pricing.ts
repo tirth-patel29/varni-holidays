@@ -172,7 +172,10 @@ export function calculateQuotationPricing(input: QuotationPricingInput): Quotati
 }
 
 export interface FlightOptionPricingInput {
-  baseFarePerPax: number;
+  baseFarePerPax?: number;
+  adultFarePerPax?: number;
+  childFarePerPax?: number;
+  infantFarePerPax?: number;
   adultsCount: number;
   childrenCount: number;
   infantsCount: number;
@@ -185,6 +188,13 @@ export interface FlightOptionPricingInput {
 
 export interface FlightOptionPricingResult {
   baseFarePerPax: number;
+  adultFarePerPax: number;
+  childFarePerPax: number;
+  infantFarePerPax: number;
+  adultFareTotal: number;
+  childFareTotal: number;
+  infantFareTotal: number;
+  passengerFareSubtotalInr: number;
   adultsCount: number;
   childrenCount: number;
   infantsCount: number;
@@ -202,45 +212,77 @@ export interface FlightOptionPricingResult {
 
 /**
  * Pure server/client-safe flight fare calculator.
- * Multiplies baseFarePerPax by total passenger count, adds manual taxes/fees & additional charges,
- * and applies fixed or percentage discount.
+ * Calculates passenger-wise subtotal: (adults * adultFare) + (children * childFare) + (infants * infantFare),
+ * adds taxes/fees & additional charges, and applies fixed or percentage discount without going below 0.
  */
 export function calculateFlightOptionPricing(input: FlightOptionPricingInput): FlightOptionPricingResult {
-  const baseFarePerPax = Math.max(0, Number(input.baseFarePerPax) || 0);
   const adultsCount = Math.max(1, Math.floor(Number(input.adultsCount) || 1));
   const childrenCount = Math.max(0, Math.floor(Number(input.childrenCount) || 0));
   const infantsCount = Math.max(0, Math.floor(Number(input.infantsCount) || 0));
   const totalPaxCount = Math.max(1, adultsCount + childrenCount + infantsCount);
+
+  const hasPerPaxBreakdown =
+    input.adultFarePerPax !== undefined ||
+    input.childFarePerPax !== undefined ||
+    input.infantFarePerPax !== undefined;
+
+  const fallbackBase = Math.max(0, Number(input.baseFarePerPax) || 0);
+  const adultFarePerPax = hasPerPaxBreakdown
+    ? Math.max(0, Number(input.adultFarePerPax) || 0)
+    : fallbackBase;
+  const childFarePerPax =
+    childrenCount > 0
+      ? hasPerPaxBreakdown
+        ? Math.max(0, Number(input.childFarePerPax) || 0)
+        : fallbackBase
+      : 0;
+  const infantFarePerPax =
+    infantsCount > 0
+      ? hasPerPaxBreakdown
+        ? Math.max(0, Number(input.infantFarePerPax) || 0)
+        : fallbackBase
+      : 0;
+
+  const adultFareTotal = Math.round(adultsCount * adultFarePerPax * 100) / 100;
+  const childFareTotal = Math.round(childrenCount * childFarePerPax * 100) / 100;
+  const infantFareTotal = Math.round(infantsCount * infantFarePerPax * 100) / 100;
+  const passengerFareSubtotalInr = Math.round((adultFareTotal + childFareTotal + infantFareTotal) * 100) / 100;
+
   const taxesAndFees = Math.max(0, Number(input.taxesAndFees) || 0);
   const additionalCharges = Math.max(0, Number(input.additionalCharges) || 0);
-
-  const baseFareTotal = Math.round(baseFarePerPax * totalPaxCount * 100) / 100;
-  const subtotalInr = Math.round((baseFareTotal + taxesAndFees + additionalCharges) * 100) / 100;
+  const grossBeforeDiscount = Math.round((passengerFareSubtotalInr + taxesAndFees + additionalCharges) * 100) / 100;
 
   const rawDiscountVal = Math.max(0, Number(input.discountValue) || 0);
   let discountInr = 0;
   if (input.discountType === 'PERCENTAGE') {
     const pct = Math.min(100, rawDiscountVal);
-    discountInr = Math.round(subtotalInr * (pct / 100) * 100) / 100;
+    discountInr = Math.round(grossBeforeDiscount * (pct / 100) * 100) / 100;
   } else {
-    discountInr = Math.min(subtotalInr, Math.round(rawDiscountVal * 100) / 100);
+    discountInr = Math.min(grossBeforeDiscount, Math.round(rawDiscountVal * 100) / 100);
   }
 
-  const totalAmountInr = Math.max(0, Math.round((subtotalInr - discountInr) * 100) / 100);
+  const totalAmountInr = Math.max(0, Math.round((grossBeforeDiscount - discountInr) * 100) / 100);
 
   return {
-    baseFarePerPax,
+    baseFarePerPax: adultFarePerPax,
+    adultFarePerPax,
+    childFarePerPax,
+    infantFarePerPax,
+    adultFareTotal,
+    childFareTotal,
+    infantFareTotal,
+    passengerFareSubtotalInr,
     adultsCount,
     childrenCount,
     infantsCount,
     totalPaxCount,
-    baseFareTotal,
+    baseFareTotal: passengerFareSubtotalInr,
     taxesAndFees,
     additionalCharges,
     discountType: input.discountType,
     discountValue: rawDiscountVal,
     discountInr,
-    subtotalInr,
+    subtotalInr: passengerFareSubtotalInr,
     totalAmountInr,
     fareRemarks: input.fareRemarks,
   };

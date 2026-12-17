@@ -509,13 +509,13 @@ export default function QuotationDetailsPage() {
                 <div className="space-y-4">
                   {flightDetails.options.map((opt: any, optIdx: number) => {
                     const isRec = Boolean(opt.isRecommended || flightDetails.recommendedOptionId === opt.id);
-                    const totalPax = Math.max(
-                      1,
-                      (opt.pricing.adultsCount || 1) +
-                        (opt.pricing.childrenCount || 0) +
-                        (opt.pricing.infantsCount || 0)
-                    );
-                    const baseTotal = Math.round((opt.pricing.baseFarePerPax || 0) * totalPax * 100) / 100;
+                    const adults = Math.max(1, opt.pricing.adultsCount || 1);
+                    const children = Math.max(0, opt.pricing.childrenCount || 0);
+                    const infants = Math.max(0, opt.pricing.infantsCount || 0);
+                    const hasPerPax = opt.pricing.adultFarePerPax !== undefined || opt.pricing.childFarePerPax !== undefined || opt.pricing.infantFarePerPax !== undefined;
+                    const adultUnit = hasPerPax ? (opt.pricing.adultFarePerPax || 0) : (opt.pricing.baseFarePerPax || 0);
+                    const childUnit = hasPerPax ? (opt.pricing.childFarePerPax || 0) : (opt.pricing.baseFarePerPax || 0);
+                    const infantUnit = hasPerPax ? (opt.pricing.infantFarePerPax || 0) : (opt.pricing.baseFarePerPax || 0);
                     return (
                       <div
                         key={opt.id || optIdx}
@@ -609,9 +609,21 @@ export default function QuotationDetailsPage() {
                         <div className="bg-[#F8FAFC] border border-[#E5E8ED] p-3 text-xs flex flex-wrap items-center justify-between gap-2">
                           <div className="space-x-3 text-[#4A5568]">
                             <span>
-                              Base ({flightCurrency} {Number(opt.pricing.baseFarePerPax || 0).toLocaleString('en-IN')} × {totalPax}):{' '}
-                              <strong className="font-mono">{flightCurrency} {baseTotal.toLocaleString('en-IN')}</strong>
+                              Adults ({adults} × {flightCurrency} {Number(adultUnit).toLocaleString('en-IN')}):{' '}
+                              <strong className="font-mono">{flightCurrency} {(adults * adultUnit).toLocaleString('en-IN')}</strong>
                             </span>
+                            {children > 0 && (
+                              <span>
+                                Children ({children} × {flightCurrency} {Number(childUnit).toLocaleString('en-IN')}):{' '}
+                                <strong className="font-mono">{flightCurrency} {(children * childUnit).toLocaleString('en-IN')}</strong>
+                              </span>
+                            )}
+                            {infants > 0 && (
+                              <span>
+                                Infants ({infants} × {flightCurrency} {Number(infantUnit).toLocaleString('en-IN')}):{' '}
+                                <strong className="font-mono">{flightCurrency} {(infants * infantUnit).toLocaleString('en-IN')}</strong>
+                              </span>
+                            )}
                             <span>
                               Taxes: <strong className="font-mono">{flightCurrency} {Number(opt.pricing.taxesAndFees || 0).toLocaleString('en-IN')}</strong>
                             </span>

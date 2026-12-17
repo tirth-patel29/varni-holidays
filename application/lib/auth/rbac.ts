@@ -158,6 +158,8 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
     'bookings.view',
     'bookings.create',
     'bookings.edit',
+    'quotations.view',
+    'quotations.create',
     'customers.view',
   ],
 };
@@ -182,6 +184,7 @@ export function canAccessAdminPath(pathname: string, role: RoleCode): boolean {
     if (pathname.startsWith('/admin/bookings')) return true;
     if (pathname.startsWith('/admin/enquiries')) return true;
     if (pathname.startsWith('/admin/leads')) return true;
+    if (pathname.startsWith('/admin/quotations')) return true;
     // Allow viewing linked Customer 360 dossier from Inquiries/Bookings, but block /admin/customers/segments
     if (/^\/admin\/customers\/[^/]+$/.test(pathname) && pathname !== '/admin/customers/segments') return true;
     return false;

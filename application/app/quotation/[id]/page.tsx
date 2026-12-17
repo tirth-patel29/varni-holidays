@@ -355,14 +355,31 @@ export default function PublicQuotationViewPage() {
                     <div className="space-x-3 text-slate-600">
                       {(() => {
                         const p = opt.pricing || {};
-                        const totalPax = Math.max(1, (p.adultsCount || 1) + (p.childrenCount || 0) + (p.infantsCount || 0));
-                        const baseTotal = Math.round((p.baseFarePerPax || 0) * totalPax * 100) / 100;
+                        const adults = Math.max(1, p.adultsCount || 1);
+                        const children = Math.max(0, p.childrenCount || 0);
+                        const infants = Math.max(0, p.infantsCount || 0);
+                        const hasPerPax = p.adultFarePerPax !== undefined || p.childFarePerPax !== undefined || p.infantFarePerPax !== undefined;
+                        const adultUnit = hasPerPax ? (p.adultFarePerPax || 0) : (p.baseFarePerPax || 0);
+                        const childUnit = hasPerPax ? (p.childFarePerPax || 0) : (p.baseFarePerPax || 0);
+                        const infantUnit = hasPerPax ? (p.infantFarePerPax || 0) : (p.baseFarePerPax || 0);
                         return (
                           <>
                             <span>
-                              Base ({curr} {Number(p.baseFarePerPax || 0).toLocaleString('en-IN')} × {totalPax} Pax):{' '}
-                              <strong className="font-mono text-slate-900">{curr} {baseTotal.toLocaleString('en-IN')}</strong>
+                              Adults ({adults} × {curr} {Number(adultUnit).toLocaleString('en-IN')}):{' '}
+                              <strong className="font-mono text-slate-900">{curr} {(adults * adultUnit).toLocaleString('en-IN')}</strong>
                             </span>
+                            {children > 0 && (
+                              <span>
+                                Children ({children} × {curr} {Number(childUnit).toLocaleString('en-IN')}):{' '}
+                                <strong className="font-mono text-slate-900">{curr} {(children * childUnit).toLocaleString('en-IN')}</strong>
+                              </span>
+                            )}
+                            {infants > 0 && (
+                              <span>
+                                Infants ({infants} × {curr} {Number(infantUnit).toLocaleString('en-IN')}):{' '}
+                                <strong className="font-mono text-slate-900">{curr} {(infants * infantUnit).toLocaleString('en-IN')}</strong>
+                              </span>
+                            )}
                             <span>
                               Taxes & Fees: <strong className="font-mono text-slate-900">{curr} {Number(p.taxesAndFees || 0).toLocaleString('en-IN')}</strong>
                             </span>

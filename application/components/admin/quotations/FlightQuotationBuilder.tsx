@@ -69,6 +69,9 @@ export function createDefaultFlightOption(
 ): FlightQuotationOption {
   const pricing = calculateFlightOptionPricing({
     baseFarePerPax: 0,
+    adultFarePerPax: 0,
+    childFarePerPax: 0,
+    infantFarePerPax: 0,
     adultsCount,
     childrenCount,
     infantsCount,
@@ -86,6 +89,13 @@ export function createDefaultFlightOption(
     segments: [createDefaultSegment(1)],
     pricing: {
       baseFarePerPax: pricing.baseFarePerPax,
+      adultFarePerPax: pricing.adultFarePerPax,
+      childFarePerPax: pricing.childFarePerPax,
+      infantFarePerPax: pricing.infantFarePerPax,
+      adultFareTotal: pricing.adultFareTotal,
+      childFareTotal: pricing.childFareTotal,
+      infantFareTotal: pricing.infantFareTotal,
+      passengerFareSubtotalInr: pricing.passengerFareSubtotalInr,
       adultsCount: pricing.adultsCount,
       childrenCount: pricing.childrenCount,
       infantsCount: pricing.infantsCount,
@@ -130,6 +140,9 @@ export default function FlightQuotationBuilder({
     return options.map((opt) => {
       const calc = calculateFlightOptionPricing({
         baseFarePerPax: opt.pricing.baseFarePerPax,
+        adultFarePerPax: opt.pricing.adultFarePerPax,
+        childFarePerPax: opt.pricing.childFarePerPax,
+        infantFarePerPax: opt.pricing.infantFarePerPax,
         adultsCount,
         childrenCount,
         infantsCount,
@@ -143,6 +156,13 @@ export default function FlightQuotationBuilder({
         ...opt,
         pricing: {
           baseFarePerPax: calc.baseFarePerPax,
+          adultFarePerPax: calc.adultFarePerPax,
+          childFarePerPax: calc.childFarePerPax,
+          infantFarePerPax: calc.infantFarePerPax,
+          adultFareTotal: calc.adultFareTotal,
+          childFareTotal: calc.childFareTotal,
+          infantFareTotal: calc.infantFareTotal,
+          passengerFareSubtotalInr: calc.passengerFareSubtotalInr,
           adultsCount: calc.adultsCount,
           childrenCount: calc.childrenCount,
           infantsCount: calc.infantsCount,
@@ -286,6 +306,9 @@ export default function FlightQuotationBuilder({
     const merged = { ...activeOption.pricing, ...patch };
     const calc = calculateFlightOptionPricing({
       baseFarePerPax: merged.baseFarePerPax,
+      adultFarePerPax: merged.adultFarePerPax,
+      childFarePerPax: merged.childFarePerPax,
+      infantFarePerPax: merged.infantFarePerPax,
       adultsCount: value.adultsCount,
       childrenCount: value.childrenCount,
       infantsCount: value.infantsCount,
@@ -299,6 +322,13 @@ export default function FlightQuotationBuilder({
       ...opt,
       pricing: {
         baseFarePerPax: calc.baseFarePerPax,
+        adultFarePerPax: calc.adultFarePerPax,
+        childFarePerPax: calc.childFarePerPax,
+        infantFarePerPax: calc.infantFarePerPax,
+        adultFareTotal: calc.adultFareTotal,
+        childFareTotal: calc.childFareTotal,
+        infantFareTotal: calc.infantFareTotal,
+        passengerFareSubtotalInr: calc.passengerFareSubtotalInr,
         adultsCount: calc.adultsCount,
         childrenCount: calc.childrenCount,
         infantsCount: calc.infantsCount,
@@ -921,22 +951,61 @@ export default function FlightQuotationBuilder({
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                <div>
-                  <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
-                    Base Fare / Pax ({currency})
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={activeOption.pricing.baseFarePerPax}
-                    onChange={(e) =>
-                      handlePricingChange({ baseFarePerPax: Number(e.target.value) || 0 })
-                    }
-                    className="w-full h-8 px-2.5 text-xs font-mono bg-white border border-[#CBD5E1] text-[#172B45]"
-                  />
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {value.adultsCount > 0 && (
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
+                      Adult Fare / Pax ({currency}) × {value.adultsCount}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={activeOption.pricing.adultFarePerPax ?? activeOption.pricing.baseFarePerPax}
+                      onChange={(e) => {
+                        const val = Math.max(0, Number(e.target.value) || 0);
+                        handlePricingChange({ adultFarePerPax: val, baseFarePerPax: val });
+                      }}
+                      className="w-full h-8 px-2.5 text-xs font-mono bg-white border border-[#CBD5E1] text-[#172B45]"
+                    />
+                  </div>
+                )}
+
+                {value.childrenCount > 0 && (
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
+                      Child Fare / Pax ({currency}) × {value.childrenCount}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={activeOption.pricing.childFarePerPax ?? activeOption.pricing.baseFarePerPax}
+                      onChange={(e) =>
+                        handlePricingChange({ childFarePerPax: Math.max(0, Number(e.target.value) || 0) })
+                      }
+                      className="w-full h-8 px-2.5 text-xs font-mono bg-white border border-[#CBD5E1] text-[#172B45]"
+                    />
+                  </div>
+                )}
+
+                {value.infantsCount > 0 && (
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
+                      Infant Fare / Pax ({currency}) × {value.infantsCount}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={activeOption.pricing.infantFarePerPax ?? activeOption.pricing.baseFarePerPax}
+                      onChange={(e) =>
+                        handlePricingChange({ infantFarePerPax: Math.max(0, Number(e.target.value) || 0) })
+                      }
+                      className="w-full h-8 px-2.5 text-xs font-mono bg-white border border-[#CBD5E1] text-[#172B45]"
+                    />
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
@@ -948,7 +1017,7 @@ export default function FlightQuotationBuilder({
                     step="0.01"
                     value={activeOption.pricing.taxesAndFees}
                     onChange={(e) =>
-                      handlePricingChange({ taxesAndFees: Number(e.target.value) || 0 })
+                      handlePricingChange({ taxesAndFees: Math.max(0, Number(e.target.value) || 0) })
                     }
                     className="w-full h-8 px-2.5 text-xs font-mono bg-white border border-[#CBD5E1] text-[#172B45]"
                   />
@@ -964,7 +1033,7 @@ export default function FlightQuotationBuilder({
                     step="0.01"
                     value={activeOption.pricing.additionalCharges}
                     onChange={(e) =>
-                      handlePricingChange({ additionalCharges: Number(e.target.value) || 0 })
+                      handlePricingChange({ additionalCharges: Math.max(0, Number(e.target.value) || 0) })
                     }
                     className="w-full h-8 px-2.5 text-xs font-mono bg-white border border-[#CBD5E1] text-[#172B45]"
                   />
@@ -998,7 +1067,7 @@ export default function FlightQuotationBuilder({
                     step="0.01"
                     value={activeOption.pricing.discountValue}
                     onChange={(e) =>
-                      handlePricingChange({ discountValue: Number(e.target.value) || 0 })
+                      handlePricingChange({ discountValue: Math.max(0, Number(e.target.value) || 0) })
                     }
                     className="w-full h-8 px-2.5 text-xs font-mono bg-white border border-[#CBD5E1] text-[#172B45]"
                   />

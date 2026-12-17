@@ -247,6 +247,13 @@ export interface FlightQuotationSegment {
 
 export interface FlightQuotationPricing {
   baseFarePerPax: number;
+  adultFarePerPax?: number;
+  childFarePerPax?: number;
+  infantFarePerPax?: number;
+  adultFareTotal?: number;
+  childFareTotal?: number;
+  infantFareTotal?: number;
+  passengerFareSubtotalInr?: number;
   adultsCount: number;
   childrenCount: number;
   infantsCount: number;
