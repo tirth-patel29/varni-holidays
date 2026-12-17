@@ -544,7 +544,11 @@ export default function QuickActionModal({
         setErrorMessage(res?.error || 'Failed to record enquiry.');
         return;
       }
-      setSuccessMessage(`Enquiry recorded (${res.referenceId || 'Saved'})!`);
+      setSuccessMessage(
+        res.emailDispatched
+          ? `Enquiry recorded (${res.referenceId || 'Saved'})! Confirmation email sent to customer.`
+          : `Enquiry recorded (${res.referenceId || 'Saved'})!`
+      );
       setTimeout(() => {
         onClose();
         router.refresh();

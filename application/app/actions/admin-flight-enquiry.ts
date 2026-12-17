@@ -7,6 +7,7 @@ import { requirePermission, hasPermission } from '@/lib/auth/rbac';
 import { FlightEnquirySchema } from '@/lib/validation/schemas';
 import { validatePhoneNumber } from '@/lib/validation/phone';
 import { encryptSensitiveText, maskDocumentNumber } from '@/lib/security/travel-doc-crypto';
+import { sendEnquiryConfirmationEmail } from '@/lib/integrations/email-service';
 
 export interface AdminFlightPassengerInput {
   title?: string;
@@ -174,6 +175,30 @@ export async function createAdminFlightEnquiryAction(input: AdminFlightEnquiryIn
     const flightTitle = `${firstSeg.originAirport} → ${lastSeg.destinationAirport} (${data.tripType.replace('_', ' ')})`;
     const paxTotal = data.adultsCount + data.childrenCount + data.infantsCount;
 
+    // 30-second duplicate submission guard to prevent duplicate leads & duplicate customer emails
+    const thirtySecondsAgo = new Date(Date.now() - 30_000);
+    const recentDuplicate = await prisma.lead.findFirst({
+      where: {
+        serviceType: 'FLIGHT',
+        contactPhone: submittedPhone,
+        origin: firstSeg.originAirport,
+        destination: lastSeg.destinationAirport,
+        travelStartDate: new Date(firstSeg.departureDate),
+        isDeleted: false,
+        createdAt: { gte: thirtySecondsAgo },
+      },
+      select: { id: true, referenceId: true },
+    });
+    if (recentDuplicate) {
+      return {
+        success: true,
+        leadId: recentDuplicate.id,
+        referenceId: recentDuplicate.referenceId,
+        deduplicated: true,
+        emailDispatched: false,
+      };
+    }
+
     const lead = await prisma.$transaction(async (tx) => {
       let customer = input.selectedCustomerId
         ? await tx.customer.findFirst({
@@ -319,10 +344,49 @@ export async function createAdminFlightEnquiryAction(input: AdminFlightEnquiryIn
       // Ignore outside request context
     }
 
+    // Dispatch customer confirmation email after DB persistence (never roll back lead on email failure)
+    let emailDispatched = false;
+    if (submittedEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(submittedEmail)) {
+      try {
+        const emailResult = await Promise.race([
+          sendEnquiryConfirmationEmail({
+            to: submittedEmail,
+            customerName: submittedName,
+            referenceId: lead.referenceId,
+            serviceType: 'FLIGHT',
+            details: {
+              originAirport: firstSeg.originAirport,
+              destinationAirport: lastSeg.destinationAirport,
+              tripType: data.tripType,
+              departureDate: firstSeg.departureDate,
+              returnDate: data.tripType === 'ROUND_TRIP' ? input.returnDate || null : null,
+              adultsCount: data.adultsCount,
+              childrenCount: data.childrenCount,
+              infantsCount: data.infantsCount,
+              cabinClass: data.cabinClass,
+              mealPreference: input.mealPreference || undefined,
+              wheelchairAssistance: input.wheelchairRequired ? 'Wheelchair / Mobility Assistance' : undefined,
+              specialRequirements: data.specialRequirements || null,
+            },
+          }),
+          new Promise<{ success: false; error: string }>((resolve) =>
+            setTimeout(() => resolve({ success: false, error: 'Email dispatch timeout (8s)' }), 8000)
+          ),
+        ]);
+        emailDispatched = Boolean(emailResult?.success);
+        if (!emailDispatched) {
+          console.warn('[AdminFlightEnquiry] Customer confirmation email not delivered for', lead.referenceId, emailResult?.error || 'unknown');
+        }
+      } catch (emailErr: any) {
+        console.warn('[AdminFlightEnquiry] Customer confirmation email error for', lead.referenceId, emailErr?.message || 'unknown');
+      }
+    }
+
     return {
       success: true,
       leadId: lead.id,
       referenceId: lead.referenceId,
+      emailDispatched,
     };
   } catch (err: any) {
     console.error('[createAdminFlightEnquiryAction Error]:', err);

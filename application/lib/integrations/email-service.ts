@@ -470,7 +470,7 @@ export function buildNewsletterWelcomeEmailHtml(email: string): string {
  */
 export async function sendEnquiryConfirmationEmail(params: EnquiryConfirmationParams): Promise<EmailSendResult> {
   const serviceNames: Record<string, string> = {
-    PACKAGE: 'Kerala Holiday Package Enquiry',
+    PACKAGE: params.details.packageName ? `${params.details.packageName} Enquiry` : 'Tour Package Enquiry',
     FLIGHT: 'Flight Booking Enquiry',
     VISA: 'Visa Assistance Enquiry',
     CONTACT: 'Consultation Enquiry',
