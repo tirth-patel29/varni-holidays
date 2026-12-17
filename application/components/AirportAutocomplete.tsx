@@ -219,7 +219,7 @@ export default function AirportAutocomplete({
 
       {sameAirportWarning && (
         <div className="mt-1 text-[11px] text-red-600 font-medium">
-          Source and destination airports cannot be the same.
+          Origin and destination airports cannot be the same.
         </div>
       )}
 

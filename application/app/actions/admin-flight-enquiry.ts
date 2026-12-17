@@ -53,6 +53,16 @@ export interface AdminFlightEnquiryInput {
   savePrimaryToTravelWallet?: boolean;
 }
 
+function extractIataCode(val: string): string {
+  const s = (val || '').trim().toUpperCase();
+  if (!s) return '';
+  const paren = s.match(/\(([A-Z]{3})\)/);
+  if (paren) return paren[1];
+  const prefix = s.match(/^([A-Z]{3})(?:\s*-|\s+|$)/);
+  if (prefix) return prefix[1];
+  return s;
+}
+
 function generateFlightRef(): string {
   const d = new Date();
   const datePart = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
@@ -79,6 +89,14 @@ export async function createAdminFlightEnquiryAction(input: AdminFlightEnquiryIn
       destinationAirport: '',
       departureDate: '',
     };
+
+    for (const seg of segments) {
+      const origIata = extractIataCode(seg.originAirport);
+      const destIata = extractIataCode(seg.destinationAirport);
+      if (origIata && destIata && origIata === destIata) {
+        return { success: false, error: 'Origin and destination airports cannot be the same.' };
+      }
+    }
 
     const parsed = FlightEnquirySchema.safeParse({
       fullName: input.fullName,

@@ -27,7 +27,78 @@ import { createManualBookingAction, recordPaymentAction } from '@/app/actions/ph
 import { submitPackageEnquiry, submitVisaEnquiry } from '@/app/actions/enquiries';
 import { createAdminFlightEnquiryAction, AdminFlightPassengerInput } from '@/app/actions/admin-flight-enquiry';
 import CustomerQuickSearch, { QuickSearchCustomer } from '@/components/crm/CustomerQuickSearch';
+import AirportAutocomplete from '@/components/AirportAutocomplete';
 import { extractPassportFromDocument, validatePassportFile } from '@/lib/ocr/passport-ocr';
+
+function extractAirportIata(val: string): string {
+  const s = (val || '').trim().toUpperCase();
+  if (!s) return '';
+  const paren = s.match(/\(([A-Z]{3})\)/);
+  if (paren) return paren[1];
+  const prefix = s.match(/^([A-Z]{3})(?:\s*-|\s+|$)/);
+  if (prefix) return prefix[1];
+  return s;
+}
+
+function isoToDmy(iso?: string): string {
+  if (!iso) return '';
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return iso;
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+function IndianDateField({
+  label,
+  valueIso,
+  onChangeIso,
+}: {
+  label: string;
+  valueIso: string;
+  onChangeIso: (iso: string) => void;
+}) {
+  const [text, setText] = useState(() => isoToDmy(valueIso));
+
+  useEffect(() => {
+    setText(isoToDmy(valueIso));
+  }, [valueIso]);
+
+  const handleTextChange = (raw: string) => {
+    const digits = raw.replace(/\D/g, '').slice(0, 8);
+    let formatted = digits;
+    if (digits.length > 4) {
+      formatted = `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+    } else if (digits.length > 2) {
+      formatted = `${digits.slice(0, 2)}/${digits.slice(2)}`;
+    }
+    setText(formatted);
+    if (digits.length === 8) {
+      const dd = parseInt(digits.slice(0, 2), 10);
+      const mm = parseInt(digits.slice(2, 4), 10);
+      const yyyy = parseInt(digits.slice(4, 8), 10);
+      if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31 && yyyy >= 1900 && yyyy <= 2100) {
+        onChangeIso(`${yyyy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`);
+      }
+    } else if (digits.length === 0) {
+      onChangeIso('');
+    }
+  };
+
+  return (
+    <div>
+      <label className="block text-[10px] font-bold uppercase tracking-wider text-[#718096] mb-1">
+        {label}
+      </label>
+      <input
+        type="text"
+        inputMode="numeric"
+        placeholder="DD/MM/YYYY"
+        value={text}
+        onChange={(e) => handleTextChange(e.target.value)}
+        className="w-full h-8 px-2 text-xs font-mono border border-[#E5E8ED] bg-white"
+      />
+    </div>
+  );
+}
 
 export type QuickActionType =
   | 'enquiry'
@@ -104,8 +175,9 @@ export default function QuickActionModal({
   }, [passportUploads]);
 
   const [flightCabin, setFlightCabin] = useState<'ECONOMY' | 'PREMIUM_ECONOMY' | 'BUSINESS' | 'FIRST'>('ECONOMY');
-  const [flightOrigin, setFlightOrigin] = useState('AMD - Ahmedabad');
+  const [flightOrigin, setFlightOrigin] = useState('AMD');
   const [flightDest, setFlightDest] = useState('');
+  const [airportNotice, setAirportNotice] = useState<string | null>(null);
   const [flightDepartDate, setFlightDepartDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [flightReturnDate, setFlightReturnDate] = useState('');
   const [extraSegments, setExtraSegments] = useState<Array<{ originAirport: string; destinationAirport: string; departureDate: string }>>([]);
@@ -352,12 +424,20 @@ export default function QuickActionModal({
       if (enquiryService === 'FLIGHT') {
         if (!flightOrigin.trim() || flightOrigin.trim().length < 2) {
           setLoading(false);
-          focusInvalidField(flightOriginRef, 'Origin Airport / City is required.');
+          setErrorMessage('Origin Airport / City is required.');
           return;
         }
         if (!flightDest.trim() || flightDest.trim().length < 2) {
           setLoading(false);
-          focusInvalidField(flightDestRef, 'Destination Airport / City is required.');
+          setErrorMessage('Destination Airport / City is required.');
+          return;
+        }
+        if (
+          extractAirportIata(flightOrigin) &&
+          extractAirportIata(flightOrigin) === extractAirportIata(flightDest)
+        ) {
+          setLoading(false);
+          setErrorMessage('Origin and destination airports cannot be the same.');
           return;
         }
         if (!flightDepartDate) {
@@ -382,6 +462,14 @@ export default function QuickActionModal({
           if (extraSegments.length > 0 && invalidSeg !== -1) {
             setLoading(false);
             setErrorMessage(`Multi-City Segment ${invalidSeg + 2}: Origin, Destination, and Departure Date are required.`);
+            return;
+          }
+          const sameSeg = extraSegments.findIndex(
+            (s) => extractAirportIata(s.originAirport) && extractAirportIata(s.originAirport) === extractAirportIata(s.destinationAirport)
+          );
+          if (sameSeg !== -1) {
+            setLoading(false);
+            setErrorMessage(`Multi-City Segment ${sameSeg + 2}: Origin and destination airports cannot be the same.`);
             return;
           }
         }
@@ -835,27 +923,35 @@ export default function QuickActionModal({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                     <div>
-                      <label className="block text-[11px] font-bold text-[#153650] mb-1">Origin Airport *</label>
-                      <input
-                        ref={flightOriginRef}
-                        type="text"
+                      <AirportAutocomplete
+                        label="Origin Airport"
                         required
                         value={flightOrigin}
-                        onChange={(e) => setFlightOrigin(e.target.value)}
-                        placeholder="e.g. AMD - Ahmedabad"
-                        className="w-full h-9 px-2.5 text-xs bg-white border border-[#E5E8ED] rounded-none"
+                        placeholder="Search city or IATA (e.g. AMD)"
+                        onChange={(iata) => {
+                          setFlightOrigin(iata);
+                          const newOrig = extractAirportIata(iata);
+                          const curDest = extractAirportIata(flightDest);
+                          if (newOrig && curDest && newOrig === curDest) {
+                            setFlightDest('');
+                            setAirportNotice('Origin and destination airports cannot be the same. Please select another destination.');
+                          } else {
+                            setAirportNotice(null);
+                          }
+                        }}
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-[#153650] mb-1">Destination Airport *</label>
-                      <input
-                        ref={flightDestRef}
-                        type="text"
+                      <AirportAutocomplete
+                        label="Destination Airport"
                         required
                         value={flightDest}
-                        onChange={(e) => setFlightDest(e.target.value)}
-                        placeholder="e.g. LHR - London"
-                        className="w-full h-9 px-2.5 text-xs bg-white border border-[#E5E8ED] rounded-none"
+                        excludeIata={extractAirportIata(flightOrigin)}
+                        placeholder="Search city or IATA (e.g. LHR)"
+                        onChange={(iata) => {
+                          setFlightDest(iata);
+                          setAirportNotice(null);
+                        }}
                       />
                     </div>
                     <div>
@@ -897,6 +993,11 @@ export default function QuickActionModal({
                       </div>
                     )}
                   </div>
+                  {airportNotice && (
+                    <div className="p-2 bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-medium">
+                      {airportNotice}
+                    </div>
+                  )}
                   {dateNotice && (
                     <div className="p-2 bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-medium">
                       {dateNotice}
@@ -906,38 +1007,42 @@ export default function QuickActionModal({
                   {flightTripType === 'MULTI_CITY' && (
                     <div className="space-y-2 pt-1">
                       {extraSegments.map((seg, idx) => (
-                        <div key={idx} className="grid grid-cols-3 gap-2">
-                          <input
-                            type="text"
-                            placeholder="From Airport"
+                        <div key={idx} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <AirportAutocomplete
+                            placeholder="From Airport (e.g. DEL)"
                             value={seg.originAirport}
-                            onChange={(e) => {
+                            onChange={(iata) => {
                               const next = [...extraSegments];
-                              next[idx].originAirport = e.target.value;
+                              next[idx].originAirport = iata;
+                              if (
+                                extractAirportIata(iata) &&
+                                extractAirportIata(iata) === extractAirportIata(next[idx].destinationAirport)
+                              ) {
+                                next[idx].destinationAirport = '';
+                              }
                               setExtraSegments(next);
                             }}
-                            className="h-8 px-2 text-xs bg-white border border-[#E5E8ED]"
                           />
-                          <input
-                            type="text"
-                            placeholder="To Airport"
+                          <AirportAutocomplete
+                            placeholder="To Airport (e.g. DXB)"
                             value={seg.destinationAirport}
-                            onChange={(e) => {
+                            excludeIata={extractAirportIata(seg.originAirport)}
+                            onChange={(iata) => {
                               const next = [...extraSegments];
-                              next[idx].destinationAirport = e.target.value;
+                              next[idx].destinationAirport = iata;
                               setExtraSegments(next);
                             }}
-                            className="h-8 px-2 text-xs bg-white border border-[#E5E8ED]"
                           />
                           <input
                             type="date"
+                            min={flightDepartDate || todayStr}
                             value={seg.departureDate}
                             onChange={(e) => {
                               const next = [...extraSegments];
                               next[idx].departureDate = e.target.value;
                               setExtraSegments(next);
                             }}
-                            className="h-8 px-2 text-xs bg-white border border-[#E5E8ED]"
+                            className="h-10 px-2 text-xs bg-white border border-[#E8E3D8] rounded-lg"
                           />
                         </div>
                       ))}
@@ -1143,86 +1248,100 @@ export default function QuickActionModal({
                                 className="h-8 px-2 text-xs border border-[#E5E8ED]"
                               />
                             </div>
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                              <input
-                                type="date"
-                                title="Date of Birth"
-                                value={pax.dateOfBirth || ''}
-                                onChange={(e) => {
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
+                              <IndianDateField
+                                label="Date of Birth"
+                                valueIso={pax.dateOfBirth || ''}
+                                onChangeIso={(iso) => {
                                   const next = [...flightPassengers];
-                                  next[idx] = { ...next[idx], dateOfBirth: e.target.value };
+                                  next[idx] = { ...next[idx], dateOfBirth: iso };
                                   setFlightPassengers(next);
                                 }}
-                                className="h-8 px-2 text-xs border border-[#E5E8ED]"
                               />
-                              <input
-                                type="text"
-                                placeholder="Passport No."
-                                value={pax.passportNumber || ''}
-                                onChange={(e) => {
+                              <div>
+                                <label className="block text-[10px] font-bold uppercase tracking-wider text-[#718096] mb-1">
+                                  Passport Number
+                                </label>
+                                <input
+                                  type="text"
+                                  placeholder="Passport No."
+                                  value={pax.passportNumber || ''}
+                                  onChange={(e) => {
+                                    const next = [...flightPassengers];
+                                    next[idx] = { ...next[idx], passportNumber: e.target.value };
+                                    setFlightPassengers(next);
+                                  }}
+                                  className="w-full h-8 px-2 text-xs font-mono border border-[#E5E8ED]"
+                                />
+                              </div>
+                              <IndianDateField
+                                label="Passport Expiry Date"
+                                valueIso={pax.passportExpiry || ''}
+                                onChangeIso={(iso) => {
                                   const next = [...flightPassengers];
-                                  next[idx] = { ...next[idx], passportNumber: e.target.value };
+                                  next[idx] = { ...next[idx], passportExpiry: iso };
                                   setFlightPassengers(next);
                                 }}
-                                className="h-8 px-2 text-xs font-mono border border-[#E5E8ED]"
                               />
-                              <input
-                                type="date"
-                                title="Passport Expiry"
-                                value={pax.passportExpiry || ''}
-                                onChange={(e) => {
-                                  const next = [...flightPassengers];
-                                  next[idx] = { ...next[idx], passportExpiry: e.target.value };
-                                  setFlightPassengers(next);
-                                }}
-                                className="h-8 px-2 text-xs border border-[#E5E8ED]"
-                              />
-                              <input
-                                type="text"
-                                placeholder="PAN (e.g. ABCDE1234F)"
-                                value={pax.panNumber || ''}
-                                onChange={(e) => {
-                                  const next = [...flightPassengers];
-                                  next[idx] = { ...next[idx], panNumber: e.target.value.toUpperCase() };
-                                  setFlightPassengers(next);
-                                }}
-                                className="h-8 px-2 text-xs font-mono border border-[#E5E8ED]"
-                              />
+                              <div>
+                                <label className="block text-[10px] font-bold uppercase tracking-wider text-[#718096] mb-1">
+                                  PAN Number
+                                </label>
+                                <input
+                                  type="text"
+                                  placeholder="PAN (e.g. ABCDE1234F)"
+                                  value={pax.panNumber || ''}
+                                  onChange={(e) => {
+                                    const next = [...flightPassengers];
+                                    next[idx] = { ...next[idx], panNumber: e.target.value.toUpperCase() };
+                                    setFlightPassengers(next);
+                                  }}
+                                  className="w-full h-8 px-2 text-xs font-mono border border-[#E5E8ED]"
+                                />
+                              </div>
                             </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                              <input
-                                type="text"
-                                placeholder="Nationality (e.g. IND)"
-                                value={pax.nationality || ''}
-                                onChange={(e) => {
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+                              <div>
+                                <label className="block text-[10px] font-bold uppercase tracking-wider text-[#718096] mb-1">
+                                  Nationality
+                                </label>
+                                <input
+                                  type="text"
+                                  placeholder="Nationality (e.g. IND)"
+                                  value={pax.nationality || ''}
+                                  onChange={(e) => {
+                                    const next = [...flightPassengers];
+                                    next[idx] = { ...next[idx], nationality: e.target.value.toUpperCase() };
+                                    setFlightPassengers(next);
+                                  }}
+                                  className="w-full h-8 px-2 text-xs border border-[#E5E8ED]"
+                                />
+                              </div>
+                              <IndianDateField
+                                label="Passport Issue Date"
+                                valueIso={pax.passportIssueDate || ''}
+                                onChangeIso={(iso) => {
                                   const next = [...flightPassengers];
-                                  next[idx] = { ...next[idx], nationality: e.target.value.toUpperCase() };
+                                  next[idx] = { ...next[idx], passportIssueDate: iso };
                                   setFlightPassengers(next);
                                 }}
-                                className="h-8 px-2 text-xs border border-[#E5E8ED]"
                               />
-                              <input
-                                type="date"
-                                title="Passport Issue Date"
-                                value={pax.passportIssueDate || ''}
-                                onChange={(e) => {
-                                  const next = [...flightPassengers];
-                                  next[idx] = { ...next[idx], passportIssueDate: e.target.value };
-                                  setFlightPassengers(next);
-                                }}
-                                className="h-8 px-2 text-xs border border-[#E5E8ED]"
-                              />
-                              <input
-                                type="text"
-                                placeholder="Place of Issue"
-                                value={pax.placeOfIssue || ''}
-                                onChange={(e) => {
-                                  const next = [...flightPassengers];
-                                  next[idx] = { ...next[idx], placeOfIssue: e.target.value };
-                                  setFlightPassengers(next);
-                                }}
-                                className="h-8 px-2 text-xs border border-[#E5E8ED]"
-                              />
+                              <div>
+                                <label className="block text-[10px] font-bold uppercase tracking-wider text-[#718096] mb-1">
+                                  Place of Issue
+                                </label>
+                                <input
+                                  type="text"
+                                  placeholder="Place of Issue"
+                                  value={pax.placeOfIssue || ''}
+                                  onChange={(e) => {
+                                    const next = [...flightPassengers];
+                                    next[idx] = { ...next[idx], placeOfIssue: e.target.value };
+                                    setFlightPassengers(next);
+                                  }}
+                                  className="w-full h-8 px-2 text-xs border border-[#E5E8ED]"
+                                />
+                              </div>
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                               <input
