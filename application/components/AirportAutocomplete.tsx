@@ -229,13 +229,13 @@ export default function AirportAutocomplete({
 
       {/* Dropdown Results */}
       {isOpen && (
-        <div className="absolute z-50 left-0 right-0 mt-1 bg-white border border-[#E8E3D8] rounded-xl shadow-xl overflow-hidden max-h-72 overflow-y-auto animate-in fade-in-50 duration-150">
+        <div className="absolute z-50 left-0 top-full mt-1 w-full min-w-[240px] max-w-[min(340px,calc(100vw-2.5rem))] bg-white border border-slate-200 rounded-lg shadow-lg overflow-hidden max-h-52 overflow-y-auto">
           {results.length === 0 ? (
-            <div className="p-4 text-center text-xs text-[#969CA5]">
+            <div className="px-3 py-2.5 text-center text-xs text-slate-500">
               No commercial airports found matching &ldquo;<span className="font-semibold text-[#153650]">{query}</span>&rdquo;.
             </div>
           ) : (
-            <ul className="divide-y divide-[#F1EEE5]">
+            <ul className="divide-y divide-slate-100">
               {results.map((item, index) => {
                 const isExcluded = excludeIata && item.iata.toUpperCase() === excludeIata.toUpperCase();
                 const isSelected = selectedIndex === index;
@@ -247,39 +247,33 @@ export default function AirportAutocomplete({
                       e.preventDefault();
                       if (!isExcluded) handleSelect(item);
                     }}
-                    className={`px-3.5 py-2.5 flex items-center justify-between cursor-pointer transition-colors ${
+                    className={`px-2.5 py-1.5 flex items-start justify-between gap-2 cursor-pointer transition-colors ${
                       isExcluded
-                        ? 'opacity-40 cursor-not-allowed bg-slate-50'
+                        ? 'opacity-45 cursor-not-allowed bg-slate-50'
                         : isSelected
-                        ? 'bg-[#F8F6F0]'
-                        : 'hover:bg-[#F8F6F0]'
+                        ? 'bg-slate-100'
+                        : 'hover:bg-slate-50'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0 pr-2">
-                      <div className="w-7 h-7 rounded-md bg-[#F1EEE5] text-[#153650] flex items-center justify-center shrink-0">
-                        <MapPin size={14} />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-[#153650] truncate">
-                          {highlightMatch(item.city, query)}
-                          <span className="text-[11px] font-normal text-[#969CA5] ml-1.5 truncate">
-                            {item.name}
-                          </span>
+                    <div className="flex items-start gap-2 min-w-0 flex-1">
+                      <MapPin size={12} className="mt-0.5 text-slate-400 shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[11px] font-semibold text-[#153650] leading-snug break-words">
+                          {highlightMatch(item.name, query)}
                         </div>
-                        <div className="text-[10px] text-[#969CA5] truncate">
-                          {item.country} • {item.icao || item.iata}
+                        <div className="text-[10px] text-slate-500 leading-tight mt-0.5">
+                          {highlightMatch(item.city, query)}
+                          {item.country ? `, ${item.country}` : ''}
+                          {isExcluded ? (
+                            <span className="text-red-500 font-medium ml-1.5">• Same as origin</span>
+                          ) : null}
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200">
-                        {item.iata}
-                      </span>
-                      {isExcluded && (
-                        <span className="text-[10px] text-red-500 font-medium">Selected as origin</span>
-                      )}
-                    </div>
+                    <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-[#153650] border border-slate-200 shrink-0 mt-0.5">
+                      {highlightMatch(item.iata, query)}
+                    </span>
                   </li>
                 );
               })}
