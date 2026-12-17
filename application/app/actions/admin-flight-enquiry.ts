@@ -16,6 +16,9 @@ export interface AdminFlightPassengerInput {
   dateOfBirth?: string;
   passportNumber?: string;
   passportExpiry?: string;
+  passportIssueDate?: string;
+  placeOfIssue?: string;
+  nationality?: string;
   issuingCountry?: string;
   panNumber?: string;
   mealPreference?: string;
@@ -71,12 +74,22 @@ export async function createAdminFlightEnquiryAction(input: AdminFlightEnquiryIn
       });
     }
 
+    const primarySeg = segments[0] || {
+      originAirport: '',
+      destinationAirport: '',
+      departureDate: '',
+    };
+
     const parsed = FlightEnquirySchema.safeParse({
       fullName: input.fullName,
       email: input.email || '',
       phoneCountryCode: input.phoneCountryCode || '+91',
       phoneNumber: input.phoneNumber,
       tripType: input.tripType,
+      originAirport: primarySeg.originAirport,
+      destinationAirport: primarySeg.destinationAirport,
+      departureDate: primarySeg.departureDate,
+      returnDate: input.tripType === 'ROUND_TRIP' ? input.returnDate || '' : '',
       cabinClass: input.cabinClass,
       adultsCount: Number(input.adultsCount) || 1,
       childrenCount: Number(input.childrenCount) || 0,
@@ -86,7 +99,24 @@ export async function createAdminFlightEnquiryAction(input: AdminFlightEnquiryIn
     });
 
     if (!parsed.success) {
-      return { success: false, error: parsed.error.errors[0]?.message || 'Invalid flight enquiry details.' };
+      const firstErr = parsed.error.errors[0];
+      const fieldPath = firstErr?.path?.join('.') || '';
+      const fieldLabels: Record<string, string> = {
+        fullName: 'Full Name',
+        email: 'Email Address',
+        phoneCountryCode: 'Country Code',
+        phoneNumber: 'Mobile Number',
+        originAirport: 'Origin Airport',
+        destinationAirport: 'Destination Airport',
+        departureDate: 'Departure Date',
+        returnDate: 'Return Date',
+        adultsCount: 'Adults Count',
+      };
+      const label = fieldLabels[fieldPath] || fieldPath;
+      const rawMsg = firstErr?.message || 'Invalid flight enquiry details.';
+      const clearMsg =
+        rawMsg === 'Required' && label ? `${label} is required.` : label && !rawMsg.toLowerCase().includes(label.toLowerCase()) ? `${label}: ${rawMsg}` : rawMsg;
+      return { success: false, error: clearMsg };
     }
 
     const data = parsed.data;
@@ -108,6 +138,9 @@ export async function createAdminFlightEnquiryAction(input: AdminFlightEnquiryIn
       dateOfBirth: p.dateOfBirth || null,
       passportMasked: p.passportNumber ? maskDocumentNumber(p.passportNumber) : null,
       passportExpiry: p.passportExpiry || null,
+      passportIssueDate: p.passportIssueDate || null,
+      placeOfIssue: p.placeOfIssue || null,
+      nationality: p.nationality || null,
       issuingCountry: p.issuingCountry || null,
       panMasked: p.panNumber ? maskDocumentNumber(p.panNumber) : null,
       mealPreference: p.mealPreference || input.mealPreference || null,

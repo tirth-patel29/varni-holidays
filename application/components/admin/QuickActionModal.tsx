@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   X,
@@ -18,6 +18,8 @@ import {
   Compass,
   Stamp,
   Shield,
+  Upload,
+  Trash2,
 } from 'lucide-react';
 import { useCrm } from '@/components/crm/CrmContext';
 import { createFollowUpAction as createUnifiedFollowUpAction } from '@/app/actions/crm-unified';
@@ -25,6 +27,7 @@ import { createManualBookingAction, recordPaymentAction } from '@/app/actions/ph
 import { submitPackageEnquiry, submitVisaEnquiry } from '@/app/actions/enquiries';
 import { createAdminFlightEnquiryAction, AdminFlightPassengerInput } from '@/app/actions/admin-flight-enquiry';
 import CustomerQuickSearch, { QuickSearchCustomer } from '@/components/crm/CustomerQuickSearch';
+import { extractPassportFromDocument, validatePassportFile } from '@/lib/ocr/passport-ocr';
 
 export type QuickActionType =
   | 'enquiry'
@@ -67,6 +70,39 @@ export default function QuickActionModal({
 
   // Complete Flight Enquiry Fields
   const [flightTripType, setFlightTripType] = useState<'ONE_WAY' | 'ROUND_TRIP' | 'MULTI_CITY'>('ROUND_TRIP');
+  const todayStr = new Date().toISOString().split('T')[0];
+  const enquiryNameRef = useRef<HTMLInputElement | null>(null);
+  const enquiryPhoneRef = useRef<HTMLInputElement | null>(null);
+  const enquiryEmailRef = useRef<HTMLInputElement | null>(null);
+  const flightOriginRef = useRef<HTMLInputElement | null>(null);
+  const flightDestRef = useRef<HTMLInputElement | null>(null);
+  const flightDepartRef = useRef<HTMLInputElement | null>(null);
+  const flightReturnRef = useRef<HTMLInputElement | null>(null);
+  const [dateNotice, setDateNotice] = useState<string | null>(null);
+  const [passportUploads, setPassportUploads] = useState<
+    Record<
+      number,
+      {
+        fileName: string;
+        kind: 'image' | 'pdf';
+        previewUrl?: string;
+        scanning: boolean;
+        progress: number;
+        statusText: string;
+        error?: string;
+        warning?: string;
+      }
+    >
+  >({});
+
+  useEffect(() => {
+    return () => {
+      Object.values(passportUploads).forEach((u) => {
+        if (u?.previewUrl) URL.revokeObjectURL(u.previewUrl);
+      });
+    };
+  }, [passportUploads]);
+
   const [flightCabin, setFlightCabin] = useState<'ECONOMY' | 'PREMIUM_ECONOMY' | 'BUSINESS' | 'FIRST'>('ECONOMY');
   const [flightOrigin, setFlightOrigin] = useState('AMD - Ahmedabad');
   const [flightDest, setFlightDest] = useState('');
@@ -89,6 +125,9 @@ export default function QuickActionModal({
       dateOfBirth: '',
       passportNumber: '',
       passportExpiry: '',
+      passportIssueDate: '',
+      placeOfIssue: '',
+      nationality: '',
       issuingCountry: 'India',
       panNumber: '',
       mealPreference: '',
@@ -156,11 +195,154 @@ export default function QuickActionModal({
     });
   };
 
+  const focusInvalidField = (ref: React.RefObject<HTMLInputElement | null>, message: string) => {
+    setErrorMessage(message);
+    if (ref.current) {
+      ref.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      ref.current.focus();
+    }
+  };
+
+  const handlePassportFileSelect = async (idx: number, file: File | null) => {
+    if (!file) return;
+    const check = validatePassportFile(file);
+    if (!check.valid || !check.kind) {
+      setPassportUploads((prev) => ({
+        ...prev,
+        [idx]: {
+          fileName: file.name,
+          kind: 'image',
+          scanning: false,
+          progress: 0,
+          statusText: '',
+          error: check.error || 'Unsupported file format.',
+        },
+      }));
+      return;
+    }
+
+    const oldPreview = passportUploads[idx]?.previewUrl;
+    if (oldPreview) URL.revokeObjectURL(oldPreview);
+
+    const previewUrl = check.kind === 'image' ? URL.createObjectURL(file) : undefined;
+    setPassportUploads((prev) => ({
+      ...prev,
+      [idx]: {
+        fileName: file.name,
+        kind: check.kind!,
+        previewUrl,
+        scanning: true,
+        progress: 5,
+        statusText: 'Preparing passport scan...',
+      },
+    }));
+
+    const result = await extractPassportFromDocument(file, (progress, statusText) => {
+      setPassportUploads((prev) => ({
+        ...prev,
+        [idx]: {
+          ...(prev[idx] || { fileName: file.name, kind: check.kind!, previewUrl }),
+          scanning: true,
+          progress,
+          statusText,
+        },
+      }));
+    });
+
+    if (!result.success) {
+      setPassportUploads((prev) => ({
+        ...prev,
+        [idx]: {
+          ...(prev[idx] || { fileName: file.name, kind: check.kind!, previewUrl }),
+          scanning: false,
+          progress: 0,
+          statusText: '',
+          error: result.error || 'Extraction failed. Please enter passport details manually.',
+        },
+      }));
+      return;
+    }
+
+    const currentPax = flightPassengers[idx];
+    const hasManualData = Boolean(
+      currentPax &&
+        (currentPax.firstName?.trim() ||
+          currentPax.lastName?.trim() ||
+          currentPax.passportNumber?.trim() ||
+          currentPax.dateOfBirth?.trim() ||
+          currentPax.passportExpiry?.trim())
+    );
+
+    const shouldOverwrite =
+      !hasManualData ||
+      window.confirm(
+        `Passenger ${idx + 1} already has entered details. Replace existing fields with extracted passport data?`
+      );
+
+    if (shouldOverwrite) {
+      setFlightPassengers((prev) => {
+        const next = [...prev];
+        const target = next[idx];
+        if (!target) return prev;
+        next[idx] = {
+          ...target,
+          firstName: result.fields.firstName || target.firstName,
+          lastName: result.fields.lastName || target.lastName,
+          dateOfBirth: result.fields.dateOfBirth || target.dateOfBirth,
+          passportNumber: result.fields.passportNumber || target.passportNumber,
+          passportExpiry: result.fields.expiryDate || target.passportExpiry,
+          passportIssueDate: result.fields.issueDate || target.passportIssueDate,
+          placeOfIssue: result.fields.placeOfIssue || target.placeOfIssue,
+          nationality: result.fields.nationality || target.nationality,
+          issuingCountry: result.fields.issuingCountry || target.issuingCountry,
+          gender: result.fields.gender || target.gender,
+        };
+        return next;
+      });
+    }
+
+    const missingLabels: string[] = [];
+    if (!result.fields.issueDate) missingLabels.push('Issue Date');
+    if (!result.fields.placeOfIssue) missingLabels.push('Place of Issue');
+
+    setPassportUploads((prev) => ({
+      ...prev,
+      [idx]: {
+        ...(prev[idx] || { fileName: file.name, kind: check.kind!, previewUrl }),
+        scanning: false,
+        progress: 100,
+        statusText: 'Extracted',
+        warning:
+          missingLabels.length > 0
+            ? `Extracted via OCR. Please verify fields and fill ${missingLabels.join(' & ')} manually if not shown.`
+            : undefined,
+      },
+    }));
+  };
+
+  const handleRemovePassportUpload = (idx: number) => {
+    const existing = passportUploads[idx];
+    if (existing?.previewUrl) URL.revokeObjectURL(existing.previewUrl);
+    setPassportUploads((prev) => {
+      const next = { ...prev };
+      delete next[idx];
+      return next;
+    });
+  };
+
   // Submit Quick Enquiry
   const handleEnquirySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!enquiryName.trim() || !enquiryPhone.trim()) {
-      setErrorMessage('Full name and mobile number are required.');
+    if (!enquiryName.trim() || enquiryName.trim().length < 2) {
+      focusInvalidField(enquiryNameRef, 'Customer Full Name is required (at least 2 characters).');
+      return;
+    }
+    if (!enquiryPhone.trim() || enquiryPhone.replace(/\D/g, '').length < 5) {
+      focusInvalidField(enquiryPhoneRef, 'Customer Mobile / WhatsApp number is required.');
+      return;
+    }
+    if (!enquiryEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(enquiryEmail.trim())) {
+      focusInvalidField(enquiryEmailRef, 'A valid Customer Email Address is required.');
       return;
     }
     setLoading(true);
@@ -168,15 +350,40 @@ export default function QuickActionModal({
     try {
       let res: any;
       if (enquiryService === 'FLIGHT') {
-        if (!flightOrigin.trim() || !flightDest.trim() || !flightDepartDate) {
-          setErrorMessage('Origin airport, destination airport, and departure date are required.');
+        if (!flightOrigin.trim() || flightOrigin.trim().length < 2) {
           setLoading(false);
+          focusInvalidField(flightOriginRef, 'Origin Airport / City is required.');
           return;
         }
-        if (flightTripType === 'ROUND_TRIP' && !flightReturnDate) {
-          setErrorMessage('Return date is required for round-trip flight enquiries.');
+        if (!flightDest.trim() || flightDest.trim().length < 2) {
           setLoading(false);
+          focusInvalidField(flightDestRef, 'Destination Airport / City is required.');
           return;
+        }
+        if (!flightDepartDate) {
+          setLoading(false);
+          focusInvalidField(flightDepartRef, 'Departure Date is required.');
+          return;
+        }
+        if (flightTripType === 'ROUND_TRIP') {
+          if (!flightReturnDate) {
+            setLoading(false);
+            focusInvalidField(flightReturnRef, 'Return Date is required for round-trip flight enquiries.');
+            return;
+          }
+          if (flightReturnDate < flightDepartDate) {
+            setLoading(false);
+            focusInvalidField(flightReturnRef, 'Return Date cannot be earlier than Departure Date.');
+            return;
+          }
+        }
+        if (flightTripType === 'MULTI_CITY') {
+          const invalidSeg = extraSegments.findIndex((s) => !s.originAirport.trim() || !s.destinationAirport.trim() || !s.departureDate);
+          if (extraSegments.length > 0 && invalidSeg !== -1) {
+            setLoading(false);
+            setErrorMessage(`Multi-City Segment ${invalidSeg + 2}: Origin, Destination, and Departure Date are required.`);
+            return;
+          }
         }
         const segments = [
           {
@@ -206,14 +413,19 @@ export default function QuickActionModal({
           savePrimaryToTravelWallet: saveToTravelWallet,
         });
       } else if (enquiryService === 'PACKAGE') {
+        if (!enquiryDest.trim()) {
+          setLoading(false);
+          setErrorMessage('Destination / Package Name is required for Tour Package enquiries.');
+          return;
+        }
         res = await submitPackageEnquiry({
           fullName: enquiryName.trim(),
-          email: enquiryEmail.trim() || undefined,
-          phoneCountryCode: '+91',
+          email: enquiryEmail.trim(),
+          phoneCountryCode: enquiryPhoneCode || '+91',
           phoneNumber: enquiryPhone.trim(),
           packageSlug: 'custom-package',
-          packageTitle: enquiryDest.trim() || 'Custom Holiday Inquiry',
-          destination: enquiryDest.trim() || 'Custom Destination',
+          packageTitle: enquiryDest.trim(),
+          destination: enquiryDest.trim(),
           preferredTravelDate: enquiryDate || new Date().toISOString().split('T')[0],
           adultsCount: parseInt(enquiryPax) || 2,
           childrenWithBedCount: 0,
@@ -223,12 +435,17 @@ export default function QuickActionModal({
           specialRequests: enquiryNotes.trim() || undefined,
         });
       } else {
+        if (!enquiryDest.trim()) {
+          setLoading(false);
+          setErrorMessage('Destination Country is required for Visa Assistance enquiries.');
+          return;
+        }
         res = await submitVisaEnquiry({
           fullName: enquiryName.trim(),
-          email: enquiryEmail.trim() || undefined,
-          phoneCountryCode: '+91',
+          email: enquiryEmail.trim(),
+          phoneCountryCode: enquiryPhoneCode || '+91',
           phoneNumber: enquiryPhone.trim(),
-          destinationCountry: enquiryDest.trim() || 'UAE',
+          destinationCountry: enquiryDest.trim(),
           visaType: 'TOURIST',
           preferredTravelDate: enquiryDate || undefined,
           applicantsCount: parseInt(enquiryPax) || 1,
@@ -448,7 +665,7 @@ export default function QuickActionModal({
         <div className="p-5 overflow-y-auto crm-scrollbar flex-1">
           {/* TAB 1: NEW ENQUIRY */}
           {activeTab === 'enquiry' && (
-            <form onSubmit={handleEnquirySubmit} className="space-y-4">
+            <form onSubmit={handleEnquirySubmit} noValidate className="space-y-4">
               <div>
                 <label className="block text-[11px] font-bold uppercase text-[#718096] mb-1.5">
                   Travel Service Category
@@ -504,6 +721,7 @@ export default function QuickActionModal({
                     Customer Full Name *
                   </label>
                   <input
+                    ref={enquiryNameRef}
                     type="text"
                     required
                     value={enquiryName}
@@ -524,6 +742,7 @@ export default function QuickActionModal({
                       className="w-14 h-9 px-2 text-xs font-mono bg-[#F8FAFC] border border-[#E5E8ED] text-[#172B45] rounded-none"
                     />
                     <input
+                      ref={enquiryPhoneRef}
                       type="tel"
                       required
                       value={enquiryPhone}
@@ -535,10 +754,12 @@ export default function QuickActionModal({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-[#153650] mb-1">
-                    Customer Email (Optional)
+                    Customer Email *
                   </label>
                   <input
+                    ref={enquiryEmailRef}
                     type="email"
+                    required
                     value={enquiryEmail}
                     onChange={(e) => setEnquiryEmail(e.target.value)}
                     placeholder="rajesh@example.com"
@@ -616,6 +837,7 @@ export default function QuickActionModal({
                     <div>
                       <label className="block text-[11px] font-bold text-[#153650] mb-1">Origin Airport *</label>
                       <input
+                        ref={flightOriginRef}
                         type="text"
                         required
                         value={flightOrigin}
@@ -627,6 +849,7 @@ export default function QuickActionModal({
                     <div>
                       <label className="block text-[11px] font-bold text-[#153650] mb-1">Destination Airport *</label>
                       <input
+                        ref={flightDestRef}
                         type="text"
                         required
                         value={flightDest}
@@ -638,10 +861,21 @@ export default function QuickActionModal({
                     <div>
                       <label className="block text-[11px] font-bold text-[#153650] mb-1">Departure Date *</label>
                       <input
+                        ref={flightDepartRef}
                         type="date"
                         required
+                        min={todayStr}
                         value={flightDepartDate}
-                        onChange={(e) => setFlightDepartDate(e.target.value)}
+                        onChange={(e) => {
+                          const newDepart = e.target.value;
+                          setFlightDepartDate(newDepart);
+                          if (flightReturnDate && newDepart && flightReturnDate < newDepart) {
+                            setFlightReturnDate('');
+                            setDateNotice('Departure date moved after previous return date. Please select a return date on or after departure.');
+                          } else {
+                            setDateNotice(null);
+                          }
+                        }}
                         className="w-full h-9 px-2 text-xs bg-white border border-[#E5E8ED] rounded-none"
                       />
                     </div>
@@ -649,15 +883,25 @@ export default function QuickActionModal({
                       <div>
                         <label className="block text-[11px] font-bold text-[#153650] mb-1">Return Date *</label>
                         <input
+                          ref={flightReturnRef}
                           type="date"
                           required
+                          min={flightDepartDate || todayStr}
                           value={flightReturnDate}
-                          onChange={(e) => setFlightReturnDate(e.target.value)}
+                          onChange={(e) => {
+                            setFlightReturnDate(e.target.value);
+                            setDateNotice(null);
+                          }}
                           className="w-full h-9 px-2 text-xs bg-white border border-[#E5E8ED] rounded-none"
                         />
                       </div>
                     )}
                   </div>
+                  {dateNotice && (
+                    <div className="p-2 bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-medium">
+                      {dateNotice}
+                    </div>
+                  )}
 
                   {flightTripType === 'MULTI_CITY' && (
                     <div className="space-y-2 pt-1">
@@ -756,6 +1000,9 @@ export default function QuickActionModal({
                               dateOfBirth: '',
                               passportNumber: '',
                               passportExpiry: '',
+                              passportIssueDate: '',
+                              placeOfIssue: '',
+                              nationality: '',
                               issuingCountry: 'India',
                               panNumber: '',
                               mealPreference: flightMeal,
@@ -776,18 +1023,74 @@ export default function QuickActionModal({
                       <div className="space-y-2.5">
                         {flightPassengers.map((pax, idx) => (
                           <div key={idx} className="p-2.5 bg-white border border-[#E5E8ED] space-y-2">
-                            <div className="flex items-center justify-between text-[10px] font-bold uppercase text-[#718096]">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-bold uppercase text-[#718096]">
                               <span>Passenger {idx + 1}</span>
-                              {flightPassengers.length > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() => setFlightPassengers((prev) => prev.filter((_, i) => i !== idx))}
-                                  className="text-[#D54747] hover:underline"
-                                >
-                                  Remove
-                                </button>
-                              )}
+                              <div className="flex items-center gap-2">
+                                <label className="inline-flex items-center gap-1 px-2 py-1 bg-[#F0F5FA] hover:bg-[#E2ECF5] border border-[#CBD5E1] text-[#153650] cursor-pointer normal-case font-semibold">
+                                  <Upload size={11} />
+                                  <span>{passportUploads[idx] ? 'Replace Passport' : 'Upload Passport (JPG/PNG/PDF)'}</span>
+                                  <input
+                                    type="file"
+                                    accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0] || null;
+                                      e.target.value = '';
+                                      handlePassportFileSelect(idx, f);
+                                    }}
+                                  />
+                                </label>
+                                {flightPassengers.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      handleRemovePassportUpload(idx);
+                                      setFlightPassengers((prev) => prev.filter((_, i) => i !== idx));
+                                    }}
+                                    className="text-[#D54747] hover:underline"
+                                  >
+                                    Remove
+                                  </button>
+                                )}
+                              </div>
                             </div>
+                            {passportUploads[idx] && (
+                              <div className="p-2 bg-[#F8FAFC] border border-[#E2E8F0] space-y-1.5">
+                                <div className="flex items-center justify-between gap-2 text-[11px]">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    {passportUploads[idx].previewUrl ? (
+                                      <img
+                                        src={passportUploads[idx].previewUrl}
+                                        alt="Passport preview"
+                                        className="w-8 h-8 object-cover border border-[#CBD5E1] shrink-0"
+                                      />
+                                    ) : (
+                                      <FileText size={16} className="text-[#24689B] shrink-0" />
+                                    )}
+                                    <span className="truncate font-semibold text-[#153650]">{passportUploads[idx].fileName}</span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemovePassportUpload(idx)}
+                                    className="text-[#D54747] hover:opacity-80 inline-flex items-center gap-1 shrink-0"
+                                  >
+                                    <Trash2 size={11} /> Remove File
+                                  </button>
+                                </div>
+                                {passportUploads[idx].scanning && (
+                                  <div className="flex items-center gap-2 text-[11px] text-[#24689B]">
+                                    <Loader2 size={12} className="animate-spin" />
+                                    <span>{passportUploads[idx].statusText} ({passportUploads[idx].progress}%)</span>
+                                  </div>
+                                )}
+                                {passportUploads[idx].error && (
+                                  <div className="text-[11px] text-[#D54747] font-medium">{passportUploads[idx].error}</div>
+                                )}
+                                {passportUploads[idx].warning && (
+                                  <div className="text-[11px] text-amber-700 font-medium">{passportUploads[idx].warning}</div>
+                                )}
+                              </div>
+                            )}
                             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                               <select
                                 value={pax.title || 'Mr'}
@@ -884,6 +1187,41 @@ export default function QuickActionModal({
                                   setFlightPassengers(next);
                                 }}
                                 className="h-8 px-2 text-xs font-mono border border-[#E5E8ED]"
+                              />
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <input
+                                type="text"
+                                placeholder="Nationality (e.g. IND)"
+                                value={pax.nationality || ''}
+                                onChange={(e) => {
+                                  const next = [...flightPassengers];
+                                  next[idx] = { ...next[idx], nationality: e.target.value.toUpperCase() };
+                                  setFlightPassengers(next);
+                                }}
+                                className="h-8 px-2 text-xs border border-[#E5E8ED]"
+                              />
+                              <input
+                                type="date"
+                                title="Passport Issue Date"
+                                value={pax.passportIssueDate || ''}
+                                onChange={(e) => {
+                                  const next = [...flightPassengers];
+                                  next[idx] = { ...next[idx], passportIssueDate: e.target.value };
+                                  setFlightPassengers(next);
+                                }}
+                                className="h-8 px-2 text-xs border border-[#E5E8ED]"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Place of Issue"
+                                value={pax.placeOfIssue || ''}
+                                onChange={(e) => {
+                                  const next = [...flightPassengers];
+                                  next[idx] = { ...next[idx], placeOfIssue: e.target.value };
+                                  setFlightPassengers(next);
+                                }}
+                                className="h-8 px-2 text-xs border border-[#E5E8ED]"
                               />
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
