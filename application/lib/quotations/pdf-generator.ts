@@ -389,20 +389,31 @@ export function generateQuotationPdf(data: QuotationPdfData): Buffer {
       autoTable(doc, {
         startY: currentY,
         margin: { left: margin, right: margin },
-        head: [['Seg', 'Airline & Flight', 'Origin -> Destination', 'Departure', 'Arrival', 'Cabin & Stops', 'Baggage']],
+        head: [['Seg', 'Airline & Flight', 'Origin -> Destination', 'Departure', 'Arrival', 'Cabin & Duration', 'Baggage']],
         body: opt.segments.map((seg, sIdx) => {
           const dayDiff = computeFlightDateDayDiff(seg.departureDate, seg.arrivalDate);
           const arrExtra = dayDiff > 0 ? ` (+${dayDiff}d)` : '';
           const stopLabel = Number(seg.stops || 0) === 0 ? 'Non-stop' : `${seg.stops} Stop(s)`;
           const cabinLabel = String(seg.cabinClass || 'ECONOMY').replace(/_/g, ' ');
-          const extraNotes = [seg.transitInfo, seg.remarks].filter(Boolean).join(' | ');
+          const legTag = seg.legType ? `[${seg.legType}] ` : '';
+          const origTerminal = seg.originTerminal ? ` (T${seg.originTerminal})` : '';
+          const destTerminal = seg.destinationTerminal ? ` (T${seg.destinationTerminal})` : '';
+          const layoverLine =
+            seg.layoverAirport || seg.layoverDuration
+              ? `Layover: ${[seg.layoverDuration, seg.layoverAirport].filter(Boolean).join(' @ ')}`
+              : '';
+          const extraNotes = [layoverLine, seg.technicalStops ? `Tech Stop: ${seg.technicalStops}` : '', seg.transitInfo, seg.remarks]
+            .filter(Boolean)
+            .join(' | ');
+          const airlineCodeLine = seg.airlineCode ? `${seg.airlineName} (${seg.airlineCode})` : seg.airlineName;
+          const opLine = seg.operatingAirline ? `\nOp: ${seg.operatingAirline}` : '';
           return [
-            `#${sIdx + 1}`,
-            `${seg.airlineName}\n${seg.flightNumber}`,
-            `${seg.origin}\n-> ${seg.destination}${extraNotes ? `\nNote: ${extraNotes}` : ''}`,
+            `${legTag}#${sIdx + 1}`,
+            `${airlineCodeLine}\n${seg.flightNumber}${opLine}`,
+            `${seg.origin}${origTerminal}\n-> ${seg.destination}${destTerminal}${extraNotes ? `\n${extraNotes}` : ''}`,
             `${formatDate(seg.departureDate)}\n${seg.departureTime || '--:--'}`,
             `${formatDate(seg.arrivalDate)}${arrExtra}\n${seg.arrivalTime || '--:--'}`,
-            `${cabinLabel}\n${stopLabel}`,
+            `${cabinLabel}\n${seg.duration ? `${seg.duration} • ` : ''}${stopLabel}`,
             `Chk: ${seg.checkInBaggage || 'N/A'}\nCab: ${seg.cabinBaggage || 'N/A'}`,
           ];
         }),
@@ -410,15 +421,31 @@ export function generateQuotationPdf(data: QuotationPdfData): Buffer {
         headStyles: { fillColor: [240, 244, 248], textColor: navy, fontSize: 7.2, fontStyle: 'bold' },
         bodyStyles: { fontSize: 7.2, textColor: charcoal, cellPadding: 2.2 },
         columnStyles: {
-          0: { cellWidth: 10, halign: 'center', fontStyle: 'bold' },
+          0: { cellWidth: 16, halign: 'center', fontStyle: 'bold' },
           1: { cellWidth: 26 },
-          3: { cellWidth: 24 },
-          4: { cellWidth: 26 },
-          5: { cellWidth: 23 },
-          6: { cellWidth: 27 },
+          3: { cellWidth: 23 },
+          4: { cellWidth: 25 },
+          5: { cellWidth: 25 },
+          6: { cellWidth: 25 },
         },
       });
       currentY = (doc as any).lastAutoTable.finalY + 3;
+
+      const optMetaParts = [
+        opt.fareType ? `Fare Type: ${opt.fareType}` : '',
+        opt.refundability ? `Refundability: ${opt.refundability}` : '',
+        opt.fareBasis ? `Fare Basis: ${opt.fareBasis}` : '',
+        opt.fareValidity ? `Valid Till: ${opt.fareValidity}` : '',
+        opt.customerRemarks ? `Note: ${opt.customerRemarks}` : '',
+      ].filter(Boolean);
+      if (optMetaParts.length > 0) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.2);
+        doc.setTextColor(75, 85, 99);
+        const metaLines = doc.splitTextToSize(optMetaParts.join('  •  '), contentWidth);
+        doc.text(metaLines, margin, currentY + 2);
+        currentY += metaLines.length * 3.8 + 2;
+      }
 
       // Option Fare Breakdown Table
       const p = opt.pricing;

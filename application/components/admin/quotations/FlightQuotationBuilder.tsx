@@ -13,6 +13,10 @@ import {
   Eye,
   Clock,
   ArrowRightLeft,
+  ArrowUp,
+  ArrowDown,
+  CheckCircle2,
+  Loader2,
 } from 'lucide-react';
 import type {
   FlightQuotationDetails,
@@ -23,20 +27,35 @@ import {
   calculateFlightOptionPricing,
   computeFlightDateDayDiff,
 } from '@/lib/quotations/pricing';
+import AirportAutocomplete from '@/components/AirportAutocomplete';
+import {
+  extractFlightItineraryFromDocument,
+  type ExtractedFlightItinerary,
+} from '@/lib/ocr/flight-itinerary-ocr';
+
+function extractIata(val: string): string {
+  const s = (val || '').trim().toUpperCase();
+  const paren = s.match(/\(([A-Z]{3})\)/);
+  if (paren) return paren[1];
+  const prefix = s.match(/^([A-Z]{3})(?:\s*-|\s+|$)/);
+  if (prefix) return prefix[1];
+  return s.length === 3 ? s : '';
+}
 
 interface FlightQuotationBuilderProps {
   value: FlightQuotationDetails;
   onChange: (next: FlightQuotationDetails) => void;
-  title: string;
-  onTitleChange: (title: string) => void;
-  validUntil: string;
-  onValidUntilChange: (date: string) => void;
-  terms: string;
-  onTermsChange: (terms: string) => void;
-  internalNotes: string;
-  onInternalNotesChange: (notes: string) => void;
-  pendingFiles: File[];
-  onPendingFilesChange: (files: File[]) => void;
+  title?: string;
+  onTitleChange?: (title: string) => void;
+  validUntil?: string;
+  onValidUntilChange?: (date: string) => void;
+  terms?: string;
+  onTermsChange?: (terms: string) => void;
+  internalNotes?: string;
+  onInternalNotesChange?: (notes: string) => void;
+  pendingFiles?: File[];
+  onPendingFilesChange?: (files: File[]) => void;
+  mode?: 'quotation' | 'enquiry';
 }
 
 export function createDefaultSegment(order = 1): FlightQuotationSegment {
@@ -114,19 +133,28 @@ export function createDefaultFlightOption(
 export default function FlightQuotationBuilder({
   value,
   onChange,
-  title,
-  onTitleChange,
-  validUntil,
-  onValidUntilChange,
-  terms,
-  onTermsChange,
-  internalNotes,
-  onInternalNotesChange,
-  pendingFiles,
-  onPendingFilesChange,
+  title = '',
+  onTitleChange = () => {},
+  validUntil = '',
+  onValidUntilChange = () => {},
+  terms = '',
+  onTermsChange = () => {},
+  internalNotes = '',
+  onInternalNotesChange = () => {},
+  pendingFiles = [],
+  onPendingFilesChange = () => {},
+  mode = 'quotation',
 }: FlightQuotationBuilderProps) {
   const [activeOptionIdx, setActiveOptionIdx] = useState(0);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [ocrState, setOcrState] = useState<{
+    scanning: boolean;
+    progress: number;
+    statusText: string;
+    fileName?: string;
+    error?: string;
+    preview?: ExtractedFlightItinerary;
+  }>({ scanning: false, progress: 0, statusText: '' });
 
   const safeIdx = Math.min(activeOptionIdx, Math.max(0, value.options.length - 1));
   const activeOption = value.options[safeIdx];
@@ -255,14 +283,142 @@ export default function FlightQuotationBuilder({
     onChange({ ...value, options: nextOptions, recommendedOptionId: optId });
   };
 
+  const handleToggleCustomerSelected = (optId: string) => {
+    const nextOptions = value.options.map((o) => ({
+      ...o,
+      isSelectedByCustomer: o.id === optId ? !o.isSelectedByCustomer : false,
+    }));
+    const selected = nextOptions.find((o) => o.isSelectedByCustomer)?.id || null;
+    onChange({ ...value, options: nextOptions, selectedOptionId: selected });
+  };
+
+  const handleMoveOption = (idx: number, dir: -1 | 1) => {
+    const targetIdx = idx + dir;
+    if (targetIdx < 0 || targetIdx >= value.options.length) return;
+    const next = [...value.options];
+    const [moved] = next.splice(idx, 1);
+    next.splice(targetIdx, 0, moved);
+    onChange({ ...value, options: next });
+    setActiveOptionIdx(targetIdx);
+  };
+
+  const handleFlightOcrUpload = async (file: File | null) => {
+    if (!file || !activeOption) return;
+    setOcrState({
+      scanning: true,
+      progress: 5,
+      statusText: 'Starting flight itinerary OCR...',
+      fileName: file.name,
+    });
+    const res = await extractFlightItineraryFromDocument(file, (progress, statusText) => {
+      setOcrState((prev) => ({ ...prev, scanning: true, progress, statusText }));
+    });
+    if (!res.success || !res.extracted) {
+      setOcrState({
+        scanning: false,
+        progress: 0,
+        statusText: '',
+        fileName: file.name,
+        error: res.error || 'Could not extract itinerary details.',
+      });
+      return;
+    }
+    setOcrState({
+      scanning: false,
+      progress: 100,
+      statusText: 'Ready for review',
+      fileName: file.name,
+      preview: res.extracted,
+    });
+  };
+
+  const handleApplyOcrToOption = () => {
+    const preview = ocrState.preview;
+    if (!preview || !activeOption) return;
+    const hasExistingData = activeOption.segments.some(
+      (s) => s.airlineName.trim() || s.flightNumber.trim() || s.origin.trim() || s.destination.trim()
+    );
+    if (
+      hasExistingData &&
+      !window.confirm(
+        `Replace existing segments/fares in "${activeOption.optionLabel}" with the extracted OCR data?`
+      )
+    ) {
+      return;
+    }
+
+    const nextSegments =
+      preview.segments.length > 0 ? preview.segments : activeOption.segments;
+
+    const nextBase = preview.baseFare ?? activeOption.pricing.adultFarePerPax ?? activeOption.pricing.baseFarePerPax;
+    const nextTaxes = preview.taxesAndFees ?? activeOption.pricing.taxesAndFees;
+    const calc = calculateFlightOptionPricing({
+      baseFarePerPax: nextBase,
+      adultFarePerPax: nextBase,
+      childFarePerPax: activeOption.pricing.childFarePerPax ?? 0,
+      infantFarePerPax: activeOption.pricing.infantFarePerPax ?? 0,
+      adultsCount: value.adultsCount,
+      childrenCount: value.childrenCount,
+      infantsCount: value.infantsCount,
+      taxesAndFees: nextTaxes,
+      additionalCharges: activeOption.pricing.additionalCharges,
+      discountType: activeOption.pricing.discountType,
+      discountValue: activeOption.pricing.discountValue,
+      fareRemarks: activeOption.pricing.fareRemarks,
+    });
+
+    const nextOptions = value.options.map((opt, idx) =>
+      idx !== safeIdx
+        ? opt
+        : {
+            ...opt,
+            tripType: preview.tripType || value.tripType,
+            fareType: preview.fareType || opt.fareType,
+            refundability: preview.refundability || opt.refundability,
+            fareBasis: preview.fareBasis || opt.fareBasis,
+            fareValidity: preview.fareValidity || opt.fareValidity,
+            ocrSourceFileName: ocrState.fileName,
+            ocrUncertainFields: preview.uncertainFields,
+            segments: nextSegments,
+            pricing: {
+              ...opt.pricing,
+              baseFarePerPax: calc.baseFarePerPax,
+              adultFarePerPax: calc.adultFarePerPax,
+              childFarePerPax: calc.childFarePerPax,
+              infantFarePerPax: calc.infantFarePerPax,
+              adultFareTotal: calc.adultFareTotal,
+              childFareTotal: calc.childFareTotal,
+              infantFareTotal: calc.infantFareTotal,
+              passengerFareSubtotalInr: calc.passengerFareSubtotalInr,
+              taxesAndFees: calc.taxesAndFees,
+              discountInr: calc.discountInr,
+              subtotalInr: calc.subtotalInr,
+              totalAmountInr: calc.totalAmountInr,
+            },
+          }
+    );
+
+    onChange({
+      ...value,
+      tripType: preview.tripType || value.tripType,
+      currency: preview.currency || value.currency,
+      options: nextOptions,
+    });
+    setOcrState({ scanning: false, progress: 0, statusText: '' });
+  };
+
   const handleAddSegment = (isReturnLeg = false) => {
     if (!activeOption) return;
     const lastSeg = activeOption.segments[activeOption.segments.length - 1];
     const newSeg = createDefaultSegment(activeOption.segments.length + 1);
+    newSeg.legType = isReturnLeg ? 'RETURN' : value.tripType === 'MULTI_CITY' ? 'LEG' : 'ONWARD';
     if (isReturnLeg && lastSeg) {
       newSeg.origin = lastSeg.destination;
+      newSeg.originIata = lastSeg.destinationIata;
       newSeg.destination = lastSeg.origin;
+      newSeg.destinationIata = lastSeg.originIata;
       newSeg.airlineName = lastSeg.airlineName;
+      newSeg.airlineCode = lastSeg.airlineCode;
       newSeg.cabinClass = lastSeg.cabinClass;
       newSeg.checkInBaggage = lastSeg.checkInBaggage;
       newSeg.cabinBaggage = lastSeg.cabinBaggage;
@@ -643,6 +799,44 @@ export default function FlightQuotationBuilder({
 
                 <button
                   type="button"
+                  onClick={() => handleToggleCustomerSelected(activeOption.id)}
+                  className={`px-2.5 py-1.5 text-xs font-semibold border inline-flex items-center gap-1 ${
+                    activeOption.isSelectedByCustomer || value.selectedOptionId === activeOption.id
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-400'
+                      : 'bg-white text-[#4A5568] border-[#CBD5E1] hover:bg-[#F8FAFC]'
+                  }`}
+                >
+                  <CheckCircle2 size={13} />
+                  {activeOption.isSelectedByCustomer || value.selectedOptionId === activeOption.id
+                    ? 'Customer Selected'
+                    : 'Mark Selected'}
+                </button>
+
+                {value.options.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={safeIdx === 0}
+                      onClick={() => handleMoveOption(safeIdx, -1)}
+                      title="Move Option Up"
+                      className="px-2 py-1.5 text-xs font-semibold bg-white border border-[#CBD5E1] text-[#172B45] disabled:opacity-40"
+                    >
+                      <ArrowUp size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={safeIdx === value.options.length - 1}
+                      onClick={() => handleMoveOption(safeIdx, 1)}
+                      title="Move Option Down"
+                      className="px-2 py-1.5 text-xs font-semibold bg-white border border-[#CBD5E1] text-[#172B45] disabled:opacity-40"
+                    >
+                      <ArrowDown size={13} />
+                    </button>
+                  </>
+                )}
+
+                <button
+                  type="button"
                   onClick={() => handleDuplicateOption(safeIdx)}
                   className="px-2.5 py-1.5 text-xs font-semibold bg-white border border-[#CBD5E1] text-[#172B45] hover:bg-[#F8FAFC] inline-flex items-center gap-1"
                 >
@@ -659,6 +853,83 @@ export default function FlightQuotationBuilder({
                   </button>
                 )}
               </div>
+            </div>
+
+            {/* Flight Itinerary Document OCR Upload & Review */}
+            <div className="bg-[#F0F5FA] border border-[#BFDBFE] p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#153650] block">
+                    Flight Itinerary OCR (JPG, PNG, PDF)
+                  </span>
+                  <span className="text-[11px] text-[#4A5568]">
+                    Upload an airline itinerary screenshot or PDF to extract segments &amp; fares into {activeOption.optionLabel}.
+                  </span>
+                </div>
+                <label className="px-3 py-1.5 bg-[#153650] hover:bg-[#0E273B] text-white text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5">
+                  <Upload size={13} />
+                  <span>Upload Flight Itinerary</span>
+                  <input
+                    type="file"
+                    accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] || null;
+                      e.target.value = '';
+                      handleFlightOcrUpload(f);
+                    }}
+                  />
+                </label>
+              </div>
+
+              {ocrState.scanning && (
+                <div className="flex items-center gap-2 text-xs text-[#153650] font-medium">
+                  <Loader2 size={14} className="animate-spin" />
+                  <span>{ocrState.statusText} ({ocrState.progress}%)</span>
+                </div>
+              )}
+
+              {ocrState.error && (
+                <div className="p-2 bg-red-50 border border-red-200 text-xs text-red-700">
+                  {ocrState.error}
+                </div>
+              )}
+
+              {ocrState.preview && (
+                <div className="bg-white border border-[#CBD5E1] p-3 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E8ED] pb-2">
+                    <span className="font-bold text-[#153650]">
+                      Extracted from {ocrState.fileName}: {ocrState.preview.segments.length} Segment(s) •{' '}
+                      {ocrState.preview.tripType.replace('_', ' ')}
+                      {ocrState.preview.totalFare
+                        ? ` • Total ${ocrState.preview.currency} ${ocrState.preview.totalFare.toLocaleString('en-IN')}`
+                        : ''}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleApplyOcrToOption}
+                        className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                      >
+                        Apply to {activeOption.optionLabel}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOcrState({ scanning: false, progress: 0, statusText: '' })}
+                        className="px-2 py-1 border border-[#CBD5E1] text-xs text-[#4A5568]"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </div>
+                  {ocrState.preview.uncertainFields.length > 0 && (
+                    <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 p-2">
+                      <strong>Review uncertain / missing fields after applying:</strong>{' '}
+                      {ocrState.preview.uncertainFields.join(', ')}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Flight Segments List */}
@@ -719,18 +990,49 @@ export default function FlightQuotationBuilder({
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                       <div>
                         <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
-                          Airline Name *
+                          Journey Leg
                         </label>
-                        <input
-                          type="text"
-                          required
-                          value={seg.airlineName}
+                        <select
+                          value={seg.legType || 'ONWARD'}
                           onChange={(e) =>
-                            handleUpdateSegment(sIdx, { airlineName: e.target.value })
+                            handleUpdateSegment(sIdx, {
+                              legType: e.target.value as 'ONWARD' | 'RETURN' | 'LEG',
+                            })
                           }
-                          placeholder="e.g. Emirates"
-                          className="w-full h-8 px-2.5 text-xs border border-[#CBD5E1] text-[#172B45]"
-                        />
+                          className="w-full h-8 px-2 text-xs border border-[#CBD5E1] text-[#172B45]"
+                        >
+                          <option value="ONWARD">Onward</option>
+                          <option value="RETURN">Return</option>
+                          <option value="LEG">Multi-City Leg</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
+                          Airline Name &amp; Code *
+                        </label>
+                        <div className="flex gap-1">
+                          <input
+                            type="text"
+                            maxLength={3}
+                            value={seg.airlineCode || ''}
+                            onChange={(e) =>
+                              handleUpdateSegment(sIdx, { airlineCode: e.target.value.toUpperCase() })
+                            }
+                            placeholder="EK"
+                            className="w-12 h-8 px-1.5 text-xs font-mono border border-[#CBD5E1] text-[#172B45]"
+                          />
+                          <input
+                            type="text"
+                            required
+                            value={seg.airlineName}
+                            onChange={(e) =>
+                              handleUpdateSegment(sIdx, { airlineName: e.target.value })
+                            }
+                            placeholder="e.g. Emirates"
+                            className="flex-1 h-8 px-2.5 text-xs border border-[#CBD5E1] text-[#172B45]"
+                          />
+                        </div>
                       </div>
 
                       <div>
@@ -751,32 +1053,115 @@ export default function FlightQuotationBuilder({
 
                       <div>
                         <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
-                          Origin Airport / City *
+                          Operating Airline (If Diff.)
                         </label>
                         <input
                           type="text"
+                          value={seg.operatingAirline || ''}
+                          onChange={(e) =>
+                            handleUpdateSegment(sIdx, { operatingAirline: e.target.value })
+                          }
+                          placeholder="Optional"
+                          className="w-full h-8 px-2.5 text-xs border border-[#CBD5E1] text-[#172B45]"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <AirportAutocomplete
+                          label="Origin Airport"
                           required
                           value={seg.origin}
+                          placeholder="Search origin city or IATA (e.g. AMD)"
+                          onChange={(iata, item) => {
+                            const display = item ? `${item.city} (${item.iata})` : iata;
+                            const nextPatch: Partial<FlightQuotationSegment> = {
+                              origin: display,
+                              originIata: iata,
+                              originCity: item?.city,
+                            };
+                            if (iata && extractIata(seg.destination) === iata.toUpperCase()) {
+                              nextPatch.destination = '';
+                              nextPatch.destinationIata = '';
+                            }
+                            handleUpdateSegment(sIdx, nextPatch);
+                          }}
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <AirportAutocomplete
+                          label="Destination Airport"
+                          required
+                          value={seg.destination}
+                          excludeIata={seg.originIata || extractIata(seg.origin)}
+                          placeholder="Search destination city or IATA (e.g. DXB)"
+                          onChange={(iata, item) => {
+                            const display = item ? `${item.city} (${item.iata})` : iata;
+                            handleUpdateSegment(sIdx, {
+                              destination: display,
+                              destinationIata: iata,
+                              destinationCity: item?.city,
+                            });
+                          }}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
+                          Origin Terminal
+                        </label>
+                        <input
+                          type="text"
+                          value={seg.originTerminal || ''}
                           onChange={(e) =>
-                            handleUpdateSegment(sIdx, { origin: e.target.value })
+                            handleUpdateSegment(sIdx, { originTerminal: e.target.value.toUpperCase() })
                           }
-                          placeholder="e.g. AMD - Ahmedabad"
+                          placeholder="e.g. T2"
                           className="w-full h-8 px-2.5 text-xs border border-[#CBD5E1] text-[#172B45]"
                         />
                       </div>
 
                       <div>
                         <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
-                          Destination Airport / City *
+                          Destination Terminal
                         </label>
                         <input
                           type="text"
-                          required
-                          value={seg.destination}
+                          value={seg.destinationTerminal || ''}
                           onChange={(e) =>
-                            handleUpdateSegment(sIdx, { destination: e.target.value })
+                            handleUpdateSegment(sIdx, { destinationTerminal: e.target.value.toUpperCase() })
                           }
-                          placeholder="e.g. DXB - Dubai"
+                          placeholder="e.g. T3"
+                          className="w-full h-8 px-2.5 text-xs border border-[#CBD5E1] text-[#172B45]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
+                          Segment Duration
+                        </label>
+                        <input
+                          type="text"
+                          value={seg.duration || ''}
+                          onChange={(e) =>
+                            handleUpdateSegment(sIdx, { duration: e.target.value })
+                          }
+                          placeholder="e.g. 3h 45m"
+                          className="w-full h-8 px-2.5 text-xs border border-[#CBD5E1] text-[#172B45]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
+                          Layover Airport / Dur.
+                        </label>
+                        <input
+                          type="text"
+                          value={seg.layoverDuration || ''}
+                          onChange={(e) =>
+                            handleUpdateSegment(sIdx, { layoverDuration: e.target.value })
+                          }
+                          placeholder="e.g. 2h 15m @ BOM"
                           className="w-full h-8 px-2.5 text-xs border border-[#CBD5E1] text-[#172B45]"
                         />
                       </div>
@@ -1110,12 +1495,106 @@ export default function FlightQuotationBuilder({
                   </span>
                 </div>
               </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-[#E5E8ED]">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
+                    Fare Type
+                  </label>
+                  <input
+                    type="text"
+                    value={activeOption.fareType || ''}
+                    onChange={(e) =>
+                      updateActiveOption((opt) => ({ ...opt, fareType: e.target.value }))
+                    }
+                    placeholder="e.g. Regular / Flexi / Corporate"
+                    className="w-full h-8 px-2.5 text-xs bg-white border border-[#CBD5E1] text-[#172B45]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
+                    Refundability (Only if Known)
+                  </label>
+                  <select
+                    value={activeOption.refundability || ''}
+                    onChange={(e) =>
+                      updateActiveOption((opt) => ({ ...opt, refundability: e.target.value }))
+                    }
+                    className="w-full h-8 px-2 text-xs bg-white border border-[#CBD5E1] text-[#172B45]"
+                  >
+                    <option value="">Not specified</option>
+                    <option value="Refundable">Refundable</option>
+                    <option value="Partially Refundable">Partially Refundable</option>
+                    <option value="Non-Refundable">Non-Refundable</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
+                    Fare Basis
+                  </label>
+                  <input
+                    type="text"
+                    value={activeOption.fareBasis || ''}
+                    onChange={(e) =>
+                      updateActiveOption((opt) => ({ ...opt, fareBasis: e.target.value.toUpperCase() }))
+                    }
+                    placeholder="e.g. YEE1M"
+                    className="w-full h-8 px-2.5 text-xs font-mono bg-white border border-[#CBD5E1] text-[#172B45]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
+                    Fare Validity
+                  </label>
+                  <input
+                    type="text"
+                    value={activeOption.fareValidity || ''}
+                    onChange={(e) =>
+                      updateActiveOption((opt) => ({ ...opt, fareValidity: e.target.value }))
+                    }
+                    placeholder="e.g. Valid till 20 Dec 18:00"
+                    className="w-full h-8 px-2.5 text-xs bg-white border border-[#CBD5E1] text-[#172B45]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
+                    Customer-Facing Option Remarks
+                  </label>
+                  <input
+                    type="text"
+                    value={activeOption.customerRemarks || ''}
+                    onChange={(e) =>
+                      updateActiveOption((opt) => ({ ...opt, customerRemarks: e.target.value }))
+                    }
+                    placeholder="Shown on quotation PDF"
+                    className="w-full h-8 px-2.5 text-xs bg-white border border-[#CBD5E1] text-[#172B45]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
+                    Option Internal Remarks (Private)
+                  </label>
+                  <input
+                    type="text"
+                    value={activeOption.internalRemarks || ''}
+                    onChange={(e) =>
+                      updateActiveOption((opt) => ({ ...opt, internalRemarks: e.target.value }))
+                    }
+                    placeholder="Not shown to customer"
+                    className="w-full h-8 px-2.5 text-xs bg-white border border-[#CBD5E1] text-[#172B45]"
+                  />
+                </div>
+              </div>
             </div>
           </div>
         )}
       </div>
 
-      {/* STEP 5: SUPPLIER PDF ATTACHMENTS & TERMS */}
+      {/* STEP 5: SUPPLIER PDF ATTACHMENTS & TERMS (Quotation mode only) */}
+      {mode === 'quotation' && (
       <div className="bg-[#FFFFFF] border border-[#E5E8ED] p-5 shadow-xs space-y-4">
         <div className="border-b border-[#E5E8ED] pb-2">
           <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#718096] block">
@@ -1230,6 +1709,7 @@ export default function FlightQuotationBuilder({
           />
         </div>
       </div>
+      )}
     </div>
   );
 }

@@ -99,7 +99,7 @@ export async function convertQuotationToBookingAction(quotationId: string, _acto
   try {
     const staff = await requirePermission('bookings.create');
 
-    const dbQuo = await prisma.quotation.findFirst({
+      const dbQuo = await prisma.quotation.findFirst({
       where: { OR: [{ id: quotationId }, { quotationReference: quotationId }], isDeleted: false },
       include: { booking: true },
     });
@@ -117,9 +117,42 @@ export async function convertQuotationToBookingAction(quotationId: string, _acto
       }
 
       const bookingRef = `VH-BKG-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
-      const totalAmt = Number(dbQuo.totalAmountInr || 0);
+      const fd = dbQuo.flightDetailsJson as any;
+      const selectedOpt =
+        fd?.options?.find((o: any) => o.isSelectedByCustomer || o.id === fd?.selectedOptionId) ||
+        fd?.options?.find((o: any) => o.isRecommended || o.id === fd?.recommendedOptionId) ||
+        fd?.options?.[0] ||
+        null;
+
+      const totalAmt = selectedOpt?.pricing?.totalAmountInr
+        ? Number(selectedOpt.pricing.totalAmountInr)
+        : Number(dbQuo.totalAmountInr || 0);
+      const paxCount =
+        (dbQuo.adultsCount || 1) + (dbQuo.childrenCount || 0) + (Number(fd?.infantsCount) || 0);
       const startDate = dbQuo.travelStartDate || new Date();
       const endDate = dbQuo.travelEndDate || new Date(startDate.getTime() + 7 * 86400000);
+
+      const bookingSnapshot =
+        dbQuo.quotationType === 'FLIGHT' && fd
+          ? {
+              sourceQuotationReference: dbQuo.quotationReference,
+              quotationType: 'FLIGHT',
+              selectedOptionId: selectedOpt?.id || null,
+              selectedOptionLabel: selectedOpt?.optionLabel || null,
+              tripType: fd.tripType,
+              currency: fd.currency || dbQuo.currency || 'INR',
+              adultsCount: fd.adultsCount || dbQuo.adultsCount,
+              childrenCount: fd.childrenCount ?? dbQuo.childrenCount,
+              infantsCount: fd.infantsCount ?? 0,
+              selectedOption: selectedOpt,
+              ticketingStatus: 'PENDING_TICKET_ISSUANCE',
+            }
+          : {
+              sourceQuotationReference: dbQuo.quotationReference,
+              quotationType: dbQuo.quotationType,
+              title: dbQuo.title,
+              destination: dbQuo.destination,
+            };
 
       const dbBooking = await prisma.booking.create({
         data: {
@@ -129,6 +162,12 @@ export async function convertQuotationToBookingAction(quotationId: string, _acto
           customerId: dbQuo.customerId,
           managedByUserId: staff.id,
           status: 'DRAFT',
+          passengerCount: paxCount,
+          packageSnapshotJson: bookingSnapshot as any,
+          specialRequests:
+            dbQuo.quotationType === 'FLIGHT'
+              ? `Converted from Flight Quotation ${dbQuo.quotationReference}${selectedOpt ? ` (${selectedOpt.optionLabel})` : ''}. Pending airline ticket issuance — seat/ticket not yet issued.`
+              : `Converted from Quotation ${dbQuo.quotationReference}.`,
           travelStartDate: startDate,
           travelEndDate: endDate,
           totalAmountInr: totalAmt,

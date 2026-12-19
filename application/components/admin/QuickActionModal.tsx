@@ -29,6 +29,10 @@ import { createAdminFlightEnquiryAction, AdminFlightPassengerInput } from '@/app
 import CustomerQuickSearch, { QuickSearchCustomer } from '@/components/crm/CustomerQuickSearch';
 import AirportAutocomplete from '@/components/AirportAutocomplete';
 import { extractPassportFromDocument, validatePassportFile } from '@/lib/ocr/passport-ocr';
+import FlightQuotationBuilder, {
+  createDefaultFlightOption,
+} from '@/components/admin/quotations/FlightQuotationBuilder';
+import type { FlightQuotationDetails } from '@/lib/crm/types';
 
 function extractAirportIata(val: string): string {
   const s = (val || '').trim().toUpperCase();
@@ -187,6 +191,16 @@ export default function QuickActionModal({
   const [flightMeal, setFlightMeal] = useState('');
   const [flightWheelchair, setFlightWheelchair] = useState(false);
   const [showPassengerDetails, setShowPassengerDetails] = useState(true);
+  const [showAdvancedItinerary, setShowAdvancedItinerary] = useState(false);
+  const [quickFlightDetails, setQuickFlightDetails] = useState<FlightQuotationDetails>(() => ({
+    tripType: 'ONE_WAY',
+    adultsCount: 1,
+    childrenCount: 0,
+    infantsCount: 0,
+    currency: 'INR',
+    quotationDate: new Date().toISOString().split('T')[0],
+    options: [createDefaultFlightOption(0, 1, 0, 0, true)],
+  }));
   const [saveToTravelWallet, setSaveToTravelWallet] = useState(true);
   const [flightPassengers, setFlightPassengers] = useState<AdminFlightPassengerInput[]>([
     {
@@ -499,6 +513,7 @@ export default function QuickActionModal({
           specialRequirements: enquiryNotes.trim() || undefined,
           passengers: flightPassengers.filter((p) => p.firstName.trim() || p.lastName.trim() || p.passportNumber?.trim() || p.panNumber?.trim()),
           savePrimaryToTravelWallet: saveToTravelWallet,
+          flightItineraryOptions: showAdvancedItinerary ? quickFlightDetails : undefined,
         });
       } else if (enquiryService === 'PACKAGE') {
         if (!enquiryDest.trim()) {
@@ -1084,6 +1099,32 @@ export default function QuickActionModal({
                       />
                       <span>Wheelchair / Special Mobility Assistance</span>
                     </label>
+                  </div>
+
+                  {/* Advanced Multi-Option Flight Itinerary & OCR (Optional) */}
+                  <div className="border-t border-[#E5E8ED] pt-2.5 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() => setShowAdvancedItinerary((v) => !v)}
+                        className="text-[11px] font-bold uppercase tracking-wider text-[#24689B] hover:underline"
+                      >
+                        {showAdvancedItinerary ? '▼' : '▶'} Detailed Flight Itinerary, Multi-Option &amp; OCR (Optional)
+                      </button>
+                    </div>
+                    {showAdvancedItinerary && (
+                      <FlightQuotationBuilder
+                        mode="enquiry"
+                        value={{
+                          ...quickFlightDetails,
+                          tripType: flightTripType,
+                          adultsCount: flightAdults,
+                          childrenCount: flightChildren,
+                          infantsCount: flightInfants,
+                        }}
+                        onChange={(next) => setQuickFlightDetails(next)}
+                      />
+                    )}
                   </div>
 
                   {/* Passenger Details */}

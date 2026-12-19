@@ -1082,6 +1082,31 @@ export async function sendQuotationEmailAction(payload: {
     const accessToken = createQuotationAccessToken(quote.id);
     const proposalUrl = `${appUrl}/quotation/${quote.id}?token=${accessToken}`;
 
+    const flightSummaryHtml =
+      quote.quotationType === 'FLIGHT' && quote.flightDetails?.options?.length
+        ? quote.flightDetails.options
+            .map((opt, idx) => {
+              const isRec = Boolean(
+                opt.isRecommended || quote.flightDetails?.recommendedOptionId === opt.id
+              );
+              const firstSeg = opt.segments?.[0];
+              const lastSeg = opt.segments?.[opt.segments.length - 1];
+              const route =
+                firstSeg && lastSeg ? `${firstSeg.origin} → ${lastSeg.destination}` : quote.destination || '';
+              return `${opt.optionLabel || `Option ${idx + 1}`}${isRec ? ' (Recommended)' : ''}: ${
+                opt.airlineSummary || firstSeg?.airlineName || 'Flight'
+              } | ${route} | ${quote.currency || 'INR'} ${Number(
+                opt.pricing?.totalAmountInr || 0
+              ).toLocaleString('en-IN')}`;
+            })
+            .join('\n') +
+          '\nNote: This is a fare quotation only. Airline tickets are not yet booked or confirmed.'
+        : '';
+
+    const combinedCustomMessage = [payload.customMessage, flightSummaryHtml]
+      .filter(Boolean)
+      .join('\n\n');
+
     const emailHtml = buildQuotationProposalEmailHtml({
       customerName: recipientName,
       quotationNumber: quote.quotationNumber,
@@ -1089,7 +1114,7 @@ export async function sendQuotationEmailAction(payload: {
       destination: quote.destination,
       totalAmountInr: quote.totalAmountInr,
       validUntil: quote.validUntil,
-      customMessage: payload.customMessage,
+      customMessage: combinedCustomMessage || undefined,
       proposalUrl,
     });
 

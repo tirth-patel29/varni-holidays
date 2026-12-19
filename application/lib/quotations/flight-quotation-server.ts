@@ -75,24 +75,48 @@ export function normalizeFlightQuotationDetails(
       fareRemarks: opt.pricing?.fareRemarks,
     });
 
-    const segments = (opt.segments || []).map((seg, sIdx) => ({
-      id: seg.id || `seg-${idx + 1}-${sIdx + 1}`,
-      segmentOrder: sIdx + 1,
-      airlineName: (seg.airlineName || '').trim(),
-      flightNumber: (seg.flightNumber || '').trim().toUpperCase(),
-      origin: (seg.origin || '').trim(),
-      destination: (seg.destination || '').trim(),
-      departureDate: seg.departureDate || '',
-      departureTime: seg.departureTime || '',
-      arrivalDate: seg.arrivalDate || seg.departureDate || '',
-      arrivalTime: seg.arrivalTime || '',
-      cabinClass: seg.cabinClass || 'ECONOMY',
-      checkInBaggage: (seg.checkInBaggage || '').trim(),
-      cabinBaggage: (seg.cabinBaggage || '').trim(),
-      stops: Math.max(0, Math.floor(Number(seg.stops) || 0)),
-      transitInfo: seg.transitInfo?.trim() || '',
-      remarks: seg.remarks?.trim() || '',
-    }));
+    const segments = (opt.segments || []).map((seg, sIdx) => {
+      const originStr = (seg.origin || '').trim();
+      const destStr = (seg.destination || '').trim();
+      const originIata = (seg.originIata || originStr.match(/\b([A-Z]{3})\b/)?.[1] || '').toUpperCase();
+      const destIata = (seg.destinationIata || destStr.match(/\b([A-Z]{3})\b/)?.[1] || '').toUpperCase();
+      if (originIata && destIata && originIata === destIata) {
+        throw new Error(`Option "${opt.optionLabel || idx + 1}" Segment #${sIdx + 1}: Origin and destination airports cannot be the same (${originIata}).`);
+      }
+
+      return {
+        id: seg.id || `seg-${idx + 1}-${sIdx + 1}`,
+        segmentOrder: sIdx + 1,
+        legType: seg.legType || 'ONWARD',
+        legIndex: seg.legIndex,
+        airlineName: (seg.airlineName || '').trim(),
+        airlineCode: (seg.airlineCode || '').trim().toUpperCase(),
+        operatingAirline: (seg.operatingAirline || '').trim(),
+        flightNumber: (seg.flightNumber || '').trim().toUpperCase(),
+        origin: originStr,
+        originIata: originIata || undefined,
+        originCity: (seg.originCity || '').trim() || undefined,
+        originTerminal: (seg.originTerminal || '').trim() || undefined,
+        destination: destStr,
+        destinationIata: destIata || undefined,
+        destinationCity: (seg.destinationCity || '').trim() || undefined,
+        destinationTerminal: (seg.destinationTerminal || '').trim() || undefined,
+        departureDate: seg.departureDate || '',
+        departureTime: seg.departureTime || '',
+        arrivalDate: seg.arrivalDate || seg.departureDate || '',
+        arrivalTime: seg.arrivalTime || '',
+        cabinClass: seg.cabinClass || 'ECONOMY',
+        checkInBaggage: (seg.checkInBaggage || '').trim(),
+        cabinBaggage: (seg.cabinBaggage || '').trim(),
+        duration: (seg.duration || '').trim() || undefined,
+        stops: Math.max(0, Math.floor(Number(seg.stops) || 0)),
+        layoverAirport: (seg.layoverAirport || '').trim() || undefined,
+        layoverDuration: (seg.layoverDuration || '').trim() || undefined,
+        technicalStops: (seg.technicalStops || '').trim() || undefined,
+        transitInfo: seg.transitInfo?.trim() || '',
+        remarks: seg.remarks?.trim() || '',
+      };
+    });
 
     const airlines = Array.from(new Set(segments.map((s) => s.airlineName).filter(Boolean)));
     const maxStops = segments.reduce((m, s) => Math.max(m, s.stops), 0);
@@ -104,8 +128,18 @@ export function normalizeFlightQuotationDetails(
     return {
       id: opt.id || `opt-${idx + 1}`,
       optionLabel: (opt.optionLabel || `Option ${idx + 1}`).trim(),
+      tripType: opt.tripType || raw.tripType,
       isRecommended: Boolean(opt.isRecommended || raw.recommendedOptionId === opt.id),
+      isSelectedByCustomer: Boolean(opt.isSelectedByCustomer || raw.selectedOptionId === opt.id),
       airlineSummary: opt.airlineSummary?.trim() || defaultSummary,
+      fareType: opt.fareType?.trim() || undefined,
+      refundability: opt.refundability?.trim() || undefined,
+      fareBasis: opt.fareBasis?.trim() || undefined,
+      fareValidity: opt.fareValidity?.trim() || undefined,
+      internalRemarks: opt.internalRemarks?.trim() || undefined,
+      customerRemarks: opt.customerRemarks?.trim() || undefined,
+      ocrSourceFileName: opt.ocrSourceFileName?.trim() || undefined,
+      ocrUncertainFields: Array.isArray(opt.ocrUncertainFields) ? opt.ocrUncertainFields : undefined,
       segments,
       pricing: {
         baseFarePerPax: calc.baseFarePerPax,
@@ -142,6 +176,9 @@ export function normalizeFlightQuotationDetails(
       ? `${firstSeg.origin} -> ${lastSeg.destination}`
       : 'Flight Itinerary';
 
+  const selectedOptionId =
+    normalizedOptions.find((o) => o.isSelectedByCustomer)?.id || raw.selectedOptionId || null;
+
   return {
     flightDetails: {
       tripType: raw.tripType || 'ONE_WAY',
@@ -151,6 +188,7 @@ export function normalizeFlightQuotationDetails(
       currency,
       quotationDate: raw.quotationDate || new Date().toISOString().split('T')[0],
       recommendedOptionId: recOpt?.id || null,
+      selectedOptionId,
       fareRemarks: raw.fareRemarks?.trim() || '',
       options: normalizedOptions,
     },

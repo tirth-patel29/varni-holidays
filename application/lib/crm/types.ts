@@ -229,10 +229,20 @@ export interface QuotationEmailLogRecord {
 export interface FlightQuotationSegment {
   id: string;
   segmentOrder: number;
+  legType?: 'ONWARD' | 'RETURN' | 'LEG';
+  legIndex?: number;
   airlineName: string;
+  airlineCode?: string;
+  operatingAirline?: string;
   flightNumber: string;
   origin: string; // Airport code & city, e.g. "AMD - Ahmedabad"
+  originIata?: string;
+  originCity?: string;
+  originTerminal?: string;
   destination: string; // Airport code & city, e.g. "DXB - Dubai"
+  destinationIata?: string;
+  destinationCity?: string;
+  destinationTerminal?: string;
   departureDate: string; // YYYY-MM-DD
   departureTime: string; // HH:mm
   arrivalDate: string; // YYYY-MM-DD
@@ -240,7 +250,11 @@ export interface FlightQuotationSegment {
   cabinClass: 'ECONOMY' | 'PREMIUM_ECONOMY' | 'BUSINESS' | 'FIRST' | string;
   checkInBaggage: string; // e.g. "30 Kg"
   cabinBaggage: string; // e.g. "7 Kg"
+  duration?: string; // e.g. "3h 45m"
   stops: number; // 0 = Non-stop
+  layoverAirport?: string;
+  layoverDuration?: string;
+  technicalStops?: string;
   transitInfo?: string; // e.g. "2h 15m layover at BOM"
   remarks?: string;
 }
@@ -270,8 +284,18 @@ export interface FlightQuotationPricing {
 export interface FlightQuotationOption {
   id: string;
   optionLabel: string; // e.g. "Option 1"
+  tripType?: 'ONE_WAY' | 'ROUND_TRIP' | 'MULTI_CITY';
   isRecommended?: boolean;
+  isSelectedByCustomer?: boolean;
   airlineSummary?: string; // e.g. "Emirates • Non-stop"
+  fareType?: string; // e.g. "Regular Fare" / "Corporate" / "Flexi"
+  refundability?: string; // e.g. "Refundable" / "Non-Refundable" / "Partially Refundable"
+  fareBasis?: string;
+  fareValidity?: string;
+  internalRemarks?: string;
+  customerRemarks?: string;
+  ocrSourceFileName?: string;
+  ocrUncertainFields?: string[];
   segments: FlightQuotationSegment[];
   pricing: FlightQuotationPricing;
 }
@@ -284,6 +308,7 @@ export interface FlightQuotationDetails {
   currency: string; // Default "INR"
   quotationDate: string; // YYYY-MM-DD
   recommendedOptionId?: string | null;
+  selectedOptionId?: string | null;
   fareRemarks?: string;
   options: FlightQuotationOption[];
 }

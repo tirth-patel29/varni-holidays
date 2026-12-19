@@ -52,6 +52,7 @@ export interface AdminFlightEnquiryInput {
   specialRequirements?: string;
   passengers?: AdminFlightPassengerInput[];
   savePrimaryToTravelWallet?: boolean;
+  flightItineraryOptions?: any;
 }
 
 function extractIataCode(val: string): string {
@@ -301,7 +302,13 @@ export async function createAdminFlightEnquiryAction(input: AdminFlightEnquiryIn
               specialRequirements: data.specialRequirements || null,
               mealPreferenceCode: input.mealPreference || null,
               wheelchairAssistanceCode: input.wheelchairRequired ? 'WCHR' : null,
-              passengersJson: sanitizedPassengers.length > 0 ? (sanitizedPassengers as any) : undefined,
+              passengersJson:
+                sanitizedPassengers.length > 0 || input.flightItineraryOptions
+                  ? ({
+                      passengers: sanitizedPassengers,
+                      itineraryOptions: input.flightItineraryOptions || undefined,
+                    } as any)
+                  : undefined,
               segments: {
                 create: verifiedSegments.map((seg, i) => ({
                   segmentOrder: i + 1,
