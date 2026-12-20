@@ -1,19 +1,23 @@
 /**
- * VARNI HOLIDAYS - Quotation PDF Generator
- * Professional server-side multi-page PDF generation using jsPDF & jspdf-autotable.
- * 
- * DESIGN SPECIFICATIONS:
- * - A4 Portrait (210 x 297 mm)
- * - Color Palette: Deep Navy (#002037), Warm Gold (#D49A32), Charcoal (#172B45), Slate (#718096), Pure White (#FFFFFF)
- * - Typography: Crisp Helvetica with proper hierarchy and line heights
- * - Proper multi-page layout with headers, footers, and page numbers
- * - Full compliance with Varni Holidays official branding and SRS requirements
+ * VARNI HOLIDAYS — Redesigned Dynamic Quotation PDF Generator
+ *
+ * - Real, dynamically generated vector + selectable-text PDFs (jsPDF + jspdf-autotable)
+ * - Unified Varni Holidays Design System: White / Deep Navy (#0B2545) / Sky Blue (#1D70B8) / Ice Blue (#EEF4FB)
+ * - Separate dedicated templates for:
+ *     1. FLIGHT   (Multi-option, Onward/Return/Multi-City timeline cards, layover pills, baggage, class, fare type)
+ *     2. HOTEL    (Hotel & room details, occupancy, check-in/check-out, nights, meal plan, taxes & pricing)
+ *     3. PACKAGE  (Multi-page day-by-day itinerary, accommodation/transport/meals, inclusions/exclusions, pricing)
+ *     4. CUSTOM   (Multi-service itemized breakdown by category, optional itinerary, inclusions/exclusions, pricing)
+ * - Never embeds background images; uses crisp vector icons, sharp Varni Holidays logo, and 100% live quotation data.
+ * - Multi-page safe with automatic page breaks, repeated compact headers on pages 2+, and consistent contact footers.
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { COMPANY_CONTACT } from '../config/contact';
-import type { FlightQuotationDetails } from '../crm/types';
+import type { FlightQuotationDetails, FlightQuotationOption, FlightQuotationSegment } from '../crm/types';
 import { computeFlightDateDayDiff } from './pricing';
 
 export interface QuotationPdfData {
@@ -88,6 +92,7 @@ export interface QuotationPdfData {
   lineItems?: Array<{
     itemOrder: number;
     description: string;
+    serviceCategory?: string;
     quantity: number;
     unitPriceInr: number;
     totalAmountInr: number;
@@ -97,6 +102,1400 @@ export interface QuotationPdfData {
   customerNotes?: string;
 }
 
+type RGB = [number, number, number];
+
+const PALETTE = {
+  navy: [11, 37, 69] as RGB,         // #0B2545
+  blue: [29, 112, 184] as RGB,       // #1D70B8
+  skySoft: [238, 244, 251] as RGB,   // #EEF4FB
+  iceLight: [246, 249, 253] as RGB,  // #F6F9FD
+  white: [255, 255, 255] as RGB,
+  border: [216, 226, 238] as RGB,    // #D8E2EE
+  charcoal: [30, 41, 59] as RGB,     // #1E293B
+  slate: [100, 116, 139] as RGB,     // #64748B
+  muted: [148, 163, 184] as RGB,     // #94A3B8
+  emerald: [21, 128, 61] as RGB,     // #15803D
+  crimson: [185, 28, 28] as RGB,     // #B91C1C
+  amberBg: [254, 249, 195] as RGB,
+  amberText: [146, 64, 14] as RGB,
+};
+
+let cachedLogoDataUrl: string | null | undefined;
+
+function getBrandLogoDataUrl(): string | null {
+  if (cachedLogoDataUrl !== undefined) return cachedLogoDataUrl;
+  try {
+    const logoPath = path.join(process.cwd(), 'public', 'favicon.png');
+    if (fs.existsSync(logoPath)) {
+      const buf = fs.readFileSync(logoPath);
+      cachedLogoDataUrl = `data:image/png;base64,${buf.toString('base64')}`;
+      return cachedLogoDataUrl;
+    }
+  } catch {
+    // Fallback to vector emblem
+  }
+  cachedLogoDataUrl = null;
+  return null;
+}
+
+function formatDate(isoString?: string | null, withWeekday = false): string {
+  if (!isoString) return 'Flexible / TBA';
+  try {
+    const d = new Date(isoString);
+    if (Number.isNaN(d.getTime())) return isoString;
+    if (withWeekday) {
+      return d.toLocaleDateString('en-IN', {
+        weekday: 'short',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+    }
+    return d.toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+  } catch {
+    return isoString;
+  }
+}
+
+function formatCurrency(amount: number, currency = 'INR'): string {
+  const rounded = Math.round((Number(amount) || 0) * 100) / 100;
+  return `${currency.toUpperCase()} ${rounded.toLocaleString('en-IN', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+function safeText(val?: string | null, fallback = ''): string {
+  const s = (val ?? '').toString().trim();
+  return s || fallback;
+}
+
+// ==========================================
+// CRISP VECTOR ICONS (NO MISSING GLYPHS)
+// ==========================================
+
+function drawPlaneIcon(doc: jsPDF, cx: number, cy: number, size: number, color: RGB) {
+  doc.setFillColor(...color);
+  doc.setDrawColor(...color);
+  doc.setLineWidth(0.35);
+  // Fuselage
+  doc.line(cx - size * 0.6, cy, cx + size * 0.6, cy);
+  // Nose & wings
+  doc.triangle(
+    cx + size * 0.65,
+    cy,
+    cx + size * 0.25,
+    cy - size * 0.22,
+    cx + size * 0.25,
+    cy + size * 0.22,
+    'F'
+  );
+  doc.triangle(
+    cx + size * 0.1,
+    cy,
+    cx - size * 0.25,
+    cy - size * 0.6,
+    cx - size * 0.05,
+    cy,
+    'F'
+  );
+  doc.triangle(
+    cx + size * 0.1,
+    cy,
+    cx - size * 0.25,
+    cy + size * 0.6,
+    cx - size * 0.05,
+    cy,
+    'F'
+  );
+}
+
+function drawCalendarIcon(doc: jsPDF, x: number, y: number, color: RGB) {
+  doc.setDrawColor(...color);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(x, y, 3.2, 3.0, 0.4, 0.4, 'S');
+  doc.line(x, y + 1.0, x + 3.2, y + 1.0);
+  doc.line(x + 0.9, y - 0.5, x + 0.9, y + 0.4);
+  doc.line(x + 2.3, y - 0.5, x + 2.3, y + 0.4);
+}
+
+function drawUserIcon(doc: jsPDF, x: number, y: number, color: RGB) {
+  doc.setDrawColor(...color);
+  doc.setLineWidth(0.3);
+  doc.circle(x + 1.6, y + 0.9, 0.85, 'S');
+  doc.line(x + 0.3, y + 3.1, x + 2.9, y + 3.1);
+  doc.line(x + 0.3, y + 3.1, x + 0.8, y + 2.1);
+  doc.line(x + 2.9, y + 3.1, x + 2.4, y + 2.1);
+  doc.line(x + 0.8, y + 2.1, x + 2.4, y + 2.1);
+}
+
+function drawBaggageIcon(doc: jsPDF, x: number, y: number, color: RGB) {
+  doc.setDrawColor(...color);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(x, y + 0.6, 3.2, 2.5, 0.4, 0.4, 'S');
+  doc.line(x + 1.0, y + 0.6, x + 1.0, y);
+  doc.line(x + 2.2, y + 0.6, x + 2.2, y);
+  doc.line(x + 1.0, y, x + 2.2, y);
+}
+
+function drawClockIcon(doc: jsPDF, cx: number, cy: number, r: number, color: RGB) {
+  doc.setDrawColor(...color);
+  doc.setLineWidth(0.3);
+  doc.circle(cx, cy, r, 'S');
+  doc.line(cx, cy, cx, cy - r * 0.55);
+  doc.line(cx, cy, cx + r * 0.45, cy + r * 0.15);
+}
+
+function drawInfoIcon(doc: jsPDF, cx: number, cy: number, r: number, color: RGB) {
+  doc.setDrawColor(...color);
+  doc.setLineWidth(0.35);
+  doc.circle(cx, cy, r, 'S');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...color);
+  doc.text('i', cx, cy + 0.9, { align: 'center' });
+}
+
+function drawArrowRight(doc: jsPDF, x1: number, x2: number, y: number, color: RGB) {
+  doc.setDrawColor(...color);
+  doc.setFillColor(...color);
+  doc.setLineWidth(0.35);
+  doc.line(x1, y, x2 - 1.2, y);
+  doc.triangle(x2, y, x2 - 1.6, y - 0.9, x2 - 1.6, y + 0.9, 'F');
+}
+
+function drawPhoneIcon(doc: jsPDF, x: number, y: number, color: RGB) {
+  doc.setDrawColor(...color);
+  doc.setLineWidth(0.32);
+  doc.roundedRect(x + 0.5, y, 2.0, 3.2, 0.4, 0.4, 'S');
+  doc.line(x + 1.2, y + 2.6, x + 1.8, y + 2.6);
+}
+
+function drawMailIcon(doc: jsPDF, x: number, y: number, color: RGB) {
+  doc.setDrawColor(...color);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(x, y + 0.3, 3.4, 2.4, 0.3, 0.3, 'S');
+  doc.line(x + 0.2, y + 0.5, x + 1.7, y + 1.7);
+  doc.line(x + 3.2, y + 0.5, x + 1.7, y + 1.7);
+}
+
+function drawGlobeIcon(doc: jsPDF, cx: number, cy: number, r: number, color: RGB) {
+  doc.setDrawColor(...color);
+  doc.setLineWidth(0.28);
+  doc.circle(cx, cy, r, 'S');
+  doc.line(cx - r, cy, cx + r, cy);
+  doc.line(cx, cy - r, cx, cy + r);
+}
+
+// ==========================================
+// SHARED HEADER, HERO & FOOTER HELPERS
+// ==========================================
+
+function getTypeTitles(type: QuotationPdfData['quotationType']): {
+  prefix: string;
+  suffix: string;
+  badge: string;
+} {
+  switch (type) {
+    case 'FLIGHT':
+      return { prefix: 'Flight ', suffix: 'Quotation', badge: 'Flight Quotation' };
+    case 'HOTEL':
+      return { prefix: 'Hotel ', suffix: 'Quotation', badge: 'Hotel Quotation' };
+    case 'PACKAGE':
+      return { prefix: 'Tour Package ', suffix: 'Quotation', badge: 'Tour Package Quotation' };
+    case 'CUSTOM':
+    default:
+      return { prefix: 'Custom Travel ', suffix: 'Quotation', badge: 'Custom Travel Quotation' };
+  }
+}
+
+function drawFirstPageHeader(doc: jsPDF, data: QuotationPdfData, margin: number): number {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const contentWidth = pageWidth - margin * 2;
+  const titles = getTypeTitles(data.quotationType);
+  const revText = data.revisionNumber && data.revisionNumber > 0 ? ` (Rev ${data.revisionNumber})` : '';
+
+  // Subtle decorative sky-blue corner accent on top-right (vector only, high-contrast for dark text)
+  doc.setFillColor(...PALETTE.skySoft);
+  doc.triangle(pageWidth - 90, 0, pageWidth, 0, pageWidth, 44, 'F');
+  doc.setFillColor(...PALETTE.blue);
+  doc.triangle(pageWidth - 22, 0, pageWidth, 0, pageWidth, 14, 'F');
+  doc.setFillColor(...PALETTE.navy);
+  doc.rect(0, 0, pageWidth, 2.2, 'F');
+
+  // Brand Logo + Name (Left)
+  const logoDataUrl = getBrandLogoDataUrl();
+  let textStartX = margin;
+  if (logoDataUrl) {
+    try {
+      doc.addImage(logoDataUrl, 'PNG', margin, 8, 11, 11);
+      textStartX = margin + 13.5;
+    } catch {
+      textStartX = margin;
+    }
+  } else {
+    drawPlaneIcon(doc, margin + 5, 13, 4.5, PALETTE.blue);
+    textStartX = margin + 12;
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.setTextColor(...PALETTE.navy);
+  doc.text('Varni ', textStartX, 13.5);
+  const varniW = doc.getTextWidth('Varni ');
+  doc.setTextColor(...PALETTE.blue);
+  doc.text('Holidays', textStartX + varniW, 13.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...PALETTE.slate);
+  doc.text('Travel  •  Explore  •  Discover', textStartX, 18.2);
+
+  // Right Meta Block (Document Type, Ref No, Date, Validity)
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(...PALETTE.navy);
+  doc.text(titles.badge, pageWidth - margin, 11.5, { align: 'right' });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.8);
+  doc.setTextColor(...PALETTE.blue);
+  doc.text(`Ref. No. ${data.quotationNumber}${revText}`, pageWidth - margin, 17.5, { align: 'right' });
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(...PALETTE.slate);
+  doc.text(`Issue Date: ${formatDate(data.createdAt)}`, pageWidth - margin, 22, { align: 'right' });
+  doc.text(`Valid Until: ${formatDate(data.validUntil)}`, pageWidth - margin, 26.5, { align: 'right' });
+
+  // Hero Title (Two-tone)
+  let y = 32;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(20);
+  doc.setTextColor(...PALETTE.navy);
+  doc.text(titles.prefix, margin, y);
+  const prefixW = doc.getTextWidth(titles.prefix);
+  doc.setTextColor(...PALETTE.blue);
+  doc.text(titles.suffix, margin + prefixW, y);
+  y += 6.5;
+
+  // Route / Proposal Subtitle
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(...PALETTE.charcoal);
+  const subtitle = safeText(data.destination) || safeText(data.title, 'Travel Proposal');
+  const subtitleLines = doc.splitTextToSize(subtitle, contentWidth - 4);
+  doc.text(subtitleLines.slice(0, 2), margin, y);
+  y += Math.min(2, subtitleLines.length) * 4.8 + 1.5;
+
+  // Metadata Icon Strip (Dates | Passengers | Baggage/Duration/Rooms)
+  const metaItems: Array<{ kind: 'cal' | 'user' | 'bag'; text: string }> = [];
+  if (data.travelStartDate || data.travelEndDate) {
+    const startStr = formatDate(data.travelStartDate);
+    const endStr = data.travelEndDate ? formatDate(data.travelEndDate) : '';
+    metaItems.push({ kind: 'cal', text: endStr && endStr !== startStr ? `${startStr} - ${endStr}` : startStr });
+  } else if (data.durationNights || data.durationDays) {
+    metaItems.push({
+      kind: 'cal',
+      text: `${data.durationNights || 0} Nights / ${data.durationDays || (data.durationNights || 0) + 1} Days`,
+    });
+  }
+
+  const adults = data.flightDetails?.adultsCount || data.adultsCount || 1;
+  const children = data.flightDetails?.childrenCount ?? data.childrenCount ?? 0;
+  const infants = data.flightDetails?.infantsCount ?? data.infantsCount ?? 0;
+  const paxParts = [
+    `${adults} Adult${adults > 1 ? 's' : ''}`,
+    children > 0 ? `${children} Child${children > 1 ? 'ren' : ''}` : '',
+    infants > 0 ? `${infants} Infant${infants > 1 ? 's' : ''}` : '',
+  ].filter(Boolean);
+  if (data.quotationType !== 'FLIGHT' && data.roomsCount > 0) {
+    paxParts.push(`${data.roomsCount} Room${data.roomsCount > 1 ? 's' : ''}`);
+  }
+  metaItems.push({ kind: 'user', text: paxParts.join(', ') });
+
+  if (data.quotationType === 'FLIGHT' && data.flightDetails) {
+    const firstBag = data.flightDetails.options?.[0]?.segments?.[0]?.checkInBaggage;
+    if (firstBag) {
+      metaItems.push({ kind: 'bag', text: `${firstBag} Baggage` });
+    }
+  } else if (data.mealPlan) {
+    metaItems.push({ kind: 'bag', text: `Meal Plan: ${data.mealPlan}` });
+  } else if (data.hotelCategory) {
+    metaItems.push({ kind: 'bag', text: data.hotelCategory });
+  }
+
+  let mx = margin;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.2);
+  for (const item of metaItems) {
+    if (item.kind === 'cal') drawCalendarIcon(doc, mx, y - 2.6, PALETTE.navy);
+    else if (item.kind === 'user') drawUserIcon(doc, mx, y - 2.6, PALETTE.navy);
+    else drawBaggageIcon(doc, mx, y - 2.6, PALETTE.navy);
+
+    doc.setTextColor(...PALETTE.charcoal);
+    doc.text(item.text, mx + 4.8, y);
+    mx += 4.8 + doc.getTextWidth(item.text) + 7;
+  }
+  y += 5;
+
+  // Prepared For Customer Strip (Clean single-row card)
+  doc.setFillColor(...PALETTE.iceLight);
+  doc.setDrawColor(...PALETTE.border);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(margin, y, contentWidth, 12.5, 2, 2, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(...PALETTE.blue);
+  doc.text('PREPARED FOR', margin + 3.5, y + 4.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.2);
+  doc.setTextColor(...PALETTE.navy);
+  doc.text(safeText(data.customer.fullName, 'Valued Guest'), margin + 3.5, y + 9.5);
+
+  const contactBits = [
+    data.customer.phoneNumber ? `Tel: ${data.customer.phoneNumber}` : '',
+    data.customer.email ? `Email: ${data.customer.email}` : '',
+    data.customer.city ? `City: ${data.customer.city}` : '',
+  ]
+    .filter(Boolean)
+    .join('   |   ');
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.8);
+  doc.setTextColor(...PALETTE.slate);
+  doc.text(contactBits || 'Varni Holidays Client', pageWidth - margin - 3.5, y + 9.3, {
+    align: 'right',
+    maxWidth: contentWidth * 0.62,
+  });
+
+  return y + 16.5;
+}
+
+function drawContinuationHeadersAndFooters(doc: jsPDF, data: QuotationPdfData, margin: number) {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const contentWidth = pageWidth - margin * 2;
+  const totalPages = (doc.internal as any).getNumberOfPages();
+  const titles = getTypeTitles(data.quotationType);
+  const revText = data.revisionNumber && data.revisionNumber > 0 ? ` (Rev ${data.revisionNumber})` : '';
+
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+
+    // Compact repeated header on pages 2+
+    if (p > 1) {
+      doc.setFillColor(...PALETTE.blue);
+      doc.rect(0, 0, pageWidth, 1.5, 'F');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(...PALETTE.navy);
+      doc.text('Varni ', margin, 10.5);
+      const vw = doc.getTextWidth('Varni ');
+      doc.setTextColor(...PALETTE.blue);
+      doc.text('Holidays', margin + vw, 10.5);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.8);
+      doc.setTextColor(...PALETTE.slate);
+      doc.text(
+        `${titles.badge}  •  Ref: ${data.quotationNumber}${revText}  •  ${safeText(data.customer.fullName, 'Client')}`,
+        pageWidth - margin,
+        10.5,
+        { align: 'right' }
+      );
+
+      doc.setDrawColor(...PALETTE.border);
+      doc.setLineWidth(0.25);
+      doc.line(margin, 13.5, pageWidth - margin, 13.5);
+    }
+
+    // Footer Contact Strip on every page
+    const fy = pageHeight - 13.5;
+    doc.setFillColor(...PALETTE.iceLight);
+    doc.setDrawColor(...PALETTE.border);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(margin, fy, contentWidth, 9, 1.8, 1.8, 'FD');
+
+    const cy = fy + 5.6;
+    let fx = margin + 3.5;
+
+    drawPhoneIcon(doc, fx, fy + 2.8, PALETTE.navy);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.4);
+    doc.setTextColor(...PALETTE.charcoal);
+    const phoneTxt = COMPANY_CONTACT.phone.display;
+    doc.text(phoneTxt, fx + 4, cy);
+    fx += 4 + doc.getTextWidth(phoneTxt) + 6;
+
+    doc.setDrawColor(...PALETTE.border);
+    doc.line(fx - 3, fy + 2, fx - 3, fy + 7);
+
+    drawMailIcon(doc, fx, fy + 2.9, PALETTE.navy);
+    const emailTxt = COMPANY_CONTACT.email.primary;
+    doc.text(emailTxt, fx + 4.8, cy);
+    fx += 4.8 + doc.getTextWidth(emailTxt) + 6;
+
+    doc.line(fx - 3, fy + 2, fx - 3, fy + 7);
+
+    drawGlobeIcon(doc, fx + 1.5, fy + 4.4, 1.5, PALETTE.navy);
+    doc.text('www.varnitours.com', fx + 4.4, cy);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.2);
+    doc.setTextColor(...PALETTE.slate);
+    doc.text(`Page ${p} of ${totalPages}`, pageWidth - margin - 3.5, cy, { align: 'right' });
+  }
+}
+
+function ensureSpace(doc: jsPDF, currentY: number, neededHeight: number): number {
+  const pageHeight = doc.internal.pageSize.getHeight();
+  if (currentY + neededHeight > pageHeight - 19) {
+    doc.addPage();
+    return 19;
+  }
+  return currentY;
+}
+
+function drawNotesAndTotalSummary(
+  doc: jsPDF,
+  currentY: number,
+  margin: number,
+  notes: string[],
+  totalLabel: string,
+  totalAmountStr: string,
+  totalSubtext: string
+): number {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const contentWidth = pageWidth - margin * 2;
+  const leftW = contentWidth * 0.62;
+  const rightW = contentWidth - leftW - 5;
+  const rightX = margin + leftW + 5;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.4);
+  const wrappedNotes: string[] = [];
+  for (const n of notes) {
+    const lines = doc.splitTextToSize(`• ${n}`, leftW - 8);
+    wrappedNotes.push(...lines);
+  }
+  const boxHeight = Math.max(28, 12 + wrappedNotes.length * 3.7);
+  let y = ensureSpace(doc, currentY, boxHeight + 6);
+
+  // Left: Important Notes Card
+  doc.setFillColor(...PALETTE.iceLight);
+  doc.setDrawColor(...PALETTE.border);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(margin, y, leftW, boxHeight, 2.5, 2.5, 'FD');
+
+  drawInfoIcon(doc, margin + 5.5, y + 5.5, 2.2, PALETTE.blue);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(...PALETTE.navy);
+  doc.text('Important Notes', margin + 9.5, y + 6.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.4);
+  doc.setTextColor(...PALETTE.charcoal);
+  let ny = y + 11.5;
+  for (const line of wrappedNotes) {
+    doc.text(line, margin + 4, ny);
+    ny += 3.7;
+  }
+
+  // Right: Bold Navy/Blue Total Fare Card
+  doc.setFillColor(...PALETTE.navy);
+  doc.roundedRect(rightX, y, rightW, boxHeight, 2.5, 2.5, 'F');
+  // Subtle decorative vector plane watermark on right
+  drawPlaneIcon(doc, rightX + rightW - 10, y + boxHeight * 0.55, 7, PALETTE.blue);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(219, 234, 254);
+  doc.text(totalLabel, rightX + 5.5, y + 8);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(17);
+  doc.setTextColor(...PALETTE.white);
+  doc.text(totalAmountStr, rightX + 5.5, y + 16.5, { maxWidth: rightW - 11 });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(191, 219, 254);
+  doc.text(totalSubtext, rightX + 5.5, y + 22, { maxWidth: rightW - 11 });
+
+  return y + boxHeight + 5;
+}
+
+function drawTermsAndBankSection(
+  doc: jsPDF,
+  currentY: number,
+  margin: number,
+  data: QuotationPdfData
+): number {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const contentWidth = pageWidth - margin * 2;
+  const colW = (contentWidth - 5) / 2;
+  const rightX = margin + colW + 5;
+
+  const y = ensureSpace(doc, currentY, 36);
+
+  // Bank Details
+  doc.setFillColor(...PALETTE.white);
+  doc.setDrawColor(...PALETTE.border);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(margin, y, colW, 30, 2, 2, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.8);
+  doc.setTextColor(...PALETTE.navy);
+  doc.text('BANK REMITTANCE & UPI DETAILS', margin + 3.5, y + 5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7);
+  doc.setTextColor(...PALETTE.charcoal);
+  doc.text('Account: Varni Holidays Pvt. Ltd.', margin + 3.5, y + 10);
+  doc.text('Bank: ICICI Bank  |  A/C: 025605009876', margin + 3.5, y + 14.2);
+  doc.text('IFSC: ICIC0000256 (Anand Station Rd)', margin + 3.5, y + 18.4);
+  doc.text('UPI: varniinternational7@okicici', margin + 3.5, y + 22.6);
+  doc.text('GSTIN: 24AAACV1234P1Z5', margin + 3.5, y + 26.8);
+
+  // Terms / Acceptance
+  doc.setFillColor(...PALETTE.white);
+  doc.roundedRect(rightX, y, colW, 30, 2, 2, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.8);
+  doc.setTextColor(...PALETTE.navy);
+  doc.text('TERMS & AUTHORIZED SIGNATORY', rightX + 3.5, y + 5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.9);
+  doc.setTextColor(...PALETTE.charcoal);
+  if (data.termsAndConditions) {
+    const tLines = doc.splitTextToSize(data.termsAndConditions, colW - 7).slice(0, 3);
+    doc.text(tLines, rightX + 3.5, y + 9.8);
+  } else {
+    doc.text(`• Quotation valid until ${formatDate(data.validUntil)}.`, rightX + 3.5, y + 10);
+    doc.text('• Subject to supplier availability at time of confirmation.', rightX + 3.5, y + 14.2);
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(...PALETTE.navy);
+  doc.text('FOR VARNI HOLIDAYS PVT. LTD.', rightX + colW - 3.5, y + 23.5, { align: 'right' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.8);
+  doc.setTextColor(...PALETTE.slate);
+  doc.text(
+    data.createdByName ? `Prepared by: ${data.createdByName}` : 'Authorized Travel Specialist',
+    rightX + colW - 3.5,
+    y + 27.3,
+    { align: 'right' }
+  );
+
+  return y + 34;
+}
+
+// ==========================================
+// 1. FLIGHT QUOTATION TEMPLATE
+// ==========================================
+
+function drawJourneyCard(
+  doc: jsPDF,
+  startY: number,
+  margin: number,
+  journeyTitle: string,
+  totalDuration: string | undefined,
+  segments: FlightQuotationSegment[]
+): number {
+  if (segments.length === 0) return startY;
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const contentWidth = pageWidth - margin * 2;
+
+  // Estimate height for clean card container; if > remaining space, break page cleanly before card
+  const layoverCount = segments.filter((s, i) => i < segments.length - 1 && (s.layoverDuration || s.layoverAirport || s.transitInfo)).length;
+  const estHeight = 14 + segments.length * 16.5 + layoverCount * 8.5;
+  let y = ensureSpace(doc, startY, Math.min(estHeight, 85));
+
+  // If a very large journey spans across pages, render header first and each segment safely
+  const drawCardHeader = (topY: number, continued = false) => {
+    doc.setFillColor(...PALETTE.skySoft);
+    doc.setDrawColor(...PALETTE.border);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(margin, topY, contentWidth, 9.5, 2, 2, 'FD');
+
+    doc.setFillColor(...PALETTE.blue);
+    doc.circle(margin + 5.5, topY + 4.75, 2.5, 'F');
+    drawPlaneIcon(doc, margin + 5.5, topY + 4.75, 2.2, PALETTE.white);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(...PALETTE.navy);
+    doc.text(continued ? `${journeyTitle} (Continued)` : journeyTitle, margin + 10, topY + 6.1);
+
+    if (totalDuration) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(...PALETTE.slate);
+      const durLabel = 'Total Duration: ';
+      const durVal = totalDuration;
+      const totalW = doc.getTextWidth(durLabel) + doc.getTextWidth(durVal) + 2;
+      doc.text(durLabel, pageWidth - margin - 3.5 - doc.getTextWidth(durVal), topY + 6, { align: 'right' });
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(...PALETTE.navy);
+      doc.text(durVal, pageWidth - margin - 3.5, topY + 6, { align: 'right' });
+      void totalW;
+    }
+    return topY + 11.5;
+  };
+
+  y = drawCardHeader(y, false);
+
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    const hasLayoverAfter =
+      i < segments.length - 1 && Boolean(seg.layoverDuration || seg.layoverAirport || seg.transitInfo);
+    const blockHeight = 16.5 + (hasLayoverAfter ? 8.5 : 0);
+
+    if (y + blockHeight > doc.internal.pageSize.getHeight() - 19) {
+      doc.addPage();
+      y = drawCardHeader(19, true);
+    }
+
+    // Subtle segment card row
+    doc.setFillColor(...PALETTE.white);
+    doc.setDrawColor(...PALETTE.border);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(margin, y, contentWidth, 15.5, 1.5, 1.5, 'FD');
+
+    // Left timeline node
+    const nodeX = margin + 4.5;
+    const nodeY = y + 7.75;
+    doc.setDrawColor(...PALETTE.blue);
+    doc.setLineWidth(0.45);
+    doc.circle(nodeX, nodeY, 1.4, 'S');
+    if (i < segments.length - 1) {
+      doc.setLineWidth(0.25);
+      doc.line(nodeX, nodeY + 1.6, nodeX, y + 16.5);
+    }
+
+    // Col 1: Flight No + Airline Name (x: margin + 8.5 .. margin + 41)
+    const col1X = margin + 8.5;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...PALETTE.navy);
+    doc.text(safeText(seg.flightNumber, seg.airlineCode || 'FLT'), col1X, y + 5.8, { maxWidth: 32 });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(...PALETTE.slate);
+    const airlineLabel = seg.operatingAirline
+      ? `${safeText(seg.airlineName)} (Op: ${seg.operatingAirline})`
+      : safeText(seg.airlineName, 'Airline');
+    doc.text(airlineLabel, col1X, y + 10.2, { maxWidth: 33 });
+
+    // Col 2: Origin IATA + Airport/City (x: margin + 42 .. margin + 72)
+    const col2X = margin + 42;
+    const origCode = seg.originIata || seg.origin.slice(0, 3).toUpperCase();
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(...PALETTE.navy);
+    doc.text(origCode, col2X, y + 5.8);
+    if (seg.originTerminal) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.5);
+      doc.setTextColor(...PALETTE.blue);
+      doc.text(`T${seg.originTerminal}`, col2X + doc.getTextWidth(origCode) + 1.5, y + 5.6);
+    }
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    doc.setTextColor(...PALETTE.slate);
+    const origDesc = seg.origin.replace(/^[A-Z]{3}\s*-\s*/i, '') || seg.originCity || '';
+    const origLines = doc.splitTextToSize(origDesc, 29).slice(0, 2);
+    doc.text(origLines, col2X, y + 9.6);
+
+    // Col 3: Departure Time + Date (x: margin + 73 .. margin + 96)
+    const col3X = margin + 73;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(...PALETTE.navy);
+    doc.text(safeText(seg.departureTime, '--:--'), col3X, y + 5.8);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.6);
+    doc.setTextColor(...PALETTE.slate);
+    doc.text(formatDate(seg.departureDate, true), col3X, y + 10.2, { maxWidth: 23 });
+
+    // Vector Arrow between Departure & Arrival
+    drawArrowRight(doc, margin + 98, margin + 103.5, y + 6.5, PALETTE.blue);
+
+    // Col 4: Destination IATA + Airport/City (x: margin + 106 .. margin + 135)
+    const col4X = margin + 106;
+    const destCode = seg.destinationIata || seg.destination.slice(0, 3).toUpperCase();
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(...PALETTE.navy);
+    doc.text(destCode, col4X, y + 5.8);
+    if (seg.destinationTerminal) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.5);
+      doc.setTextColor(...PALETTE.blue);
+      doc.text(`T${seg.destinationTerminal}`, col4X + doc.getTextWidth(destCode) + 1.5, y + 5.6);
+    }
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    doc.setTextColor(...PALETTE.slate);
+    const destDesc = seg.destination.replace(/^[A-Z]{3}\s*-\s*/i, '') || seg.destinationCity || '';
+    const destLines = doc.splitTextToSize(destDesc, 28).slice(0, 2);
+    doc.text(destLines, col4X, y + 9.6);
+
+    // Col 5: Arrival Time + Date (+Nd) (x: margin + 137 .. margin + 160)
+    const col5X = margin + 137;
+    const dayDiff = computeFlightDateDayDiff(seg.departureDate, seg.arrivalDate);
+    const arrTimeStr = safeText(seg.arrivalTime, '--:--');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(...PALETTE.navy);
+    doc.text(arrTimeStr, col5X, y + 5.8);
+    const arrTimeW = doc.getTextWidth(arrTimeStr);
+    if (dayDiff > 0) {
+      doc.setFontSize(6.5);
+      doc.setTextColor(...PALETTE.blue);
+      doc.text(`+${dayDiff}d`, col5X + arrTimeW + 2.0, y + 5.3);
+    }
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.6);
+    doc.setTextColor(...PALETTE.slate);
+    doc.text(formatDate(seg.arrivalDate, true), col5X, y + 10.2, { maxWidth: 23 });
+
+    // Col 6: Baggage Pill (right aligned, clean gap from Col 5)
+    const pillW = 19;
+    const pillX = pageWidth - margin - pillW - 2;
+    doc.setFillColor(...PALETTE.skySoft);
+    doc.setDrawColor(...PALETTE.border);
+    doc.roundedRect(pillX, y + 4.2, pillW, 7, 1.5, 1.5, 'FD');
+    drawBaggageIcon(doc, pillX + 2.2, y + 6.0, PALETTE.navy);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.2);
+    doc.setTextColor(...PALETTE.navy);
+    doc.text(safeText(seg.checkInBaggage, 'N/A'), pillX + 6.5, y + 8.7, { maxWidth: pillW - 7 });
+
+    y += 16.5;
+
+    // Layover Pill between consecutive segments
+    if (hasLayoverAfter) {
+      const layLabel = [
+        seg.layoverDuration ? `Layover: ${seg.layoverDuration}` : '',
+        seg.layoverAirport ? `${seg.layoverAirport}` : '',
+        !seg.layoverDuration && seg.transitInfo ? seg.transitInfo : '',
+      ]
+        .filter(Boolean)
+        .join('  |  ');
+
+      doc.setFillColor(...PALETTE.skySoft);
+      doc.setDrawColor(...PALETTE.border);
+      doc.roundedRect(margin + 12, y - 0.5, contentWidth - 16, 6.5, 1.5, 1.5, 'FD');
+
+      const centerX = margin + 12 + (contentWidth - 16) / 2;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.2);
+      const txtW = doc.getTextWidth(layLabel);
+      drawClockIcon(doc, centerX - txtW / 2 - 3, y + 2.75, 1.4, PALETTE.blue);
+      doc.setTextColor(...PALETTE.charcoal);
+      doc.text(layLabel, centerX + 1.5, y + 3.8, { align: 'center' });
+
+      y += 8.2;
+    }
+  }
+
+  return y + 3;
+}
+
+function renderFlightTemplate(doc: jsPDF, data: QuotationPdfData, startY: number, margin: number): number {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const contentWidth = pageWidth - margin * 2;
+  const details = data.flightDetails!;
+  const currency = details.currency || data.currency || 'INR';
+  const options: FlightQuotationOption[] = details.options || [];
+  let y = startY;
+
+  // Multi-Option Comparison Table if > 1 option
+  if (options.length > 1) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(...PALETTE.navy);
+    doc.text('FLIGHT OPTIONS COMPARISON', margin, y);
+    y += 3;
+
+    autoTable(doc, {
+      startY: y,
+      margin: { left: margin, right: margin, top: 18, bottom: 18 },
+      head: [['Option', 'Airline & Route', 'Duration / Class', 'Fare Type', 'Total Fare', 'Tag']],
+      body: options.map((opt, idx) => {
+        const first = opt.segments[0];
+        const last = opt.segments[opt.segments.length - 1];
+        const routeStr = first && last ? `${first.originIata || first.origin} -> ${last.destinationIata || last.destination}` : '-';
+        const airlines = Array.from(new Set(opt.segments.map((s) => s.airlineName).filter(Boolean))).join(', ') || opt.airlineSummary || '-';
+        const durStr = [opt.onwardDuration ? `Onw: ${opt.onwardDuration}` : '', opt.returnDuration ? `Ret: ${opt.returnDuration}` : ''].filter(Boolean).join(' / ') || '-';
+        const clsStr = opt.fareBasis || first?.cabinClass?.replace(/_/g, ' ') || 'Economy';
+        const isRec = Boolean(opt.isRecommended || details.recommendedOptionId === opt.id);
+        return [
+          opt.optionLabel || `Option ${idx + 1}`,
+          `${airlines}\n${routeStr}`,
+          `${durStr}\n${clsStr}`,
+          opt.fareType || opt.refundability || 'Standard',
+          formatCurrency(opt.pricing.totalAmountInr, currency),
+          isRec ? 'RECOMMENDED' : 'Alternative',
+        ];
+      }),
+      theme: 'grid',
+      headStyles: { fillColor: PALETTE.navy, textColor: 255, fontSize: 7.5, fontStyle: 'bold' },
+      bodyStyles: { fontSize: 7.3, textColor: PALETTE.charcoal, cellPadding: 2.3 },
+      columnStyles: {
+        0: { fontStyle: 'bold', cellWidth: 26 },
+        4: { halign: 'right', fontStyle: 'bold', cellWidth: 29, textColor: PALETTE.navy },
+        5: { halign: 'center', fontStyle: 'bold', cellWidth: 29 },
+      },
+    });
+    y = (doc as any).lastAutoTable.finalY + 6;
+  }
+
+  // Render Each Option
+  for (let idx = 0; idx < options.length; idx++) {
+    const opt = options[idx];
+    const isRec = Boolean(opt.isRecommended || details.recommendedOptionId === opt.id);
+
+    if (idx > 0) {
+      y = ensureSpace(doc, y, 45);
+    }
+
+    // Option Summary Strip (Airline | Class | Fare Type | Total Fare)
+    y = ensureSpace(doc, y, 18);
+    doc.setFillColor(...PALETTE.skySoft);
+    doc.setDrawColor(...PALETTE.border);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(margin, y, contentWidth, 14.5, 2, 2, 'FD');
+
+    const airlines = Array.from(new Set(opt.segments.map((s) => s.airlineName).filter(Boolean))).join(' / ') || opt.airlineSummary || 'Airline';
+    const classLabel = opt.fareBasis || opt.segments[0]?.cabinClass?.replace(/_/g, ' ') || 'Economy';
+    const fareTypeLabel = opt.fareType || opt.refundability || 'Standard';
+    const totalFareStr = formatCurrency(opt.pricing.totalAmountInr, currency);
+
+    const c1 = margin + 4;
+    const c2 = margin + contentWidth * 0.34;
+    const c3 = margin + contentWidth * 0.56;
+    const c4 = pageWidth - margin - 4;
+
+    if (options.length > 1) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7);
+      doc.setTextColor(...PALETTE.blue);
+      doc.text(`OPTION ${idx + 1}${isRec ? ' • RECOMMENDED' : ''}`, c1, y + 4.3, { maxWidth: contentWidth * 0.3 });
+    } else {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7);
+      doc.setTextColor(...PALETTE.slate);
+      doc.text('Airline', c1, y + 4.3);
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(...PALETTE.navy);
+    doc.text(airlines, c1, y + 10.5, { maxWidth: contentWidth * 0.3 });
+
+    doc.setDrawColor(...PALETTE.border);
+    doc.line(c2 - 3, y + 2.5, c2 - 3, y + 12);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(...PALETTE.slate);
+    doc.text('Class', c2, y + 4.3);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...PALETTE.charcoal);
+    doc.text(classLabel, c2, y + 10.2, { maxWidth: contentWidth * 0.2 });
+
+    doc.line(c3 - 3, y + 2.5, c3 - 3, y + 12);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(...PALETTE.slate);
+    doc.text('Fare Type', c3, y + 4.3);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...PALETTE.charcoal);
+    doc.text(fareTypeLabel, c3, y + 10.2, { maxWidth: contentWidth * 0.22 });
+
+    doc.line(c4 - 38, y + 2.5, c4 - 38, y + 12);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(...PALETTE.slate);
+    doc.text('Total Fare', c4, y + 4.3, { align: 'right' });
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.setTextColor(...PALETTE.blue);
+    doc.text(totalFareStr, c4, y + 10.8, { align: 'right' });
+
+    y += 18;
+
+    // Group segments by legType
+    const onwardSegs = opt.segments.filter((s) => !s.legType || s.legType === 'ONWARD');
+    const returnSegs = opt.segments.filter((s) => s.legType === 'RETURN');
+    const multiSegs = opt.segments.filter((s) => s.legType === 'LEG');
+
+    if (onwardSegs.length > 0) {
+      y = drawJourneyCard(doc, y, margin, 'Onward Journey', opt.onwardDuration, onwardSegs);
+    }
+    if (returnSegs.length > 0) {
+      y = drawJourneyCard(doc, y, margin, 'Return Journey', opt.returnDuration, returnSegs);
+    }
+    if (multiSegs.length > 0) {
+      y = drawJourneyCard(doc, y, margin, 'Multi-City Journey', undefined, multiSegs);
+    }
+
+    // Passenger-wise / Tax / Discount breakdown if children, infants, taxes, or discount > 0
+    const p = opt.pricing;
+    if ((p.childrenCount || 0) > 0 || (p.infantsCount || 0) > 0 || (p.taxesAndFees || 0) > 0 || (p.discountInr || 0) > 0) {
+      y = ensureSpace(doc, y, 25);
+      const breakdownRows: any[] = [];
+      const adults = Math.max(1, p.adultsCount || 1);
+      const aUnit = p.adultFarePerPax ?? p.baseFarePerPax ?? 0;
+      breakdownRows.push([`Adult Fare (${adults} x ${formatCurrency(aUnit, currency)})`, formatCurrency(adults * aUnit, currency)]);
+      if ((p.childrenCount || 0) > 0) {
+        const cUnit = p.childFarePerPax ?? p.baseFarePerPax ?? 0;
+        breakdownRows.push([`Child Fare (${p.childrenCount} x ${formatCurrency(cUnit, currency)})`, formatCurrency(p.childrenCount * cUnit, currency)]);
+      }
+      if ((p.infantsCount || 0) > 0) {
+        const iUnit = p.infantFarePerPax ?? p.baseFarePerPax ?? 0;
+        breakdownRows.push([`Infant Fare (${p.infantsCount} x ${formatCurrency(iUnit, currency)})`, formatCurrency(p.infantsCount * iUnit, currency)]);
+      }
+      if ((p.taxesAndFees || 0) > 0) {
+        breakdownRows.push(['Airline Taxes & Airport Fees', formatCurrency(p.taxesAndFees, currency)]);
+      }
+      if ((p.additionalCharges || 0) > 0) {
+        breakdownRows.push(['Additional / Service Charges', formatCurrency(p.additionalCharges, currency)]);
+      }
+      if ((p.discountInr || 0) > 0) {
+        breakdownRows.push(['Discount', `- ${formatCurrency(p.discountInr, currency)}`]);
+      }
+
+      autoTable(doc, {
+        startY: y,
+        margin: { left: margin, right: margin, top: 18, bottom: 18 },
+        head: [['Fare Breakdown Component', 'Amount']],
+        body: breakdownRows,
+        theme: 'grid',
+        headStyles: { fillColor: PALETTE.skySoft, textColor: PALETTE.navy, fontSize: 7.5, fontStyle: 'bold' },
+        bodyStyles: { fontSize: 7.3, textColor: PALETTE.charcoal, cellPadding: 2 },
+        columnStyles: {
+          1: { halign: 'right', fontStyle: 'bold', cellWidth: 42 },
+        },
+      });
+      y = (doc as any).lastAutoTable.finalY + 5;
+    }
+  }
+
+  // Primary Option for Bottom Total Card
+  const primaryOpt =
+    options.find((o) => o.id === details.selectedOptionId) ||
+    options.find((o) => o.isRecommended || o.id === details.recommendedOptionId) ||
+    options[0];
+  const primaryFare = primaryOpt ? formatCurrency(primaryOpt.pricing.totalAmountInr, currency) : formatCurrency(data.totalPayableAmountInr, currency);
+  const firstBag = primaryOpt?.segments?.[0]?.checkInBaggage || 'As per airline policy';
+  const primaryFareType = primaryOpt?.fareType || 'As per airline rules';
+
+  const notes = [
+    'Fares and seat availability are dynamic and subject to change until ticket issuance.',
+    `Baggage allowance: ${firstBag} per passenger (as per airline policy).`,
+    `Ticket fare type: ${primaryFareType}.`,
+    'Schedule, terminals, and timings are subject to airline operational changes.',
+    details.fareRemarks || data.customerNotes || 'Passport must be valid for at least 6 months for international travel.',
+  ].filter(Boolean);
+
+  y = drawNotesAndTotalSummary(
+    doc,
+    y,
+    margin,
+    notes,
+    options.length > 1 ? 'Recommended Total Fare' : 'Total Fare',
+    primaryFare,
+    `(All Inclusive • Valid till ${formatDate(data.validUntil)})`
+  );
+
+  y = drawTermsAndBankSection(doc, y, margin, data);
+  return y;
+}
+
+// ==========================================
+// 2. HOTEL QUOTATION TEMPLATE
+// ==========================================
+
+function renderHotelTemplate(doc: jsPDF, data: QuotationPdfData, startY: number, margin: number): number {
+  const currency = data.currency || 'INR';
+  let y = startY;
+
+  const h = data.hotelDetails;
+  const nights = data.durationNights || 1;
+  const hotelRows: string[][] = [
+    ['Hotel / Resort Name', safeText(h?.hotelName, data.title)],
+    ['Destination / Location', safeText(h?.location, safeText(data.destination, 'Confirmed Destination'))],
+    ['Room Category', safeText(h?.roomType, safeText(data.hotelCategory, 'Deluxe Room'))],
+    ['Occupancy & Rooms', `${data.adultsCount} Adult(s)${data.childrenCount > 0 ? `, ${data.childrenCount} Child(ren)` : ''} • ${data.roomsCount} Room(s)`],
+    ['Check-In', `${formatDate(data.travelStartDate)} (${safeText(h?.checkInTime, '02:00 PM')})`],
+    ['Check-Out', `${formatDate(data.travelEndDate)} (${safeText(h?.checkOutTime, '11:00 AM')})`],
+    ['Total Stay Duration', `${nights} Night(s)`],
+    ['Meal Plan', safeText(h?.mealPlan, safeText(data.mealPlan, 'Breakfast Included (CP)'))],
+  ];
+  if (h?.perks && h.perks.length > 0) {
+    hotelRows.push(['Exclusive Resort Perks', h.perks.join('  •  ')]);
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(...PALETTE.navy);
+  doc.text('ACCOMMODATION & STAY DETAILS', margin, y);
+  y += 3;
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: margin, right: margin, top: 18, bottom: 18 },
+    head: [['Stay Specification', 'Confirmed Details']],
+    body: hotelRows,
+    theme: 'grid',
+    headStyles: { fillColor: PALETTE.navy, textColor: 255, fontSize: 8, fontStyle: 'bold' },
+    bodyStyles: { fontSize: 7.8, textColor: PALETTE.charcoal, cellPadding: 2.5 },
+    columnStyles: {
+      0: { cellWidth: 48, fontStyle: 'bold', textColor: PALETTE.navy, fillColor: PALETTE.iceLight },
+      1: { cellWidth: 'auto' },
+    },
+  });
+  y = (doc as any).lastAutoTable.finalY + 6;
+
+  y = drawInclusionsExclusions(doc, y, margin, data.inclusions, data.exclusions);
+  y = drawStandardPricingTable(doc, y, margin, data, currency);
+
+  const notes = [
+    'Standard hotel check-in and check-out timings apply unless early check-in/late check-out is confirmed.',
+    'Rooms are subject to availability at the time of final booking confirmation.',
+    data.customerNotes || 'Valid photo ID / passport required at hotel check-in.',
+  ];
+  y = drawNotesAndTotalSummary(
+    doc,
+    y,
+    margin,
+    notes,
+    'Total Stay Fare',
+    formatCurrency(data.totalPayableAmountInr, currency),
+    `(Inclusive of applicable taxes • ${nights} Night(s))`
+  );
+  return drawTermsAndBankSection(doc, y, margin, data);
+}
+
+// ==========================================
+// 3. TOUR PACKAGE QUOTATION TEMPLATE
+// ==========================================
+
+function renderPackageTemplate(doc: jsPDF, data: QuotationPdfData, startY: number, margin: number): number {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const contentWidth = pageWidth - margin * 2;
+  const currency = data.currency || 'INR';
+  let y = startY;
+
+  // Package Highlights Strip
+  const highlights: Array<[string, string]> = [
+    ['Accommodation', safeText(data.hotelCategory, 'Selected Hotels')],
+    ['Meal Plan', safeText(data.mealPlan, 'As per Itinerary')],
+    ['Transfers & Sightseeing', safeText(data.transportType, 'Private Vehicle')],
+    [
+      'Duration',
+      data.durationNights || data.durationDays
+        ? `${data.durationNights || 0}N / ${data.durationDays || (data.durationNights || 0) + 1}D`
+        : 'Custom',
+    ],
+  ];
+
+  doc.setFillColor(...PALETTE.skySoft);
+  doc.setDrawColor(...PALETTE.border);
+  doc.roundedRect(margin, y, contentWidth, 13.5, 2, 2, 'FD');
+  const stepW = contentWidth / 4;
+  highlights.forEach(([lbl, val], idx) => {
+    const hx = margin + idx * stepW + 3.5;
+    if (idx > 0) {
+      doc.setDrawColor(...PALETTE.border);
+      doc.line(margin + idx * stepW, y + 2.5, margin + idx * stepW, y + 11);
+    }
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    doc.setTextColor(...PALETTE.slate);
+    doc.text(lbl, hx, y + 4.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(...PALETTE.navy);
+    doc.text(val, hx, y + 10, { maxWidth: stepW - 6 });
+  });
+  y += 17.5;
+
+  // Day-by-Day Itinerary
+  if (data.itineraryDays && data.itineraryDays.length > 0) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(...PALETTE.navy);
+    doc.text('DAY-BY-DAY TOUR ITINERARY', margin, y);
+    y += 3;
+
+    const itineraryRows = data.itineraryDays.map((day) => {
+      const extras = [
+        day.stayDestination ? `Stay: ${day.stayDestination}` : '',
+        day.meals ? `Meals: ${day.meals}` : '',
+      ]
+        .filter(Boolean)
+        .join('  |  ');
+      return [
+        `DAY ${day.dayNumber}`,
+        `${day.title}\n${day.description}${extras ? `\n[${extras}]` : ''}`,
+      ];
+    });
+
+    autoTable(doc, {
+      startY: y,
+      margin: { left: margin, right: margin, top: 18, bottom: 18 },
+      head: [['Day', 'Itinerary Schedule, Transfers & Sightseeing']],
+      body: itineraryRows,
+      theme: 'grid',
+      rowPageBreak: 'avoid',
+      headStyles: { fillColor: PALETTE.navy, textColor: 255, fontSize: 8, fontStyle: 'bold' },
+      styles: { fontSize: 7.5, textColor: PALETTE.charcoal, cellPadding: 2.6, overflow: 'linebreak' },
+      columnStyles: {
+        0: { cellWidth: 18, fontStyle: 'bold', textColor: PALETTE.blue, halign: 'center', fillColor: PALETTE.iceLight },
+        1: { cellWidth: 'auto' },
+      },
+    });
+    y = (doc as any).lastAutoTable.finalY + 6;
+  }
+
+  y = drawInclusionsExclusions(doc, y, margin, data.inclusions, data.exclusions);
+  y = drawStandardPricingTable(doc, y, margin, data, currency);
+
+  const notes = [
+    '25% advance token required to initiate hotel & transport reservations.',
+    'Itinerary sequence may be adjusted locally due to weather or traffic conditions.',
+    data.customerNotes || 'Package rates are subject to availability at time of confirmation.',
+  ];
+  y = drawNotesAndTotalSummary(
+    doc,
+    y,
+    margin,
+    notes,
+    'Total Package Investment',
+    formatCurrency(data.totalPayableAmountInr, currency),
+    `(All Inclusive • ${data.adultsCount} Adult(s)${data.childrenCount > 0 ? `, ${data.childrenCount} Child(ren)` : ''})`
+  );
+  return drawTermsAndBankSection(doc, y, margin, data);
+}
+
+// ==========================================
+// 4. CUSTOM TRAVEL QUOTATION TEMPLATE
+// ==========================================
+
+function renderCustomTemplate(doc: jsPDF, data: QuotationPdfData, startY: number, margin: number): number {
+  const currency = data.currency || 'INR';
+  let y = startY;
+
+  // Optional Itinerary if Custom Travel includes day-wise plan
+  if (data.itineraryDays && data.itineraryDays.length > 0) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(...PALETTE.navy);
+    doc.text('BESPOKE TRAVEL PLAN', margin, y);
+    y += 3;
+
+    autoTable(doc, {
+      startY: y,
+      margin: { left: margin, right: margin, top: 18, bottom: 18 },
+      head: [['Day', 'Planned Services & Experiences']],
+      body: data.itineraryDays.map((d) => [
+        `DAY ${d.dayNumber}`,
+        `${d.title}\n${d.description}${d.stayDestination ? `\nStay: ${d.stayDestination}` : ''}${d.meals ? ` | Meals: ${d.meals}` : ''}`,
+      ]),
+      theme: 'grid',
+      rowPageBreak: 'avoid',
+      headStyles: { fillColor: PALETTE.navy, textColor: 255, fontSize: 8, fontStyle: 'bold' },
+      styles: { fontSize: 7.5, textColor: PALETTE.charcoal, cellPadding: 2.5, overflow: 'linebreak' },
+      columnStyles: {
+        0: { cellWidth: 18, fontStyle: 'bold', textColor: PALETTE.blue, halign: 'center', fillColor: PALETTE.iceLight },
+      },
+    });
+    y = (doc as any).lastAutoTable.finalY + 6;
+  }
+
+  y = drawStandardPricingTable(doc, y, margin, data, currency, 'ITEMIZED SERVICES & PRICING');
+  y = drawInclusionsExclusions(doc, y, margin, data.inclusions, data.exclusions);
+
+  const notes = [
+    'Custom services are quoted based on current supplier tariffs and availability.',
+    data.customerNotes || 'Please review all itemized services prior to booking confirmation.',
+  ];
+  y = drawNotesAndTotalSummary(
+    doc,
+    y,
+    margin,
+    notes,
+    'Total Custom Quote',
+    formatCurrency(data.totalPayableAmountInr, currency),
+    `(Valid until ${formatDate(data.validUntil)})`
+  );
+  return drawTermsAndBankSection(doc, y, margin, data);
+}
+
+// ==========================================
+// SHARED INCLUSIONS / EXCLUSIONS & PRICING
+// ==========================================
+
+function drawInclusionsExclusions(
+  doc: jsPDF,
+  currentY: number,
+  margin: number,
+  inclusions: string[],
+  exclusions: string[]
+): number {
+  if (inclusions.length === 0 && exclusions.length === 0) return currentY;
+  const contentWidth = doc.internal.pageSize.getWidth() - margin * 2;
+  let y = ensureSpace(doc, currentY, 35);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(...PALETTE.navy);
+  doc.text('INCLUSIONS & EXCLUSIONS', margin, y);
+  y += 3;
+
+  const maxLen = Math.max(inclusions.length, exclusions.length);
+  const rows: string[][] = [];
+  for (let i = 0; i < maxLen; i++) {
+    rows.push([
+      inclusions[i] ? `[+] ${inclusions[i]}` : '',
+      exclusions[i] ? `[-] ${exclusions[i]}` : '',
+    ]);
+  }
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: margin, right: margin, top: 18, bottom: 18 },
+    head: [['Included in Quotation', 'Excluded from Quotation']],
+    body: rows,
+    theme: 'grid',
+    headStyles: { fillColor: PALETTE.navy, textColor: 255, fontSize: 7.8, fontStyle: 'bold' },
+    styles: { fontSize: 7.2, textColor: PALETTE.charcoal, cellPadding: 2, overflow: 'linebreak' },
+    columnStyles: {
+      0: { cellWidth: contentWidth / 2, textColor: PALETTE.emerald },
+      1: { cellWidth: contentWidth / 2, textColor: PALETTE.crimson },
+    },
+  });
+
+  return (doc as any).lastAutoTable.finalY + 6;
+}
+
+function drawStandardPricingTable(
+  doc: jsPDF,
+  currentY: number,
+  margin: number,
+  data: QuotationPdfData,
+  currency: string,
+  heading = 'ITEMIZED PRICING & TAX BREAKDOWN'
+): number {
+  let y = ensureSpace(doc, currentY, 45);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(...PALETTE.navy);
+  doc.text(heading, margin, y);
+  y += 3;
+
+  const rows: any[] = [];
+  if (data.lineItems && data.lineItems.length > 0) {
+    data.lineItems.forEach((item, idx) => {
+      const catPrefix = item.serviceCategory ? `[${item.serviceCategory}] ` : '';
+      rows.push([
+        String(item.itemOrder || idx + 1),
+        `${catPrefix}${item.description}`,
+        String(item.quantity),
+        formatCurrency(item.unitPriceInr, currency),
+        formatCurrency(item.totalAmountInr, currency),
+      ]);
+    });
+  } else {
+    rows.push([
+      '1',
+      `Base Package / Accommodation (${data.adultsCount} Adults, ${data.roomsCount} Rooms)`,
+      '1',
+      formatCurrency(data.basePriceInr, currency),
+      formatCurrency(data.basePriceInr, currency),
+    ]);
+    if (data.transportChargesInr && data.transportChargesInr > 0) {
+      rows.push(['2', 'Private Transfers & Sightseeing', '1', formatCurrency(data.transportChargesInr, currency), formatCurrency(data.transportChargesInr, currency)]);
+    }
+    if (data.additionalServicesTotalInr && data.additionalServicesTotalInr > 0) {
+      rows.push(['3', 'Additional Services / Supplements', '1', formatCurrency(data.additionalServicesTotalInr, currency), formatCurrency(data.additionalServicesTotalInr, currency)]);
+    }
+    if (data.extraChargesInr && data.extraChargesInr > 0) {
+      rows.push(['4', 'Extra Charges / Taxes', '1', formatCurrency(data.extraChargesInr, currency), formatCurrency(data.extraChargesInr, currency)]);
+    }
+  }
+
+  rows.push(['', 'Gross Subtotal', '', '', formatCurrency(data.grossSubtotalInr, currency)]);
+  if (data.discountAmountInr > 0) {
+    const discLabel =
+      data.discountType === 'PERCENTAGE'
+        ? `Special Discount (${data.discountValue}%)`
+        : 'Special Client Discount';
+    rows.push(['', discLabel, '', '', `- ${formatCurrency(data.discountAmountInr, currency)}`]);
+    rows.push(['', 'Taxable Amount', '', '', formatCurrency(data.taxableSubtotalInr, currency)]);
+  }
+  if (data.taxAmountInr > 0) {
+    rows.push([
+      '',
+      `GST (${data.taxPercent}%) - CGST (${(data.taxPercent / 2).toFixed(1)}%) + SGST (${(data.taxPercent / 2).toFixed(1)}%)`,
+      '',
+      '',
+      `+ ${formatCurrency(data.taxAmountInr, currency)}`,
+    ]);
+  }
+  rows.push(['', 'TOTAL PAYABLE AMOUNT', '', '', formatCurrency(data.totalPayableAmountInr, currency)]);
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: margin, right: margin, top: 18, bottom: 18 },
+    head: [['#', 'Service / Item Description', 'Qty', 'Unit Rate', 'Total Amount']],
+    body: rows,
+    theme: 'grid',
+    headStyles: { fillColor: PALETTE.navy, textColor: 255, fontSize: 7.8, fontStyle: 'bold' },
+    styles: { fontSize: 7.4, textColor: PALETTE.charcoal, cellPadding: 2.2 },
+    columnStyles: {
+      0: { cellWidth: 10, halign: 'center' },
+      1: { cellWidth: 'auto' },
+      2: { cellWidth: 13, halign: 'center' },
+      3: { cellWidth: 28, halign: 'right' },
+      4: { cellWidth: 34, halign: 'right', fontStyle: 'bold' },
+    },
+    didParseCell: (hookData: any) => {
+      if (hookData.row.index === rows.length - 1) {
+        hookData.cell.styles.fillColor = PALETTE.skySoft;
+        hookData.cell.styles.textColor = PALETTE.navy;
+        hookData.cell.styles.fontSize = 8.2;
+        hookData.cell.styles.fontStyle = 'bold';
+      }
+    },
+  });
+
+  return (doc as any).lastAutoTable.finalY + 6;
+}
+
+// ==========================================
+// MAIN ENTRY POINT
+// ==========================================
+
 export function generateQuotationPdf(data: QuotationPdfData): Buffer {
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -104,836 +1503,21 @@ export function generateQuotationPdf(data: QuotationPdfData): Buffer {
     format: 'a4',
   });
 
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const pageHeight = doc.internal.pageSize.getHeight();
-  const margin = 14;
-  const contentWidth = pageWidth - margin * 2;
+  const margin = 13;
+  let currentY = drawFirstPageHeader(doc, data, margin);
 
-  // Colors
-  const navy = [0, 32, 55] as [number, number, number];
-  const gold = [212, 154, 50] as [number, number, number];
-  const charcoal = [23, 43, 69] as [number, number, number];
-  const slate = [113, 128, 150] as [number, number, number];
-  const lightBg = [248, 250, 252] as [number, number, number];
-
-  // Helper function for formatted INR currency string (using ASCII "INR" for 100% reliable PDF rendering)
-  const formatInr = (amount: number) => `INR ${Math.round(amount).toLocaleString('en-IN')}`;
-
-  // Helper for formatted dates
-  const formatDate = (isoString?: string | null) => {
-    if (!isoString) return 'Upon Request';
-    try {
-      const d = new Date(isoString);
-      return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-    } catch {
-      return isoString;
-    }
-  };
-
-  // ==========================================
-  // 1. BRAND HEADER & DOCUMENT BADGE
-  // ==========================================
-  // Header background bar
-  doc.setFillColor(...navy);
-  doc.rect(0, 0, pageWidth, 28, 'F');
-
-  // Gold accent line
-  doc.setFillColor(...gold);
-  doc.rect(0, 28, pageWidth, 2, 'F');
-
-  // Brand Name
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(18);
-  doc.text('VARNI HOLIDAYS', margin, 12);
-
-  // Tagline
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(233, 185, 94);
-  doc.text('YOUR GATEWAY TO JOYFUL HOLIDAYS • ANAND, GUJARAT', margin, 18);
-
-  // Address & Contact info in header
-  doc.setFontSize(7.5);
-  doc.setTextColor(200, 215, 230);
-  doc.text(
-    `Anand HQ: 317 Narayan Empire, Anand - Vidyanagar Rd | Tel: ${COMPANY_CONTACT.phone.display} | Email: ${COMPANY_CONTACT.email.primary}`,
-    margin,
-    24
-  );
-
-  // Document Badge on right side
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(255, 255, 255);
-  doc.text(
-    data.quotationType === 'FLIGHT' ? 'OFFICIAL FLIGHT QUOTATION' : 'OFFICIAL TRAVEL QUOTATION',
-    pageWidth - margin,
-    12,
-    { align: 'right' }
-  );
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(233, 185, 94);
-  const revText = data.revisionNumber && data.revisionNumber > 0 ? ` (Rev ${data.revisionNumber})` : '';
-  doc.text(`Ref: ${data.quotationNumber}${revText}`, pageWidth - margin, 18, { align: 'right' });
-  doc.text(`Date: ${formatDate(data.createdAt)} | Valid: ${formatDate(data.validUntil)}`, pageWidth - margin, 24, {
-    align: 'right',
-  });
-
-  let currentY = 36;
-
-  // ==========================================
-  // 2. CUSTOMER & PROPOSAL SUMMARY PANELS
-  // ==========================================
-  // Two rectangular cards side by side
-  const colWidth = (contentWidth - 6) / 2;
-
-  // Panel A: Client Information
-  doc.setFillColor(...lightBg);
-  doc.setDrawColor(229, 232, 237);
-  doc.rect(margin, currentY, colWidth, 32, 'FD');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(...navy);
-  doc.text('PREPARED FOR (VALUED CLIENT):', margin + 4, currentY + 6);
-
-  doc.setFontSize(10.5);
-  doc.setTextColor(...charcoal);
-  doc.text(data.customer.fullName || 'Valued Guest', margin + 4, currentY + 12);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(...slate);
-  doc.text(`Mobile: ${data.customer.phoneNumber || 'N/A'}`, margin + 4, currentY + 17);
-  doc.text(`Email: ${data.customer.email || 'N/A'}`, margin + 4, currentY + 22);
-  doc.text(`Location: ${data.customer.city || 'Gujarat, India'}`, margin + 4, currentY + 27);
-
-  // Panel B: Proposal Meta
-  const rightColX = margin + colWidth + 6;
-  doc.setFillColor(...lightBg);
-  doc.rect(rightColX, currentY, colWidth, 32, 'FD');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(...navy);
-  doc.text(
-    data.quotationType === 'FLIGHT' ? 'FLIGHT QUOTATION SPECS:' : 'ITINERARY & RESERVATION SPECS:',
-    rightColX + 4,
-    currentY + 6
-  );
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(...charcoal);
   if (data.quotationType === 'FLIGHT' && data.flightDetails) {
-    const tripLabel =
-      data.flightDetails.tripType === 'ONE_WAY'
-        ? 'One-Way Flight'
-        : data.flightDetails.tripType === 'ROUND_TRIP'
-        ? 'Round-Trip Flight'
-        : 'Multi-City Flight';
-    doc.text(`Trip Type: ${tripLabel}`, rightColX + 4, currentY + 12);
-    const infants = data.flightDetails.infantsCount ?? data.infantsCount ?? 0;
-    const paxParts = [
-      `${data.flightDetails.adultsCount} Adult(s)`,
-      data.flightDetails.childrenCount > 0 ? `${data.flightDetails.childrenCount} Child(ren)` : null,
-      infants > 0 ? `${infants} Infant(s)` : null,
-    ].filter(Boolean);
-    doc.text(`Passengers: ${paxParts.join(', ')}`, rightColX + 4, currentY + 17);
-    doc.text(`Currency: ${data.flightDetails.currency || data.currency || 'INR'}`, rightColX + 4, currentY + 22);
-    doc.text(`Quoted Options: ${data.flightDetails.options.length} Flight Option(s)`, rightColX + 4, currentY + 27);
+    renderFlightTemplate(doc, data, currentY, margin);
+  } else if (data.quotationType === 'HOTEL') {
+    renderHotelTemplate(doc, data, currentY, margin);
+  } else if (data.quotationType === 'CUSTOM') {
+    renderCustomTemplate(doc, data, currentY, margin);
   } else {
-    const typeLabel =
-      data.quotationType === 'HOTEL'
-        ? 'Hotel Stay & Resort Package'
-        : data.quotationType === 'PACKAGE'
-        ? 'Curated Tour Package Itinerary'
-        : 'Custom Holiday Package';
-    doc.text(`Type: ${typeLabel}`, rightColX + 4, currentY + 12);
-
-    const durationStr =
-      data.durationNights && data.durationDays
-        ? `${data.durationNights} Nights / ${data.durationDays} Days`
-        : 'Custom Duration';
-    doc.text(`Duration: ${durationStr}`, rightColX + 4, currentY + 17);
-
-    const travelDates =
-      data.travelStartDate
-        ? `${formatDate(data.travelStartDate)} to ${formatDate(data.travelEndDate)}`
-        : 'Flexible / As Confirmed';
-    doc.text(`Travel Dates: ${travelDates}`, rightColX + 4, currentY + 22);
-
-    const paxText = `${data.adultsCount} Adults${data.childrenCount > 0 ? `, ${data.childrenCount} Children` : ''} • ${data.roomsCount} Room(s)`;
-    doc.text(`Party: ${paxText}`, rightColX + 4, currentY + 27);
+    renderPackageTemplate(doc, data, currentY, margin);
   }
 
-  currentY += 38;
+  drawContinuationHeadersAndFooters(doc, data, margin);
 
-  // ==========================================
-  // 3. PROPOSAL TITLE BANNER
-  // ==========================================
-  doc.setFillColor(240, 244, 248);
-  doc.setDrawColor(...navy);
-  doc.setLineWidth(0.4);
-  doc.rect(margin, currentY, contentWidth, 12, 'FD');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
-  doc.setTextColor(...navy);
-  const bannerPrefix = data.quotationType === 'FLIGHT' ? 'FLIGHT PROPOSAL' : 'PACKAGE / PROPOSAL';
-  doc.text(`${bannerPrefix}: ${data.title.toUpperCase()}`, margin + 4, currentY + 7.5);
-
-  if (data.destination) {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.setTextColor(...slate);
-    doc.text(
-      data.quotationType === 'FLIGHT' ? `Route: ${data.destination}` : `Destination: ${data.destination}`,
-      pageWidth - margin - 4,
-      currentY + 7.5,
-      { align: 'right' }
-    );
-  }
-
-  currentY += 16;
-
-  // ==========================================
-  // 3B. FLIGHT QUOTATION BODY (SHORT-CIRCUIT PACKAGE SECTIONS)
-  // ==========================================
-  if (data.quotationType === 'FLIGHT' && data.flightDetails) {
-    const currencyCode = data.flightDetails.currency || data.currency || 'INR';
-    const fmtMoney = (amt: number) =>
-      `${currencyCode} ${Number(amt || 0).toLocaleString('en-IN', {
-        minimumFractionDigits: 0,
-        maximumFractionDigits: 2,
-      })}`;
-
-    const options = data.flightDetails.options || [];
-
-    // Option Comparison Summary Table if more than 1 option
-    if (options.length > 1) {
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9);
-      doc.setTextColor(...navy);
-      doc.text('FLIGHT OPTIONS COMPARISON SUMMARY', margin, currentY + 3);
-      currentY += 6;
-
-      autoTable(doc, {
-        startY: currentY,
-        margin: { left: margin, right: margin },
-        head: [['Option', 'Airlines & Route', 'Stops / Class', 'Total Payable', 'Tag']],
-        body: options.map((opt, idx) => {
-          const firstSeg = opt.segments[0];
-          const lastSeg = opt.segments[opt.segments.length - 1];
-          const routeStr =
-            firstSeg && lastSeg
-              ? `${firstSeg.origin} -> ${lastSeg.destination}`
-              : data.destination || 'Flight Route';
-          const airlines = Array.from(new Set(opt.segments.map((s) => s.airlineName).filter(Boolean))).join(', ') || opt.airlineSummary || '-';
-          const maxStops = opt.segments.reduce((m, s) => Math.max(m, Number(s.stops || 0)), 0);
-          const stopStr = maxStops === 0 ? 'Non-stop' : `${maxStops} Stop(s)`;
-          const cabinStr = firstSeg?.cabinClass?.replace(/_/g, ' ') || 'ECONOMY';
-          const isRec = Boolean(opt.isRecommended || data.flightDetails?.recommendedOptionId === opt.id);
-          return [
-            opt.optionLabel || `Option ${idx + 1}`,
-            `${airlines}\n${routeStr}`,
-            `${stopStr}\n${cabinStr}`,
-            fmtMoney(opt.pricing.totalAmountInr),
-            isRec ? 'RECOMMENDED' : 'Alternative',
-          ];
-        }),
-        theme: 'grid',
-        headStyles: { fillColor: navy, textColor: 255, fontSize: 7.5, fontStyle: 'bold' },
-        bodyStyles: { fontSize: 7.5, textColor: charcoal, cellPadding: 2.5 },
-        columnStyles: {
-          0: { fontStyle: 'bold', cellWidth: 26 },
-          3: { halign: 'right', fontStyle: 'bold', cellWidth: 34 },
-          4: { halign: 'center', cellWidth: 28, fontStyle: 'bold' },
-        },
-      });
-      currentY = (doc as any).lastAutoTable.finalY + 8;
-    }
-
-    // Detailed section per Flight Option
-    for (let optIdx = 0; optIdx < options.length; optIdx++) {
-      const opt = options[optIdx];
-      const isRec = Boolean(opt.isRecommended || data.flightDetails.recommendedOptionId === opt.id);
-
-      if (currentY > pageHeight - 75) {
-        doc.addPage();
-        currentY = 20;
-      }
-
-      // Option Header Bar
-      doc.setFillColor(...(isRec ? navy : [51, 65, 85] as [number, number, number]));
-      doc.rect(margin, currentY, contentWidth, 9, 'F');
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9);
-      doc.setTextColor(255, 255, 255);
-      const headerLabel = `${(opt.optionLabel || `Option ${optIdx + 1}`).toUpperCase()}${
-        opt.airlineSummary ? `  •  ${opt.airlineSummary}` : ''
-      }`;
-      doc.text(headerLabel, margin + 4, currentY + 6);
-
-      if (isRec) {
-        doc.setTextColor(233, 185, 94);
-        doc.setFontSize(8);
-        doc.text('RECOMMENDED OPTION', pageWidth - margin - 4, currentY + 6, { align: 'right' });
-      }
-      currentY += 11;
-
-      // Segments Table
-      autoTable(doc, {
-        startY: currentY,
-        margin: { left: margin, right: margin },
-        head: [['Seg', 'Airline & Flight', 'Origin -> Destination', 'Departure', 'Arrival', 'Cabin & Duration', 'Baggage']],
-        body: opt.segments.map((seg, sIdx) => {
-          const dayDiff = computeFlightDateDayDiff(seg.departureDate, seg.arrivalDate);
-          const arrExtra = dayDiff > 0 ? ` (+${dayDiff}d)` : '';
-          const stopLabel = Number(seg.stops || 0) === 0 ? 'Non-stop' : `${seg.stops} Stop(s)`;
-          const cabinLabel = String(seg.cabinClass || 'ECONOMY').replace(/_/g, ' ');
-          const legTag = seg.legType ? `[${seg.legType}] ` : '';
-          const origTerminal = seg.originTerminal ? ` (T${seg.originTerminal})` : '';
-          const destTerminal = seg.destinationTerminal ? ` (T${seg.destinationTerminal})` : '';
-          const layoverLine =
-            seg.layoverAirport || seg.layoverDuration
-              ? `Layover: ${[seg.layoverDuration, seg.layoverAirport].filter(Boolean).join(' @ ')}`
-              : '';
-          const extraNotes = [layoverLine, seg.technicalStops ? `Tech Stop: ${seg.technicalStops}` : '', seg.transitInfo, seg.remarks]
-            .filter(Boolean)
-            .join(' | ');
-          const airlineCodeLine = seg.airlineCode ? `${seg.airlineName} (${seg.airlineCode})` : seg.airlineName;
-          const opLine = seg.operatingAirline ? `\nOp: ${seg.operatingAirline}` : '';
-          return [
-            `${legTag}#${sIdx + 1}`,
-            `${airlineCodeLine}\n${seg.flightNumber}${opLine}`,
-            `${seg.origin}${origTerminal}\n-> ${seg.destination}${destTerminal}${extraNotes ? `\n${extraNotes}` : ''}`,
-            `${formatDate(seg.departureDate)}\n${seg.departureTime || '--:--'}`,
-            `${formatDate(seg.arrivalDate)}${arrExtra}\n${seg.arrivalTime || '--:--'}`,
-            `${cabinLabel}\n${seg.duration ? `${seg.duration} • ` : ''}${stopLabel}`,
-            `Chk: ${seg.checkInBaggage || 'N/A'}\nCab: ${seg.cabinBaggage || 'N/A'}`,
-          ];
-        }),
-        theme: 'striped',
-        headStyles: { fillColor: [240, 244, 248], textColor: navy, fontSize: 7.2, fontStyle: 'bold' },
-        bodyStyles: { fontSize: 7.2, textColor: charcoal, cellPadding: 2.2 },
-        columnStyles: {
-          0: { cellWidth: 16, halign: 'center', fontStyle: 'bold' },
-          1: { cellWidth: 26 },
-          3: { cellWidth: 23 },
-          4: { cellWidth: 25 },
-          5: { cellWidth: 25 },
-          6: { cellWidth: 25 },
-        },
-      });
-      currentY = (doc as any).lastAutoTable.finalY + 3;
-
-      const optMetaParts = [
-        opt.onwardDuration ? `Onward Duration: ${opt.onwardDuration}` : '',
-        opt.returnDuration ? `Return Duration: ${opt.returnDuration}` : '',
-        opt.fareType ? `Fare Type: ${opt.fareType}` : '',
-        opt.refundability ? `Refundability: ${opt.refundability}` : '',
-        opt.fareBasis ? `Class / Fare Basis: ${opt.fareBasis}` : '',
-        opt.fareValidity ? `Valid Till: ${opt.fareValidity}` : '',
-        opt.customerRemarks ? `Note: ${opt.customerRemarks}` : '',
-      ].filter(Boolean);
-      if (optMetaParts.length > 0) {
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7.2);
-        doc.setTextColor(75, 85, 99);
-        const metaLines = doc.splitTextToSize(optMetaParts.join('  •  '), contentWidth);
-        doc.text(metaLines, margin, currentY + 2);
-        currentY += metaLines.length * 3.8 + 2;
-      }
-
-      // Option Fare Breakdown Table
-      const p = opt.pricing;
-      const adults = Math.max(1, p.adultsCount || 1);
-      const children = Math.max(0, p.childrenCount || 0);
-      const infants = Math.max(0, p.infantsCount || 0);
-      const hasPerPaxBreakdown = p.adultFarePerPax !== undefined || p.childFarePerPax !== undefined || p.infantFarePerPax !== undefined;
-      const adultUnit = hasPerPaxBreakdown ? (p.adultFarePerPax || 0) : (p.baseFarePerPax || 0);
-      const childUnit = hasPerPaxBreakdown ? (p.childFarePerPax || 0) : (p.baseFarePerPax || 0);
-      const infantUnit = hasPerPaxBreakdown ? (p.infantFarePerPax || 0) : (p.baseFarePerPax || 0);
-
-      const fareRows: any[] = [
-        [`Adult Fare (${adults} x ${fmtMoney(adultUnit)})`, fmtMoney(Math.round(adults * adultUnit * 100) / 100)],
-      ];
-      if (children > 0) {
-        fareRows.push([`Child Fare (${children} x ${fmtMoney(childUnit)})`, fmtMoney(Math.round(children * childUnit * 100) / 100)]);
-      }
-      if (infants > 0) {
-        fareRows.push([`Infant Fare (${infants} x ${fmtMoney(infantUnit)})`, fmtMoney(Math.round(infants * infantUnit * 100) / 100)]);
-      }
-      fareRows.push(['Airline Taxes & Airport Fees', fmtMoney(p.taxesAndFees)]);
-      if ((p.additionalCharges || 0) > 0) {
-        fareRows.push(['Additional / Service Charges', fmtMoney(p.additionalCharges)]);
-      }
-      if ((p.discountInr || 0) > 0) {
-        const discLabel =
-          p.discountType === 'PERCENTAGE'
-            ? `Special Discount (${p.discountValue}%)`
-            : 'Special Discount';
-        fareRows.push([discLabel, `- ${fmtMoney(p.discountInr)}`]);
-      }
-      fareRows.push([
-        {
-          content: `TOTAL PAYABLE FOR ${(opt.optionLabel || `OPTION ${optIdx + 1}`).toUpperCase()}`,
-          styles: { fontStyle: 'bold', fillColor: [240, 244, 248], textColor: navy },
-        },
-        {
-          content: fmtMoney(p.totalAmountInr),
-          styles: { fontStyle: 'bold', fillColor: [240, 244, 248], textColor: navy, halign: 'right' },
-        },
-      ]);
-
-      autoTable(doc, {
-        startY: currentY,
-        margin: { left: margin, right: margin },
-        body: fareRows,
-        theme: 'grid',
-        bodyStyles: { fontSize: 7.5, textColor: charcoal, cellPadding: 2 },
-        columnStyles: {
-          0: { cellWidth: contentWidth - 45 },
-          1: { cellWidth: 45, halign: 'right', fontStyle: 'bold' },
-        },
-      });
-      currentY = (doc as any).lastAutoTable.finalY + 3;
-
-      if (p.fareRemarks) {
-        doc.setFont('helvetica', 'italic');
-        doc.setFontSize(7.2);
-        doc.setTextColor(...slate);
-        doc.text(`Fare Remarks: ${p.fareRemarks}`, margin + 2, currentY + 3);
-        currentY += 6;
-      }
-
-      currentY += 4;
-    }
-
-    if (data.flightDetails.fareRemarks) {
-      if (currentY > pageHeight - 60) {
-        doc.addPage();
-        currentY = 20;
-      }
-      doc.setFillColor(...lightBg);
-      doc.setDrawColor(229, 232, 237);
-      doc.rect(margin, currentY, contentWidth, 12, 'FD');
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.5);
-      doc.setTextColor(...navy);
-      doc.text('IMPORTANT FARE & BAGGAGE NOTES:', margin + 3, currentY + 4.5);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.2);
-      doc.setTextColor(...charcoal);
-      doc.text(data.flightDetails.fareRemarks, margin + 3, currentY + 9.5, { maxWidth: contentWidth - 6 });
-      currentY += 16;
-    }
-
-    if (data.attachmentFilenames && data.attachmentFilenames.length > 0) {
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.5);
-      doc.setTextColor(...slate);
-      doc.text(
-        `Attached Airline / Supplier Documents: ${data.attachmentFilenames.join(', ')}`,
-        margin,
-        currentY + 3
-      );
-      currentY += 8;
-    }
-
-    // Jump to Payment Instructions & Terms
-    if (currentY > pageHeight - 80) {
-      doc.addPage();
-      currentY = 20;
-    }
-  } else {
-
-  // ==========================================
-  // 4. DAY-BY-DAY ITINERARY OR HOTEL DETAILS
-  // ==========================================
-  if (data.quotationType === 'HOTEL' && data.hotelDetails) {
-    // Hotel Specs Block
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9.5);
-    doc.setTextColor(...navy);
-    doc.text('ACCOMMODATION & RESORT DETAILS', margin, currentY);
-    currentY += 3;
-
-    const hotelTableData = [
-      ['Hotel / Resort Name', data.hotelDetails.hotelName || 'Selected Resort'],
-      ['Location & Setting', data.hotelDetails.location || data.destination || 'Prime Location'],
-      ['Room Category', data.hotelDetails.roomType || 'Standard Deluxe'],
-      ['Selected Meal Plan', data.hotelDetails.mealPlan || data.mealPlan || 'CPAI (Breakfast Included)'],
-      ['Check-In / Check-Out', `${data.hotelDetails.checkInTime || '02:00 PM'} / ${data.hotelDetails.checkOutTime || '11:00 AM'}`],
-    ];
-
-    if (data.hotelDetails.perks && data.hotelDetails.perks.length > 0) {
-      hotelTableData.push(['Exclusive Perks', data.hotelDetails.perks.join(' • ')]);
-    }
-
-    autoTable(doc, {
-      startY: currentY,
-      margin: { left: margin, right: margin },
-      head: [['Specification', 'Confirmed Detail']],
-      body: hotelTableData,
-      theme: 'grid',
-      headStyles: {
-        fillColor: navy,
-        textColor: [255, 255, 255],
-        fontSize: 8,
-        fontStyle: 'bold',
-      },
-      styles: {
-        fontSize: 7.5,
-        textColor: charcoal,
-        cellPadding: 2.5,
-      },
-      columnStyles: {
-        0: { cellWidth: 50, fontStyle: 'bold', textColor: navy },
-        1: { cellWidth: 'auto' },
-      },
-    });
-
-    currentY = (doc as any).lastAutoTable.finalY + 6;
-  } else if (data.itineraryDays && data.itineraryDays.length > 0) {
-    // Tour Itinerary Table
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9.5);
-    doc.setTextColor(...navy);
-    doc.text('DETAILED DAY-BY-DAY TOUR ITINERARY', margin, currentY);
-    currentY += 3;
-
-    const itineraryRows = data.itineraryDays.map((day) => [
-      `Day ${day.dayNumber}`,
-      `${day.title}\n${day.description}${day.meals ? `\nMeals: ${day.meals}` : ''}${day.stayDestination ? ` | Stay: ${day.stayDestination}` : ''}`,
-    ]);
-
-    autoTable(doc, {
-      startY: currentY,
-      margin: { left: margin, right: margin },
-      head: [['Day', 'Itinerary Schedule & Sightseeing Plan']],
-      body: itineraryRows,
-      theme: 'grid',
-      headStyles: {
-        fillColor: navy,
-        textColor: [255, 255, 255],
-        fontSize: 8,
-        fontStyle: 'bold',
-      },
-      styles: {
-        fontSize: 7.5,
-        textColor: charcoal,
-        cellPadding: 2.8,
-        lineColor: [229, 232, 237],
-        overflow: 'linebreak',
-      },
-      columnStyles: {
-        0: { cellWidth: 18, fontStyle: 'bold', textColor: navy, halign: 'center' },
-        1: { cellWidth: 'auto' },
-      },
-    });
-
-    currentY = (doc as any).lastAutoTable.finalY + 6;
-  }
-
-  // Check if we need a page break before Inclusions & Pricing
-  if (currentY > pageHeight - 90) {
-    doc.addPage();
-    currentY = 20;
-  }
-
-  // ==========================================
-  // 5. INCLUSIONS & EXCLUSIONS
-  // ==========================================
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(...navy);
-  doc.text('INCLUSIONS & EXCLUSIONS', margin, currentY);
-  currentY += 3;
-
-  const maxListLen = Math.max(data.inclusions.length, data.exclusions.length);
-  const incExcRows: string[][] = [];
-
-  for (let i = 0; i < maxListLen; i++) {
-    const inc = data.inclusions[i] ? `[+] ${data.inclusions[i]}` : '';
-    const exc = data.exclusions[i] ? `[-] ${data.exclusions[i]}` : '';
-    incExcRows.push([inc, exc]);
-  }
-
-  autoTable(doc, {
-    startY: currentY,
-    margin: { left: margin, right: margin },
-    head: [['What is Included in Your Package', 'What is Excluded from Your Package']],
-    body: incExcRows,
-    theme: 'grid',
-    headStyles: {
-      fillColor: navy,
-      textColor: [255, 255, 255],
-      fontSize: 8,
-      fontStyle: 'bold',
-    },
-    styles: {
-      fontSize: 7,
-      textColor: charcoal,
-      cellPadding: 2,
-      overflow: 'linebreak',
-    },
-    columnStyles: {
-      0: { cellWidth: contentWidth / 2, textColor: [22, 101, 52] }, // Dark green for included
-      1: { cellWidth: contentWidth / 2, textColor: [185, 28, 28] }, // Dark red for excluded
-    },
-  });
-
-  currentY = (doc as any).lastAutoTable.finalY + 6;
-
-  // Check page break before Financial Breakdown
-  if (currentY > pageHeight - 90) {
-    doc.addPage();
-    currentY = 20;
-  }
-
-  // ==========================================
-  // 6. ITEMIZED PRICING & FINANCIAL BREAKDOWN
-  // ==========================================
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(...navy);
-  doc.text('ITEMIZED PRICING & TAX BREAKDOWN (IN INR)', margin, currentY);
-  currentY += 3;
-
-  const priceRows: any[] = [];
-
-  if (data.lineItems && data.lineItems.length > 0) {
-    data.lineItems.forEach((item) => {
-      priceRows.push([
-        item.itemOrder.toString(),
-        item.description,
-        item.quantity.toString(),
-        formatInr(item.unitPriceInr),
-        formatInr(item.totalAmountInr),
-      ]);
-    });
-  } else {
-    priceRows.push([
-      '1',
-      `Base Tour & Accommodation (${data.adultsCount} Adults, ${data.roomsCount} Rooms)`,
-      '1',
-      formatInr(data.basePriceInr),
-      formatInr(data.basePriceInr),
-    ]);
-    if (data.transportChargesInr && data.transportChargesInr > 0) {
-      priceRows.push([
-        '2',
-        'Dedicated Private Vehicle Sightseeing & Transfers',
-        '1',
-        formatInr(data.transportChargesInr),
-        formatInr(data.transportChargesInr),
-      ]);
-    }
-    if (data.additionalServicesTotalInr && data.additionalServicesTotalInr > 0) {
-      priceRows.push([
-        '3',
-        'Additional Services / Supplements',
-        '1',
-        formatInr(data.additionalServicesTotalInr),
-        formatInr(data.additionalServicesTotalInr),
-      ]);
-    }
-  }
-
-  // Totals rows
-  priceRows.push(['', 'Gross Subtotal', '', '', formatInr(data.grossSubtotalInr)]);
-
-  if (data.discountAmountInr > 0) {
-    const discLabel =
-      data.discountType === 'PERCENTAGE'
-        ? `Special Client Discount (${data.discountValue}%)`
-        : 'Special Client Discount (Promotional)';
-    priceRows.push(['', discLabel, '', '', `- ${formatInr(data.discountAmountInr)}`]);
-    priceRows.push(['', 'Taxable Amount', '', '', formatInr(data.taxableSubtotalInr)]);
-  }
-
-  if (data.taxAmountInr > 0) {
-    priceRows.push([
-      '',
-      `Goods & Services Tax (GST @ ${data.taxPercent}%) - CGST (${(data.taxPercent / 2).toFixed(1)}%) + SGST (${(data.taxPercent / 2).toFixed(1)}%)`,
-      '',
-      '',
-      `+ ${formatInr(data.taxAmountInr)}`,
-    ]);
-  } else {
-    priceRows.push(['', 'GST (0% - Exempt / Integrated in Base)', '', '', 'INR 0']);
-  }
-
-  // Final Total Row
-  priceRows.push(['', 'TOTAL INVESTMENT PAYABLE (NET OF ALL TAXES)', '', '', formatInr(data.totalPayableAmountInr)]);
-
-  autoTable(doc, {
-    startY: currentY,
-    margin: { left: margin, right: margin },
-    head: [['#', 'Item / Service Description', 'Qty', 'Rate (INR)', 'Total Amount (INR)']],
-    body: priceRows,
-    theme: 'grid',
-    headStyles: {
-      fillColor: navy,
-      textColor: [255, 255, 255],
-      fontSize: 8,
-      fontStyle: 'bold',
-    },
-    styles: {
-      fontSize: 7.5,
-      textColor: charcoal,
-      cellPadding: 2.2,
-    },
-    columnStyles: {
-      0: { cellWidth: 10, halign: 'center' },
-      1: { cellWidth: 'auto' },
-      2: { cellWidth: 14, halign: 'center' },
-      3: { cellWidth: 30, halign: 'right' },
-      4: { cellWidth: 38, halign: 'right', fontStyle: 'bold' },
-    },
-    didParseCell: (hookData: any) => {
-      // Highlight the Final Total row
-      if (hookData.row.index === priceRows.length - 1) {
-        hookData.cell.styles.fillColor = [240, 246, 252];
-        hookData.cell.styles.textColor = navy;
-        hookData.cell.styles.fontSize = 8.5;
-        hookData.cell.styles.fontStyle = 'bold';
-      }
-    },
-  });
-
-  currentY = (doc as any).lastAutoTable.finalY + 6;
-
-  // Check page break before Terms & Payment instructions
-  if (currentY > pageHeight - 80) {
-    doc.addPage();
-    currentY = 20;
-  }
-  } // End non-flight quotation body
-
-  // ==========================================
-  // 7. PAYMENT INSTRUCTIONS & TERMS
-  // ==========================================
-  // Two rectangular cards side by side
-  const botColWidth = (contentWidth - 6) / 2;
-
-  // Box A: Payment Instructions
-  doc.setFillColor(...lightBg);
-  doc.setDrawColor(229, 232, 237);
-  doc.rect(margin, currentY, botColWidth, 38, 'FD');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(...navy);
-  doc.text('OFFICIAL BANK REMITTANCE & UPI DETAILS:', margin + 4, currentY + 5.5);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7);
-  doc.setTextColor(...charcoal);
-  doc.text('Account Name: Varni Holidays Pvt. Ltd.', margin + 4, currentY + 11);
-  doc.text('Bank Name: ICICI Bank', margin + 4, currentY + 16);
-  doc.text('Current A/C No: 025605009876', margin + 4, currentY + 21);
-  doc.text('IFSC Code: ICIC0000256 (Anand Station Road Branch)', margin + 4, currentY + 26);
-  doc.text('UPI ID: varniinternational7@okicici', margin + 4, currentY + 31);
-  doc.text('GSTIN: 24AAACV1234P1Z5', margin + 4, currentY + 36);
-
-  // Box B: Booking & Cancellation Terms
-  doc.setFillColor(...lightBg);
-  doc.rect(rightColX, currentY, botColWidth, 38, 'FD');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(...navy);
-  doc.text('BOOKING POLICY & TERMS:', rightColX + 4, currentY + 5.5);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7);
-  doc.setTextColor(...charcoal);
-  if (data.quotationType === 'FLIGHT') {
-    doc.text('• Airfares & seat availability are dynamic until ticket issuance.', rightColX + 4, currentY + 11);
-    doc.text('• 100% payment required prior to PNR ticketing & confirmation.', rightColX + 4, currentY + 16);
-    doc.text('• Date change / cancellation penalties apply as per airline fare rules.', rightColX + 4, currentY + 21);
-    doc.text('• Passport must be valid for at least 6 months for international travel.', rightColX + 4, currentY + 26);
-    doc.text('• Baggage allowance is strictly as per airline class & fare family.', rightColX + 4, currentY + 31);
-    doc.text(`• Quotation valid until ${formatDate(data.validUntil)}.`, rightColX + 4, currentY + 36);
-  } else {
-    doc.text('• 25% advance token required to initiate reservation vouchers.', rightColX + 4, currentY + 11);
-    doc.text('• 50% payment due upon receipt of hotel & vehicle confirmations.', rightColX + 4, currentY + 16);
-    doc.text('• Balance 25% payable 7 days prior to departure date.', rightColX + 4, currentY + 21);
-    doc.text('• Cancellation: 30+ days: 10% fee | 15-29 days: 25% fee.', rightColX + 4, currentY + 26);
-    doc.text('• Under 15 days or non-refundable hotel block: as per supplier rules.', rightColX + 4, currentY + 31);
-    doc.text('• Quotation valid for 7 days from date of issue.', rightColX + 4, currentY + 36);
-  }
-
-  currentY += 44;
-
-  // ==========================================
-  // 8. AUTHORIZED SIGNATURE SECTION
-  // ==========================================
-  if (currentY > pageHeight - 35) {
-    doc.addPage();
-    currentY = 20;
-  }
-
-  doc.setDrawColor(229, 232, 237);
-  doc.line(margin, currentY, pageWidth - margin, currentY);
-  currentY += 6;
-
-  // Left side: Acceptance note
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
-  doc.setTextColor(...slate);
-  doc.text('Thank you for giving us the opportunity to plan your journey.', margin, currentY + 4);
-  doc.text('To confirm this proposal, please sign or reply to our email with your acceptance.', margin, currentY + 9);
-
-  // Right side: Authorized Signature
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(...navy);
-  doc.text('FOR VARNI HOLIDAYS PVT. LTD.', pageWidth - margin, currentY + 4, { align: 'right' });
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
-  doc.setTextColor(...slate);
-  doc.text('[Authorized Executive Signatory]', pageWidth - margin, currentY + 15, { align: 'right' });
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(...charcoal);
-  doc.text('Neel Patel • Managing Director', pageWidth - margin, currentY + 20, { align: 'right' });
-
-  // ==========================================
-  // 9. FOOTERS & PAGE NUMBERS ON ALL PAGES
-  // ==========================================
-  const totalPages = (doc.internal as any).getNumberOfPages();
-
-  for (let i = 1; i <= totalPages; i++) {
-    doc.setPage(i);
-
-    // Subtle bottom border
-    doc.setDrawColor(229, 232, 237);
-    doc.setLineWidth(0.3);
-    doc.line(margin, pageHeight - 10, pageWidth - margin, pageHeight - 10);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.5);
-    doc.setTextColor(...slate);
-    doc.text(
-      `VARNI HOLIDAYS PVT. LTD. • 317 Narayan Empire, Anand, Gujarat • Helpline: ${COMPANY_CONTACT.phone.display} • www.varniholidays.com`,
-      margin,
-      pageHeight - 6
-    );
-
-    doc.text(`Page ${i} of ${totalPages}`, pageWidth - margin, pageHeight - 6, { align: 'right' });
-  }
-
-  // Return Node Buffer
   const arrayBuffer = doc.output('arraybuffer');
   return Buffer.from(arrayBuffer);
 }
-
