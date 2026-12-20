@@ -292,6 +292,8 @@ export interface FlightQuotationOption {
   refundability?: string; // e.g. "Refundable" / "Non-Refundable" / "Partially Refundable"
   fareBasis?: string;
   fareValidity?: string;
+  onwardDuration?: string;
+  returnDuration?: string;
   internalRemarks?: string;
   customerRemarks?: string;
   ocrSourceFileName?: string;

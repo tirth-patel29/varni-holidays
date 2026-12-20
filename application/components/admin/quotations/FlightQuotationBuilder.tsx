@@ -154,6 +154,7 @@ export default function FlightQuotationBuilder({
     fileName?: string;
     error?: string;
     preview?: ExtractedFlightItinerary;
+    options?: ExtractedFlightItinerary[];
   }>({ scanning: false, progress: 0, statusText: '' });
 
   const safeIdx = Math.min(activeOptionIdx, Math.max(0, value.options.length - 1));
@@ -323,85 +324,135 @@ export default function FlightQuotationBuilder({
       });
       return;
     }
+    const extractedList = res.options && res.options.length > 0 ? res.options : [res.extracted];
     setOcrState({
       scanning: false,
       progress: 100,
       statusText: 'Ready for review',
       fileName: file.name,
-      preview: res.extracted,
+      preview: extractedList[0],
+      options: extractedList,
     });
   };
 
+  const buildOptionFromOcr = (
+    extracted: ExtractedFlightItinerary,
+    baseOpt: FlightQuotationOption,
+    idxForLabel: number
+  ): FlightQuotationOption => {
+    const nextSegments = extracted.segments.length > 0 ? extracted.segments : baseOpt.segments;
+    // Ignore Base Fare completely per client spec; map extracted Total Fare directly into total payable
+    const hasTotalFare = typeof extracted.totalFare === 'number' && extracted.totalFare > 0;
+    const nextAdultFare = hasTotalFare
+      ? value.childrenCount === 0 && value.infantsCount === 0
+        ? Math.round(extracted.totalFare! / Math.max(1, value.adultsCount))
+        : extracted.totalFare!
+      : baseOpt.pricing.adultFarePerPax ?? baseOpt.pricing.baseFarePerPax;
+
+    const calc = calculateFlightOptionPricing({
+      baseFarePerPax: hasTotalFare ? nextAdultFare : baseOpt.pricing.baseFarePerPax,
+      adultFarePerPax: nextAdultFare,
+      childFarePerPax: hasTotalFare ? 0 : baseOpt.pricing.childFarePerPax ?? 0,
+      infantFarePerPax: hasTotalFare ? 0 : baseOpt.pricing.infantFarePerPax ?? 0,
+      adultsCount: value.adultsCount,
+      childrenCount: value.childrenCount,
+      infantsCount: value.infantsCount,
+      taxesAndFees: hasTotalFare ? 0 : baseOpt.pricing.taxesAndFees,
+      additionalCharges: hasTotalFare ? 0 : baseOpt.pricing.additionalCharges,
+      discountType: hasTotalFare ? 'FIXED' : baseOpt.pricing.discountType,
+      discountValue: hasTotalFare ? 0 : baseOpt.pricing.discountValue,
+      fareRemarks: baseOpt.pricing.fareRemarks,
+    });
+
+    const firstAirline = nextSegments[0]?.airlineName;
+    const nextLabel =
+      baseOpt.optionLabel && !/^Option \d+$/i.test(baseOpt.optionLabel)
+        ? baseOpt.optionLabel
+        : firstAirline
+        ? `Option ${idxForLabel + 1} (${firstAirline})`
+        : `Option ${idxForLabel + 1}`;
+
+    return {
+      ...baseOpt,
+      optionLabel: nextLabel,
+      tripType: extracted.tripType || value.tripType,
+      fareType: extracted.fareType || baseOpt.fareType,
+      refundability: extracted.refundability || baseOpt.refundability,
+      fareBasis: extracted.fareBasis || baseOpt.fareBasis,
+      fareValidity: extracted.fareValidity || baseOpt.fareValidity,
+      onwardDuration: extracted.onwardDuration || baseOpt.onwardDuration,
+      returnDuration: extracted.returnDuration || baseOpt.returnDuration,
+      ocrSourceFileName: ocrState.fileName,
+      ocrUncertainFields: extracted.uncertainFields,
+      segments: nextSegments,
+      pricing: {
+        ...baseOpt.pricing,
+        baseFarePerPax: calc.baseFarePerPax,
+        adultFarePerPax: calc.adultFarePerPax,
+        childFarePerPax: calc.childFarePerPax,
+        infantFarePerPax: calc.infantFarePerPax,
+        adultFareTotal: calc.adultFareTotal,
+        childFareTotal: calc.childFareTotal,
+        infantFareTotal: calc.infantFareTotal,
+        passengerFareSubtotalInr: calc.passengerFareSubtotalInr,
+        taxesAndFees: calc.taxesAndFees,
+        additionalCharges: calc.additionalCharges,
+        discountType: calc.discountType,
+        discountValue: calc.discountValue,
+        discountInr: calc.discountInr,
+        subtotalInr: calc.subtotalInr,
+        totalAmountInr: calc.totalAmountInr,
+      },
+    };
+  };
+
   const handleApplyOcrToOption = () => {
-    const preview = ocrState.preview;
-    if (!preview || !activeOption) return;
+    const extractedList =
+      ocrState.options && ocrState.options.length > 0
+        ? ocrState.options
+        : ocrState.preview
+        ? [ocrState.preview]
+        : [];
+    if (extractedList.length === 0 || !activeOption) return;
+
     const hasExistingData = activeOption.segments.some(
       (s) => s.airlineName.trim() || s.flightNumber.trim() || s.origin.trim() || s.destination.trim()
     );
     if (
       hasExistingData &&
       !window.confirm(
-        `Replace existing segments/fares in "${activeOption.optionLabel}" with the extracted OCR data?`
+        extractedList.length > 1
+          ? `Replace/populate ${extractedList.length} flight option(s) from the extracted OCR data?`
+          : `Replace existing segments/fares in "${activeOption.optionLabel}" with the extracted OCR data?`
       )
     ) {
       return;
     }
 
-    const nextSegments =
-      preview.segments.length > 0 ? preview.segments : activeOption.segments;
-
-    const nextBase = preview.baseFare ?? activeOption.pricing.adultFarePerPax ?? activeOption.pricing.baseFarePerPax;
-    const nextTaxes = preview.taxesAndFees ?? activeOption.pricing.taxesAndFees;
-    const calc = calculateFlightOptionPricing({
-      baseFarePerPax: nextBase,
-      adultFarePerPax: nextBase,
-      childFarePerPax: activeOption.pricing.childFarePerPax ?? 0,
-      infantFarePerPax: activeOption.pricing.infantFarePerPax ?? 0,
-      adultsCount: value.adultsCount,
-      childrenCount: value.childrenCount,
-      infantsCount: value.infantsCount,
-      taxesAndFees: nextTaxes,
-      additionalCharges: activeOption.pricing.additionalCharges,
-      discountType: activeOption.pricing.discountType,
-      discountValue: activeOption.pricing.discountValue,
-      fareRemarks: activeOption.pricing.fareRemarks,
-    });
-
-    const nextOptions = value.options.map((opt, idx) =>
-      idx !== safeIdx
-        ? opt
-        : {
-            ...opt,
-            tripType: preview.tripType || value.tripType,
-            fareType: preview.fareType || opt.fareType,
-            refundability: preview.refundability || opt.refundability,
-            fareBasis: preview.fareBasis || opt.fareBasis,
-            fareValidity: preview.fareValidity || opt.fareValidity,
-            ocrSourceFileName: ocrState.fileName,
-            ocrUncertainFields: preview.uncertainFields,
-            segments: nextSegments,
-            pricing: {
-              ...opt.pricing,
-              baseFarePerPax: calc.baseFarePerPax,
-              adultFarePerPax: calc.adultFarePerPax,
-              childFarePerPax: calc.childFarePerPax,
-              infantFarePerPax: calc.infantFarePerPax,
-              adultFareTotal: calc.adultFareTotal,
-              childFareTotal: calc.childFareTotal,
-              infantFareTotal: calc.infantFareTotal,
-              passengerFareSubtotalInr: calc.passengerFareSubtotalInr,
-              taxesAndFees: calc.taxesAndFees,
-              discountInr: calc.discountInr,
-              subtotalInr: calc.subtotalInr,
-              totalAmountInr: calc.totalAmountInr,
-            },
-          }
-    );
+    let nextOptions: FlightQuotationOption[];
+    if (extractedList.length === 1) {
+      nextOptions = value.options.map((opt, idx) =>
+        idx !== safeIdx ? opt : buildOptionFromOcr(extractedList[0], opt, idx)
+      );
+    } else {
+      nextOptions = extractedList.map((ext, idx) => {
+        const template =
+          value.options[idx] ||
+          createDefaultFlightOption(idx, value.adultsCount, value.childrenCount, value.infantsCount);
+        const built = buildOptionFromOcr(ext, template, idx);
+        return {
+          ...built,
+          id: template.id || `opt-${Date.now()}-${idx + 1}`,
+          isRecommended: idx === 0,
+        };
+      });
+      setActiveOptionIdx(0);
+    }
 
     onChange({
       ...value,
-      tripType: preview.tripType || value.tripType,
-      currency: preview.currency || value.currency,
+      tripType: extractedList[0].tripType || value.tripType,
+      currency: extractedList[0].currency || value.currency,
       options: nextOptions,
     });
     setOcrState({ scanning: false, progress: 0, statusText: '' });
@@ -899,8 +950,12 @@ export default function FlightQuotationBuilder({
                 <div className="bg-white border border-[#CBD5E1] p-3 space-y-2 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E8ED] pb-2">
                     <span className="font-bold text-[#153650]">
-                      Extracted from {ocrState.fileName}: {ocrState.preview.segments.length} Segment(s) •{' '}
-                      {ocrState.preview.tripType.replace('_', ' ')}
+                      Extracted from {ocrState.fileName}:{' '}
+                      {(ocrState.options?.length || 1) > 1
+                        ? `${ocrState.options!.length} Airline Option(s)`
+                        : `${ocrState.preview.segments.length} Segment(s) • ${ocrState.preview.tripType.replace('_', ' ')}`}
+                      {ocrState.preview.onwardDuration ? ` • Onward ${ocrState.preview.onwardDuration}` : ''}
+                      {ocrState.preview.returnDuration ? ` • Return ${ocrState.preview.returnDuration}` : ''}
                       {ocrState.preview.totalFare
                         ? ` • Total ${ocrState.preview.currency} ${ocrState.preview.totalFare.toLocaleString('en-IN')}`
                         : ''}
@@ -911,7 +966,9 @@ export default function FlightQuotationBuilder({
                         onClick={handleApplyOcrToOption}
                         className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
                       >
-                        Apply to {activeOption.optionLabel}
+                        {(ocrState.options?.length || 1) > 1
+                          ? `Apply All ${ocrState.options!.length} Options`
+                          : `Apply to ${activeOption.optionLabel}`}
                       </button>
                       <button
                         type="button"
@@ -1497,6 +1554,34 @@ export default function FlightQuotationBuilder({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-[#E5E8ED]">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
+                    Onward Journey Duration
+                  </label>
+                  <input
+                    type="text"
+                    value={activeOption.onwardDuration || ''}
+                    onChange={(e) =>
+                      updateActiveOption((opt) => ({ ...opt, onwardDuration: e.target.value }))
+                    }
+                    placeholder="e.g. 12H 35M"
+                    className="w-full h-8 px-2.5 text-xs bg-white border border-[#CBD5E1] text-[#172B45]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
+                    Return Journey Duration
+                  </label>
+                  <input
+                    type="text"
+                    value={activeOption.returnDuration || ''}
+                    onChange={(e) =>
+                      updateActiveOption((opt) => ({ ...opt, returnDuration: e.target.value }))
+                    }
+                    placeholder="e.g. 11H 50M"
+                    className="w-full h-8 px-2.5 text-xs bg-white border border-[#CBD5E1] text-[#172B45]"
+                  />
+                </div>
                 <div>
                   <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
                     Fare Type

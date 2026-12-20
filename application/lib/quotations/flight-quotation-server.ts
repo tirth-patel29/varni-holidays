@@ -136,6 +136,8 @@ export function normalizeFlightQuotationDetails(
       refundability: opt.refundability?.trim() || undefined,
       fareBasis: opt.fareBasis?.trim() || undefined,
       fareValidity: opt.fareValidity?.trim() || undefined,
+      onwardDuration: opt.onwardDuration?.trim() || undefined,
+      returnDuration: opt.returnDuration?.trim() || undefined,
       internalRemarks: opt.internalRemarks?.trim() || undefined,
       customerRemarks: opt.customerRemarks?.trim() || undefined,
       ocrSourceFileName: opt.ocrSourceFileName?.trim() || undefined,

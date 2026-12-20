@@ -432,9 +432,11 @@ export function generateQuotationPdf(data: QuotationPdfData): Buffer {
       currentY = (doc as any).lastAutoTable.finalY + 3;
 
       const optMetaParts = [
+        opt.onwardDuration ? `Onward Duration: ${opt.onwardDuration}` : '',
+        opt.returnDuration ? `Return Duration: ${opt.returnDuration}` : '',
         opt.fareType ? `Fare Type: ${opt.fareType}` : '',
         opt.refundability ? `Refundability: ${opt.refundability}` : '',
-        opt.fareBasis ? `Fare Basis: ${opt.fareBasis}` : '',
+        opt.fareBasis ? `Class / Fare Basis: ${opt.fareBasis}` : '',
         opt.fareValidity ? `Valid Till: ${opt.fareValidity}` : '',
         opt.customerRemarks ? `Note: ${opt.customerRemarks}` : '',
       ].filter(Boolean);
