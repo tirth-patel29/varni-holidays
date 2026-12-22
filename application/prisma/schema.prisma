@@ -282,6 +282,9 @@ model Customer {
   dateOfBirth      DateTime?
   notes            String?
   marketingConsent Boolean   @default(false)
+  whatsappConsent  Boolean   @default(false)
+  whatsappConsentAt DateTime?
+  whatsappConsentSource String?
 
   // Deduplication & Merge Audit
   duplicateWarning     Boolean    @default(false)
@@ -445,6 +448,8 @@ model Lead {
   contactName        String?
   contactEmail       String?
   contactPhone       String?
+  whatsappConsent    Boolean       @default(false)
+  whatsappConsentAt  DateTime?
   title              String?
   description        String?       @db.Text
   origin             String?

@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import CountryPhoneInput from '@/components/CountryPhoneInput';
+import WhatsAppConsentCheckbox from '@/components/WhatsAppConsentCheckbox';
 import EnquirySuccessModal from '@/components/EnquirySuccessModal';
 import { COMPANY_CONTACT } from '@/lib/config/contact';
 import { safeSubmitContactEnquiry } from '@/lib/enquirySubmitter';
@@ -14,6 +15,7 @@ export default function ContactPage() {
     phoneNumber: '',
     serviceInterest: 'Domestic / International Holiday Package',
     message: '',
+    whatsappConsent: false,
   });
 
   const [loading, setLoading] = useState(false);
@@ -56,6 +58,7 @@ export default function ContactPage() {
         phoneNumber: trimmedPhone,
         serviceInterest: formData.serviceInterest,
         message: trimmedMessage,
+        whatsappConsent: formData.whatsappConsent,
       });
 
       if (!result.success || !result.referenceId) {
@@ -293,6 +296,12 @@ export default function ContactPage() {
                     className="w-full px-4 py-3 rounded-xl border border-sand-dark bg-white text-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-ocean/20"
                   />
                 </div>
+
+                <WhatsAppConsentCheckbox
+                  id="contact-whatsapp-consent"
+                  checked={formData.whatsappConsent}
+                  onChange={(checked) => setFormData({ ...formData, whatsappConsent: checked })}
+                />
 
                 <div className="pt-2">
                   <button

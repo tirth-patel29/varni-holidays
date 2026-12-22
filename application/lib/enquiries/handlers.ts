@@ -150,6 +150,8 @@ async function persistCustomerAndLeadAtomic<TLead extends { id: string; referenc
     phoneCountryCode: string;
     phoneNumber: string;
     normalizedPhone: string;
+    whatsappConsent?: boolean;
+    whatsappConsentSource?: string;
   };
   dedupCheck: {
     serviceType: "FLIGHT" | "PACKAGE" | "VISA" | "CUSTOM_HOLIDAY" | "TRAVEL_INSURANCE";
@@ -218,6 +220,7 @@ async function persistCustomerAndLeadAtomic<TLead extends { id: string; referenc
           dbCustomer = phoneMatch;
           identityConflictNote = `Identity match note: submitted email (${submittedEmail}) belongs to another Customer (${emailMatch.fullName} / ${emailMatch.id}); linked by phone without merging.`;
         } else if (!dbCustomer) {
+          const hasConsent = Boolean(params.customerInput.whatsappConsent);
           dbCustomer = await tx.customer.create({
             data: {
               fullName: submittedFullName,
@@ -226,15 +229,29 @@ async function persistCustomerAndLeadAtomic<TLead extends { id: string; referenc
               phoneNumber: params.customerInput.phoneNumber.trim(),
               normalizedPhone: params.customerInput.normalizedPhone,
               normalizedEmail,
+              whatsappConsent: hasConsent,
+              whatsappConsentAt: hasConsent ? new Date() : null,
+              whatsappConsentSource: hasConsent ? (params.customerInput.whatsappConsentSource || "WEBSITE_ENQUIRY") : null,
             },
           });
-        } else if (phoneMatch && !phoneMatch.email && submittedEmail && !emailMatch) {
-          // Fill missing email only; never overwrite existing customer name or email across historical enquiries
+        } else if (
+          (phoneMatch && !phoneMatch.email && submittedEmail && !emailMatch) ||
+          (params.customerInput.whatsappConsent && !dbCustomer.whatsappConsent)
+        ) {
+          // Fill missing email or record newly granted WhatsApp consent; never overwrite existing identity or revoke consent
+          const shouldRecordConsent = Boolean(params.customerInput.whatsappConsent && !dbCustomer.whatsappConsent);
+          const shouldFillEmail = Boolean(phoneMatch && !phoneMatch.email && submittedEmail && !emailMatch);
           dbCustomer = await tx.customer.update({
             where: { id: dbCustomer.id },
             data: {
-              email: submittedEmail,
-              normalizedEmail,
+              ...(shouldFillEmail ? { email: submittedEmail, normalizedEmail } : {}),
+              ...(shouldRecordConsent
+                ? {
+                    whatsappConsent: true,
+                    whatsappConsentAt: new Date(),
+                    whatsappConsentSource: params.customerInput.whatsappConsentSource || "WEBSITE_ENQUIRY",
+                  }
+                : {}),
             },
           });
         }
@@ -273,6 +290,8 @@ async function persistCustomerAndLeadAtomic<TLead extends { id: string; referenc
             contactName: submittedFullName || null,
             contactEmail: submittedEmail || null,
             contactPhone: submittedPhone || params.customerInput.normalizedPhone || null,
+            whatsappConsent: Boolean(params.customerInput.whatsappConsent),
+            whatsappConsentAt: params.customerInput.whatsappConsent ? new Date() : null,
             ...(mergedInternalNotes ? { internalNotes: mergedInternalNotes } : {}),
           },
         });
@@ -423,6 +442,7 @@ export async function handleFlightEnquiry(
           phoneCountryCode: data.phoneCountryCode,
           phoneNumber: data.phoneNumber,
           normalizedPhone: phoneValidation.normalized,
+          whatsappConsent: Boolean((data as any).whatsappConsent),
         },
         dedupCheck: {
           serviceType: "FLIGHT",
@@ -657,6 +677,7 @@ export async function handlePackageEnquiry(
           phoneCountryCode: data.phoneCountryCode,
           phoneNumber: data.phoneNumber,
           normalizedPhone: phoneValidation.normalized,
+          whatsappConsent: Boolean((data as any).whatsappConsent),
         },
         dedupCheck: {
           serviceType: "PACKAGE",
@@ -880,6 +901,7 @@ export async function handleVisaEnquiry(
           phoneCountryCode: data.phoneCountryCode,
           phoneNumber: data.phoneNumber,
           normalizedPhone: phoneValidation.normalized,
+          whatsappConsent: Boolean((data as any).whatsappConsent),
         },
         dedupCheck: {
           serviceType: "VISA",
@@ -1039,6 +1061,7 @@ export async function handleCustomHolidayEnquiry(
           phoneCountryCode: data.phoneCountryCode,
           phoneNumber: data.phoneNumber,
           normalizedPhone: phoneValidation.normalized,
+          whatsappConsent: Boolean((data as any).whatsappConsent),
         },
         dedupCheck: {
           serviceType: "CUSTOM_HOLIDAY",
@@ -1201,6 +1224,7 @@ export async function handleTravelInsuranceEnquiry(
           phoneCountryCode: data.phoneCountryCode,
           phoneNumber: data.phoneNumber,
           normalizedPhone: phoneValidation.normalized,
+          whatsappConsent: Boolean((data as any).whatsappConsent),
         },
         dedupCheck: {
           serviceType: "TRAVEL_INSURANCE",
@@ -1363,6 +1387,7 @@ export async function handleHotelEnquiry(
           phoneCountryCode: data.phoneCountryCode,
           phoneNumber: data.phoneNumber,
           normalizedPhone: phoneValidation.normalized,
+          whatsappConsent: Boolean((data as any).whatsappConsent),
         },
         dedupCheck: {
           serviceType: "CUSTOM_HOLIDAY",
@@ -1471,6 +1496,7 @@ const ContactEnquirySchema = z.object({
   phoneNumber: z.string().trim().min(6, "Valid phone number is required").max(25),
   serviceInterest: z.string().trim().min(2, "Service interest is required").max(150).default("General Travel Consultation"),
   message: z.string().trim().max(2000).optional().default(""),
+  whatsappConsent: z.boolean().optional().default(false),
 });
 
 export async function handleContactEnquiry(
@@ -1506,6 +1532,7 @@ export async function handleContactEnquiry(
           phoneCountryCode: data.phoneCountryCode,
           phoneNumber: data.phoneNumber,
           normalizedPhone: phoneValidation.normalized,
+          whatsappConsent: Boolean((data as any).whatsappConsent),
         },
         dedupCheck: {
           serviceType: "CUSTOM_HOLIDAY",

@@ -113,6 +113,69 @@ export default function WhatsAppConfigurationPage() {
           </div>
         )}
 
+        {/* Business Number, Template Approval & Integration Health */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-[#FFFFFF] border border-[#E5E8ED] p-4 shadow-xs">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#718096] block">
+              Business WhatsApp Number
+            </span>
+            <span className="text-sm font-mono font-bold text-[#153650] mt-1 block">
+              {diagnostics?.businessPhone?.displayPhone || '+91 63572 00505'}
+            </span>
+            <span className="text-[11px] text-[#4A5568] mt-0.5 block">
+              {diagnostics?.businessPhone?.verifiedName || 'Varni Holidays'} •{' '}
+              {diagnostics?.businessPhone?.qualityRating || 'GREEN'}
+            </span>
+          </div>
+
+          <div className="bg-[#FFFFFF] border border-[#E5E8ED] p-4 shadow-xs">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#718096] block">
+              Quotation PDF Template
+            </span>
+            <span className="text-sm font-mono font-bold text-[#153650] mt-1 block">
+              {diagnostics?.quotationTemplate?.name || 'varni_quotation_pdf'}
+            </span>
+            <span className="text-[11px] text-[#4A5568] mt-0.5 block">
+              Language: {diagnostics?.quotationTemplate?.language || 'en'} •{' '}
+              {diagnostics?.quotationTemplate?.category || 'UTILITY'}
+            </span>
+          </div>
+
+          <div className="bg-[#FFFFFF] border border-[#E5E8ED] p-4 shadow-xs">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#718096] block">
+              Template Approval Status
+            </span>
+            <span
+              className={`inline-block mt-1.5 px-2 py-0.5 text-xs font-mono font-bold ${
+                diagnostics?.quotationTemplate?.status === 'APPROVED'
+                  ? 'bg-[#DEF7EC] text-[#03543F]'
+                  : diagnostics?.quotationTemplate?.status === 'REJECTED'
+                  ? 'bg-[#FEE2E2] text-[#991B1B]'
+                  : 'bg-[#FEF3C7] text-[#92400E]'
+              }`}
+            >
+              {diagnostics?.quotationTemplate?.status || 'CHECKING...'}
+            </span>
+            <span className="text-[11px] text-[#4A5568] mt-1 block">
+              Required for first-time numbers outside 24h window
+            </span>
+          </div>
+
+          <div className="bg-[#FFFFFF] border border-[#E5E8ED] p-4 shadow-xs">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#718096] block">
+              Integration Health &amp; Last Send
+            </span>
+            <span className="text-sm font-bold text-[#168653] mt-1 block">
+              {diagnostics?.businessPhone?.status || 'CONNECTED'}
+            </span>
+            <span className="text-[11px] text-[#4A5568] mt-0.5 block font-mono">
+              {diagnostics?.lastSuccessfulMessageAt
+                ? `Last OK: ${new Date(diagnostics.lastSuccessfulMessageAt).toLocaleString('en-IN')}`
+                : 'No outbound messages logged yet'}
+            </span>
+          </div>
+        </div>
+
         {/* Webhook Callback URL Banner */}
         <div className="bg-[#FFFFFF] border border-[#E5E8ED] p-5 shadow-xs space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">

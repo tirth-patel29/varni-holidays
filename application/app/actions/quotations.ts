@@ -22,6 +22,7 @@ import { googleSheetsSync } from '@/lib/integrations/google-sheets';
 import { recordCrmAuditEvent } from '@/lib/crm/unified-crm-service';
 import { requirePermission } from '@/lib/auth/rbac';
 import { createQuotationAccessToken } from '@/lib/quotations/access-token';
+import { checkRateLimit } from '@/lib/auth/rate-limit';
 
 /**
  * Fetch Quotations for Dashboard with Filter & Stats aggregation
@@ -1441,12 +1442,39 @@ export async function sendQuotationWhatsAppPdfAction(quotationId: string) {
 
     const quote = loaded.quotation;
     const customer = loaded.customer;
+    const lead = loaded.lead;
     const recipientPhone = (customer?.phoneNumber || quote.customerPhone || '').trim();
     const countryCode = customer?.phoneCountryCode || '+91';
     const recipientName = customer?.fullName || quote.customerName || 'Valued Guest';
 
+    // 1. Validate customer phone number
     if (!recipientPhone || recipientPhone.replace(/\D/g, '').length < 8) {
-      return { success: false, error: 'Valid customer WhatsApp phone number is missing.' };
+      return {
+        success: false,
+        blockedReason: 'INVALID_PHONE',
+        error: 'Valid customer WhatsApp phone number is missing or invalid.',
+      };
+    }
+
+    // 2. Check explicit WhatsApp consent (Scenario C: Block automated WhatsApp if not opted in)
+    const hasWhatsappConsent = Boolean(customer?.whatsappConsent || lead?.whatsappConsent);
+    if (!hasWhatsappConsent) {
+      return {
+        success: false,
+        blockedReason: 'NO_CONSENT',
+        error:
+          'WhatsApp blocked: Customer has not opted in to WhatsApp communication. Use "Send via Email" or record explicit customer consent first.',
+      };
+    }
+
+    // 3. Duplicate send protection (prevent double-click duplicate PDFs)
+    const dupGuard = await checkRateLimit(`wa:quot-pdf:${quote.id}`, 1, 30, { failClosed: false });
+    if (!dupGuard.allowed) {
+      return {
+        success: false,
+        blockedReason: 'DUPLICATE',
+        error: 'Duplicate send prevented: This quotation PDF was just sent. Please wait 30 seconds before retrying.',
+      };
     }
 
     const pdfData: QuotationPdfData = {
@@ -1526,16 +1554,27 @@ export async function sendQuotationWhatsAppPdfAction(quotationId: string) {
     const digitsOnly = recipientPhone.replace(/\D/g, '');
     const last10 = digitsOnly.length >= 10 ? digitsOnly.slice(-10) : digitsOnly;
     const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const recentInbound = last10
-      ? await prisma.whatsAppWebhookEvent.findFirst({
-          where: {
-            eventType: 'message',
-            fromPhone: { endsWith: last10 },
-            createdAt: { gte: twentyFourHoursAgo },
-          },
-          select: { id: true },
-        })
-      : null;
+    const [recentInbound, recentConv] = last10
+      ? await Promise.all([
+          prisma.whatsAppWebhookEvent.findFirst({
+            where: {
+              eventType: 'message',
+              fromPhone: { endsWith: last10 },
+              createdAt: { gte: twentyFourHoursAgo },
+            },
+            select: { id: true },
+          }),
+          prisma.whatsAppConversation.findFirst({
+            where: {
+              customerPhone: { endsWith: last10 },
+              lastCustomerMessageAt: { gte: twentyFourHoursAgo },
+            },
+            select: { id: true },
+          }),
+        ])
+      : [null, null];
+
+    const hasActive24hWindow = Boolean(recentInbound || recentConv);
 
     const waResult = await sendCustomerWhatsAppDocument({
       phoneNumber: recipientPhone,
@@ -1544,7 +1583,7 @@ export async function sendQuotationWhatsAppPdfAction(quotationId: string) {
       fileBuffer: pdfBuffer,
       filename,
       caption,
-      hasActive24hWindow: Boolean(recentInbound),
+      hasActive24hWindow,
       templateFallback: {
         name: process.env.WHATSAPP_QUOTATION_TEMPLATE_NAME || 'varni_quotation_pdf',
         languageCode: 'en',
@@ -1560,6 +1599,7 @@ export async function sendQuotationWhatsAppPdfAction(quotationId: string) {
     if (!waResult.success || waResult.deliveryStatus !== 'PROVIDER_ACCEPTED') {
       return {
         success: false,
+        blockedReason: waResult.deliveryMethod === 'TEMPLATE' ? 'TEMPLATE_NOT_READY' : 'API_ERROR',
         error: waResult.error || 'WhatsApp API did not confirm delivery of the PDF document.',
       };
     }
@@ -1571,14 +1611,88 @@ export async function sendQuotationWhatsAppPdfAction(quotationId: string) {
       });
     }
 
+    // 7. Save CRM Communication History & Delivery Tracking (WhatsAppConversation + WhatsAppMessage + CustomerUpdate + LeadActivity)
+    const sentAtNow = new Date();
+    const methodLabel = waResult.deliveryMethod === 'TEMPLATE' ? 'TEMPLATE' : 'SESSION';
+
+    if (customer?.id) {
+      await prisma.customerUpdate.create({
+        data: {
+          customerId: customer.id,
+          leadId: quote.leadId || null,
+          sentByUserId: actor.id,
+          category: 'QUOTATION_PDF',
+          channel: 'WHATSAPP',
+          status: 'SENT',
+          subject: `Quotation PDF (${quote.quotationNumber})`,
+          messageContent: caption,
+          templateCode: waResult.templateName || 'SESSION_DOCUMENT',
+          providerName: 'META_WHATSAPP',
+          providerMessageId: waResult.messageId,
+          sendInitiatedAt: sentAtNow,
+          sentAt: sentAtNow,
+          providerResponseJson: {
+            quotationId: quote.id,
+            quotationNumber: quote.quotationNumber,
+            method: methodLabel,
+            templateName: waResult.templateName || null,
+            filename,
+            recipientPhone: waResult.recipientPhone,
+          },
+        },
+      });
+    }
+
+    try {
+      const conv = await prisma.whatsAppConversation.upsert({
+        where: { customerPhone: waResult.recipientPhone },
+        update: {
+          customerName: recipientName,
+          ...(customer?.id ? { customerId: customer.id } : {}),
+          ...(quote.leadId ? { leadId: quote.leadId } : {}),
+        },
+        create: {
+          customerPhone: waResult.recipientPhone,
+          customerName: recipientName,
+          customerId: customer?.id || null,
+          leadId: quote.leadId || null,
+          status: 'HUMAN_ACTIVE',
+        },
+      });
+
+      await prisma.whatsAppMessage.create({
+        data: {
+          conversationId: conv.id,
+          metaMessageId: waResult.messageId,
+          direction: 'OUTBOUND',
+          senderType: 'HUMAN_AGENT',
+          senderId: actor.id,
+          senderName: actor.fullName,
+          messageType: methodLabel === 'TEMPLATE' ? 'template' : 'document',
+          content: `[Quotation PDF] ${filename} (${quote.quotationNumber})`,
+          mediaType: 'application/pdf',
+          status: 'SENT',
+          interactiveData: {
+            quotationId: quote.id,
+            quotationNumber: quote.quotationNumber,
+            method: methodLabel,
+            templateName: waResult.templateName || null,
+          },
+          timestamp: sentAtNow,
+        },
+      });
+    } catch (waLogErr) {
+      console.warn('[sendQuotationWhatsAppPdfAction] Non-fatal WhatsAppMessage log warning:', waLogErr);
+    }
+
     if (quote.leadId) {
       await prisma.leadActivity.create({
         data: {
           leadId: quote.leadId,
           userId: actor.id,
           activityType: 'WHATSAPP',
-          summary: `Quotation PDF Sent via WhatsApp (${quote.quotationNumber})`,
-          details: `Quotation PDF (${filename}) sent to +${waResult.recipientPhone} via Meta WhatsApp Cloud API (Msg ID: ${waResult.messageId}).`,
+          summary: `Quotation PDF Accepted by Meta (${methodLabel}: ${quote.quotationNumber})`,
+          details: `PDF ${filename} queued via ${methodLabel}${waResult.templateName ? ` (${waResult.templateName})` : ''} to +${waResult.recipientPhone} (Msg ID: ${waResult.messageId}).`,
         },
       });
     }
@@ -1588,6 +1702,8 @@ export async function sendQuotationWhatsAppPdfAction(quotationId: string) {
       messageId: waResult.messageId,
       recipientPhone: waResult.recipientPhone,
       filename,
+      method: methodLabel,
+      templateName: waResult.templateName,
     };
   } catch (err: any) {
     console.error('[sendQuotationWhatsAppPdfAction Error]:', err);
@@ -1595,6 +1711,102 @@ export async function sendQuotationWhatsAppPdfAction(quotationId: string) {
       success: false,
       error: err?.message || 'Failed to send quotation PDF via WhatsApp.',
     };
+  }
+}
+
+/**
+ * Allows an authorized employee to record verified customer WhatsApp consent (e.g. phone/in-person opt-in).
+ */
+export async function grantCustomerWhatsAppConsentAction(customerId: string, leadId?: string) {
+  try {
+    const actor = await requirePermission('quotations.send');
+    if (!customerId) return { success: false, error: 'Customer ID is required.' };
+    const now = new Date();
+    await prisma.customer.update({
+      where: { id: customerId },
+      data: {
+        whatsappConsent: true,
+        whatsappConsentAt: now,
+        whatsappConsentSource: `ADMIN_VERIFIED:${actor.fullName}`,
+      },
+    });
+    if (leadId) {
+      await prisma.lead.update({
+        where: { id: leadId },
+        data: {
+          whatsappConsent: true,
+          whatsappConsentAt: now,
+        },
+      }).catch(() => {});
+      await prisma.leadActivity.create({
+        data: {
+          leadId,
+          userId: actor.id,
+          activityType: 'INTERNAL_NOTE',
+          summary: 'WhatsApp Opt-In Consent Verified',
+          details: `${actor.fullName} recorded explicit customer WhatsApp communication consent.`,
+        },
+      }).catch(() => {});
+    }
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Failed to update WhatsApp consent.' };
+  }
+}
+
+/**
+ * Fetches CRM WhatsApp delivery logs for a specific quotation (including webhook Sent/Delivered/Read/Failed statuses).
+ */
+export async function getQuotationWhatsAppLogsAction(quotationId: string) {
+  try {
+    await requirePermission('quotations.view');
+    const updates = await prisma.customerUpdate.findMany({
+      where: {
+        channel: 'WHATSAPP',
+        category: 'QUOTATION_PDF',
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+      include: {
+        sentBy: { select: { fullName: true } },
+      },
+    });
+    const matched = updates.filter((u) => {
+      const json = (u.providerResponseJson || {}) as any;
+      return json.quotationId === quotationId || json.quotationNumber === quotationId;
+    });
+    const msgIds = matched.map((m) => m.providerMessageId).filter(Boolean) as string[];
+    const waMsgs = msgIds.length
+      ? await prisma.whatsAppMessage.findMany({
+          where: { metaMessageId: { in: msgIds } },
+          select: { metaMessageId: true, status: true, errorMessage: true, timestamp: true },
+        })
+      : [];
+    const msgMap = new Map(waMsgs.map((m) => [m.metaMessageId, m]));
+
+    return {
+      success: true,
+      logs: matched.map((u) => {
+        const json = (u.providerResponseJson || {}) as any;
+        const waMsg = u.providerMessageId ? msgMap.get(u.providerMessageId) : undefined;
+        return {
+          id: u.id,
+          messageId: u.providerMessageId,
+          recipientPhone: json.recipientPhone || '',
+          filename: json.filename || '',
+          method: json.method || 'SESSION',
+          templateName: u.templateCode || json.templateName || null,
+          status: waMsg?.status || u.status,
+          sentAt: u.sentAt?.toISOString() || u.createdAt.toISOString(),
+          deliveredAt: u.deliveredAt?.toISOString() || null,
+          failedAt: u.failedAt?.toISOString() || null,
+          failureReason: waMsg?.errorMessage || u.failureReason || null,
+          sentByName: u.sentBy?.fullName || 'Staff',
+        };
+      }),
+    };
+  } catch (err: any) {
+    return { success: false, logs: [], error: err?.message };
   }
 }
 

@@ -50,6 +50,7 @@ export const FlightEnquirySchema = z.object({
       })
     )
     .optional(),
+  whatsappConsent: z.boolean().optional().default(false),
 });
 
 export const PackageEnquirySchema = z.object({
@@ -93,6 +94,7 @@ export const PackageEnquirySchema = z.object({
   includeAthirapillyTrip: z.boolean().default(false),
   includeKanyakumariTrip: z.boolean().default(false),
   specialRequests: z.string().max(500).optional(),
+  whatsappConsent: z.boolean().optional().default(false),
 });
 
 export const VisaEnquirySchema = z.object({
@@ -115,6 +117,7 @@ export const VisaEnquirySchema = z.object({
   stayDurationDays: z.number().int().min(1).max(365).optional().nullable(),
   applicantCount: z.number().int().min(1).max(20).default(1),
   specialCircumstances: z.string().max(500).optional(),
+  whatsappConsent: z.boolean().optional().default(false),
 }).refine((data) => {
   if (data.destinationCountry === "Other") {
     return !!data.otherCountryName && data.otherCountryName.trim().length >= 2;
@@ -140,6 +143,7 @@ export const TravelInsuranceEnquirySchema = z.object({
   hasPreExistingDisease: z.boolean().default(false),
   preExistingDiseaseDetails: z.string().max(2000).optional().or(z.literal("")),
   consentGiven: z.boolean().default(false),
+  whatsappConsent: z.boolean().optional().default(false),
 }).refine((data) => {
   if (data.hasPreExistingDisease) {
     return !!data.preExistingDiseaseDetails && data.preExistingDiseaseDetails.trim().length > 0;
@@ -189,6 +193,7 @@ export const CustomHolidayEnquirySchema = z.object({
   needVisa: z.boolean().default(false),
   needFlights: z.boolean().default(false),
   needInsurance: z.boolean().default(false),
+  whatsappConsent: z.boolean().optional().default(false),
 }).refine((data) => {
   if (!data.flexibleDates && (!data.departureDate || !data.returnDate)) {
     return false;
@@ -220,6 +225,7 @@ export const ContactFormSchema = z.object({
   phoneNumber: z.string().min(5, "Phone number is required"),
   subject: z.string().min(2, "Subject is required").max(150),
   message: z.string().min(5, "Message must be at least 5 characters").max(2000),
+  whatsappConsent: z.boolean().optional().default(false),
 });
 
 export const NewsletterSubscriptionSchema = z.object({

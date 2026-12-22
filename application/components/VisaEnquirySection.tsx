@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import CountryPhoneInput from "./CountryPhoneInput";
+import WhatsAppConsentCheckbox from "./WhatsAppConsentCheckbox";
 import EnquirySuccessModal from "./EnquirySuccessModal";
 import { safeSubmitVisaEnquiry } from "@/lib/enquirySubmitter";
 import {
@@ -31,6 +32,7 @@ export default function VisaEnquirySection() {
   const [email, setEmail] = useState("");
   const [phoneCountryCode, setPhoneCountryCode] = useState("+91");
   const [phoneNumber, setPhoneNumber] = useState("");
+  const [whatsappConsent, setWhatsappConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [successReference, setSuccessReference] = useState("");
@@ -112,6 +114,7 @@ export default function VisaEnquirySection() {
       stayDurationDays,
       applicantCount,
       specialCircumstances: specialCircumstances.trim() || undefined,
+      whatsappConsent,
     };
 
     const res = await safeSubmitVisaEnquiry(payload);
@@ -463,6 +466,12 @@ export default function VisaEnquirySection() {
                   required
                 />
               </div>
+
+              <WhatsAppConsentCheckbox
+                id="visa-whatsapp-consent"
+                checked={whatsappConsent}
+                onChange={setWhatsappConsent}
+              />
 
               <button
                 type="submit"

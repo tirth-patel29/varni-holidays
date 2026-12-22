@@ -29,6 +29,8 @@ export interface WhatsAppDispatchResult {
   success: boolean;
   messageId: string;
   deliveryStatus: 'PROVIDER_ACCEPTED' | 'CLICK_TO_CHAT_TRIGGERED' | 'FAILED';
+  deliveryMethod?: 'TEMPLATE' | 'SESSION';
+  templateName?: string;
   recipientPhone: string;
   clickToChatUrl?: string;
   dispatchedAt: string;
@@ -342,6 +344,7 @@ export async function sendCustomerWhatsAppDocument(
         Authorization: `Bearer ${token}`,
       },
       body: formData,
+      signal: AbortSignal.timeout(15000),
     });
 
     const mediaData = await mediaRes.json().catch(() => ({}));
@@ -364,8 +367,11 @@ export async function sendCustomerWhatsAppDocument(
 
     const msgEndpoint = `https://graph.facebook.com/${graphVersion}/${phoneNumberId}/messages`;
     let msgPayload: Record<string, any>;
+    let deliveryMethod: 'TEMPLATE' | 'SESSION' = 'SESSION';
+    let usedTemplateName: string | undefined;
 
     if (options.hasActive24hWindow === true) {
+      deliveryMethod = 'SESSION';
       msgPayload = {
         messaging_product: 'whatsapp',
         recipient_type: 'individual',
@@ -378,11 +384,13 @@ export async function sendCustomerWhatsAppDocument(
         },
       };
     } else {
+      deliveryMethod = 'TEMPLATE';
       const tplName = (
         options.templateFallback?.name ||
         process.env.WHATSAPP_QUOTATION_TEMPLATE_NAME ||
         'varni_quotation_pdf'
       ).trim();
+      usedTemplateName = tplName;
       const tplLang = options.templateFallback?.languageCode || 'en';
       const wabaId = (process.env.WHATSAPP_BUSINESS_ACCOUNT_ID || '').trim();
 
@@ -391,7 +399,10 @@ export async function sendCustomerWhatsAppDocument(
         try {
           const tplCheckRes = await fetch(
             `https://graph.facebook.com/${graphVersion}/${wabaId}/message_templates?name=${encodeURIComponent(tplName)}&fields=name,status,language`,
-            { headers: { Authorization: `Bearer ${token}` } }
+            {
+              headers: { Authorization: `Bearer ${token}` },
+              signal: AbortSignal.timeout(10000),
+            }
           );
           const tplCheckJson = await tplCheckRes.json().catch(() => ({}));
           const matched = (tplCheckJson?.data || []).find((t: any) => t.name === tplName);
@@ -406,9 +417,11 @@ export async function sendCustomerWhatsAppDocument(
           success: false,
           messageId: `wa_tpl_${Date.now()}`,
           deliveryStatus: 'FAILED',
+          deliveryMethod: 'TEMPLATE',
+          templateName: tplName,
           recipientPhone: normalizedRecipient,
           dispatchedAt: now,
-          error: `Cannot deliver to +${normalizedRecipient}: this number has not messaged our WhatsApp (+91 63572 00505) in the last 24 hours, and Meta template "${tplName}" is currently ${tplStatus}. Please wait for Meta approval (usually a few minutes) or ask the customer to send "Hi" on WhatsApp first.`,
+          error: `Cannot deliver to +${normalizedRecipient}: this number has not messaged our WhatsApp (+91 63572 00505) in the last 24 hours, and Meta template "${tplName}" is currently ${tplStatus}. Please wait for Meta approval or use Email / copy phone number.`,
         };
       }
 
@@ -452,15 +465,22 @@ export async function sendCustomerWhatsAppDocument(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(msgPayload),
+      signal: AbortSignal.timeout(15000),
     });
 
     const msgData = await msgRes.json().catch(() => ({}));
     if (!msgRes.ok || !msgData?.messages?.[0]?.id) {
-      const apiErr = msgData?.error?.message || `Document send failed (HTTP ${msgRes.status})`;
+      const code = msgData?.error?.code;
+      const apiErr =
+        msgRes.status === 429 || code === 130429 || code === 80007
+          ? 'Meta WhatsApp API rate limit reached. Please retry in a few moments.'
+          : msgData?.error?.message || `Document send failed (HTTP ${msgRes.status})`;
       return {
         success: false,
         messageId: `wa_doc_err_${Date.now()}`,
         deliveryStatus: 'FAILED',
+        deliveryMethod,
+        templateName: usedTemplateName,
         recipientPhone: normalizedRecipient,
         dispatchedAt: now,
         error: `WhatsApp document dispatch failed: ${apiErr}`,
@@ -471,6 +491,8 @@ export async function sendCustomerWhatsAppDocument(
       success: true,
       messageId: msgData.messages[0].id,
       deliveryStatus: 'PROVIDER_ACCEPTED',
+      deliveryMethod,
+      templateName: usedTemplateName,
       recipientPhone: normalizedRecipient,
       dispatchedAt: now,
     };

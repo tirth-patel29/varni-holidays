@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import CountryPhoneInput from "./CountryPhoneInput";
 import EnquirySuccessModal from "./EnquirySuccessModal";
 import AirportAutocomplete from "./AirportAutocomplete";
+import WhatsAppConsentCheckbox from "./WhatsAppConsentCheckbox";
 import MealPreferenceDropdown from "./MealPreferenceDropdown";
 import WheelchairDropdown from "./WheelchairDropdown";
 import { safeSubmitFlightEnquiry } from "@/lib/enquirySubmitter";
@@ -53,6 +54,7 @@ export default function FlightSearchSection() {
   const [email, setEmail] = useState("");
   const [phoneCountryCode, setPhoneCountryCode] = useState("+91");
   const [phoneNumber, setPhoneNumber] = useState("");
+  const [whatsappConsent, setWhatsappConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   
@@ -138,6 +140,7 @@ export default function FlightSearchSection() {
       wheelchairAssistanceCode: wcOpt.code,
       wheelchairAssistanceDescription: wcOpt.label,
       specialRequirements: specialRequirements.trim(),
+      whatsappConsent,
     };
 
     const res = await safeSubmitFlightEnquiry(payload);
@@ -638,6 +641,12 @@ export default function FlightSearchSection() {
                   required
                 />
               </div>
+
+              <WhatsAppConsentCheckbox
+                id="flight-whatsapp-consent"
+                checked={whatsappConsent}
+                onChange={setWhatsappConsent}
+              />
 
               {/* Submit Action */}
               <button

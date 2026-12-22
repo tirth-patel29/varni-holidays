@@ -907,7 +907,83 @@ export async function getWhatsAppWebhookStatusAction() {
   try {
     await getStaffUserContext();
     const data = await getWhatsAppWebhookDiagnostics();
-    return { success: true, data };
+
+    const token = (
+      process.env.WHATSAPP_API_TOKEN ||
+      process.env.WHATSAPP_ACCESS_TOKEN ||
+      process.env.META_ACCESS_TOKEN ||
+      ''
+    ).trim();
+    const phoneId = (
+      process.env.WHATSAPP_PHONE_NUMBER_ID ||
+      process.env.META_PHONE_NUMBER_ID ||
+      ''
+    ).trim();
+    const wabaId = (process.env.WHATSAPP_BUSINESS_ACCOUNT_ID || '').trim();
+    const tplName = (process.env.WHATSAPP_QUOTATION_TEMPLATE_NAME || 'varni_quotation_pdf').trim();
+    const graphVersion = process.env.WHATSAPP_GRAPH_API_VERSION || 'v21.0';
+
+    let businessPhone: { displayPhone?: string; verifiedName?: string; status?: string; qualityRating?: string } | null = null;
+    let quotationTemplate: { name: string; status: string; language?: string; category?: string } = {
+      name: tplName,
+      status: 'UNKNOWN',
+    };
+
+    if (token && phoneId) {
+      try {
+        const pRes = await fetch(
+          `https://graph.facebook.com/${graphVersion}/${phoneId}?fields=display_phone_number,verified_name,quality_rating,status`,
+          { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) }
+        );
+        if (pRes.ok) {
+          const pJson = await pRes.json();
+          businessPhone = {
+            displayPhone: pJson.display_phone_number,
+            verifiedName: pJson.verified_name,
+            status: pJson.status,
+            qualityRating: pJson.quality_rating,
+          };
+        }
+      } catch {}
+    }
+
+    if (token && wabaId) {
+      try {
+        const tRes = await fetch(
+          `https://graph.facebook.com/${graphVersion}/${wabaId}/message_templates?name=${encodeURIComponent(tplName)}&fields=name,status,language,category`,
+          { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) }
+        );
+        if (tRes.ok) {
+          const tJson = await tRes.json();
+          const matched = (tJson?.data || []).find((t: any) => t.name === tplName);
+          quotationTemplate = {
+            name: tplName,
+            status: matched?.status || 'NOT_FOUND',
+            language: matched?.language || 'en',
+            category: matched?.category || 'UTILITY',
+          };
+        }
+      } catch {}
+    }
+
+    const lastSuccess = await prisma.whatsAppMessage.findFirst({
+      where: {
+        direction: 'OUTBOUND',
+        status: { in: ['SENT', 'DELIVERED', 'READ'] },
+      },
+      orderBy: { timestamp: 'desc' },
+      select: { timestamp: true },
+    });
+
+    return {
+      success: true,
+      data: {
+        ...data,
+        businessPhone,
+        quotationTemplate,
+        lastSuccessfulMessageAt: lastSuccess?.timestamp?.toISOString() || null,
+      },
+    };
   } catch (err: any) {
     console.error('[getWhatsAppWebhookStatusAction error]:', err);
     return { success: false, error: err.message || 'Failed to inspect WhatsApp webhook status' };

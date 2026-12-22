@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import CountryPhoneInput from './CountryPhoneInput';
+import WhatsAppConsentCheckbox from './WhatsAppConsentCheckbox';
 import EnquirySuccessModal from './EnquirySuccessModal';
 import { safeSubmitPackageEnquiry } from '@/lib/enquirySubmitter';
 import { X, Calendar, Users, Hotel, Sparkles, Loader2 } from 'lucide-react';
@@ -37,6 +38,7 @@ export default function PackageEnquiryModal({
   const [infantsCount, setInfantsCount] = useState(0);
   const [preferredTravelDate, setPreferredTravelDate] = useState('');
   const [specialRequests, setSpecialRequests] = useState('');
+  const [whatsappConsent, setWhatsappConsent] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -73,6 +75,7 @@ export default function PackageEnquiryModal({
       includeAthirapillyTrip: false,
       includeKanyakumariTrip: false,
       specialRequests: specialRequests ? `[Package: ${packageInfo.title}] ${specialRequests}` : `[Package: ${packageInfo.title}]`,
+      whatsappConsent,
     };
 
     const res = await safeSubmitPackageEnquiry(payload);
@@ -282,6 +285,12 @@ export default function PackageEnquiryModal({
               className="w-full bg-surface-cream-subtle p-3 rounded-xl text-xs text-primary focus:outline-none focus:ring-2 focus:ring-secondary shadow-clay-inset resize-none"
             />
           </div>
+
+          <WhatsAppConsentCheckbox
+            id="pkg-modal-whatsapp-consent"
+            checked={whatsappConsent}
+            onChange={setWhatsappConsent}
+          />
 
           {/* Submit Button */}
           <button

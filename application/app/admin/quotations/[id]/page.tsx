@@ -13,6 +13,8 @@ import {
   duplicateQuotationAction,
   sendQuotationEmailAction,
   sendQuotationWhatsAppPdfAction,
+  getQuotationWhatsAppLogsAction,
+  grantCustomerWhatsAppConsentAction,
 } from '@/app/actions/quotations';
 import {
   FileText,
@@ -67,8 +69,14 @@ export default function QuotationDetailsPage() {
   const [selectedAttachmentIds, setSelectedAttachmentIds] = useState<string[]>([]);
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [attachmentNotice, setAttachmentNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [whatsappNotice, setWhatsappNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [whatsappNotice, setWhatsappNotice] = useState<{
+    type: 'success' | 'error';
+    text: string;
+    blockedReason?: string;
+  } | null>(null);
   const [whatsappSending, setWhatsappSending] = useState(false);
+  const [whatsappLogs, setWhatsappLogs] = useState<any[]>([]);
+  const [grantingConsent, setGrantingConsent] = useState(false);
 
   // PDF Preview Modal State
   const [showPdfModal, setShowPdfModal] = useState(false);
@@ -80,6 +88,11 @@ export default function QuotationDetailsPage() {
       const res = await getQuotationDetailsAction(quotationId);
       if (res.success && res.quotation) {
         setData(res);
+        getQuotationWhatsAppLogsAction(quotationId)
+          .then((waRes) => {
+            if (waRes.success) setWhatsappLogs(waRes.logs || []);
+          })
+          .catch(() => {});
         const q = res.quotation;
         const c = res.customer;
         const atts = res.attachments || q.attachments || [];
@@ -281,16 +294,17 @@ export default function QuotationDetailsPage() {
 
     setWhatsappSending(true);
     try {
-      const res = await sendQuotationWhatsAppPdfAction(q.id);
+      const res: any = await sendQuotationWhatsAppPdfAction(q.id);
       if (res.success) {
         setWhatsappNotice({
           type: 'success',
-          text: `Quotation PDF (${res.filename}) sent to +${res.recipientPhone} via WhatsApp.`,
+          text: `Quotation PDF (${res.filename}) accepted by Meta via ${res.method || 'WHATSAPP'}${res.templateName ? ` (${res.templateName})` : ''} for +${res.recipientPhone} (Msg ID: ${res.messageId}).`,
         });
         await loadData();
       } else {
         setWhatsappNotice({
           type: 'error',
+          blockedReason: res.blockedReason,
           text: res.error || 'Failed to send quotation PDF via WhatsApp. Please retry.',
         });
       }
@@ -301,6 +315,25 @@ export default function QuotationDetailsPage() {
       });
     } finally {
       setWhatsappSending(false);
+    }
+  };
+
+  const handleGrantConsent = async () => {
+    if (!c?.id || grantingConsent) return;
+    setGrantingConsent(true);
+    try {
+      const res = await grantCustomerWhatsAppConsentAction(c.id, q.leadId);
+      if (res.success) {
+        setWhatsappNotice({
+          type: 'success',
+          text: 'Customer WhatsApp opt-in consent recorded. You can now click "Send PDF via WhatsApp".',
+        });
+        await loadData();
+      } else {
+        setWhatsappNotice({ type: 'error', text: res.error || 'Failed to record consent.' });
+      }
+    } finally {
+      setGrantingConsent(false);
     }
   };
 
@@ -386,18 +419,131 @@ export default function QuotationDetailsPage() {
       <main className="p-4 sm:p-6 lg:p-8 flex-1 flex flex-col min-w-0 space-y-6 max-w-7xl mx-auto w-full">
         {whatsappNotice && (
           <div
-            className={`p-3 border text-xs flex items-center justify-between ${
+            className={`p-3 border text-xs flex flex-wrap items-center justify-between gap-2 ${
               whatsappNotice.type === 'success'
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                 : 'bg-red-50 border-red-200 text-red-700'
             }`}
           >
-            <span>{whatsappNotice.text}</span>
-            <button onClick={() => setWhatsappNotice(null)} className="font-bold">
-              <X size={14} />
-            </button>
+            <span className="flex-1 min-w-[220px]">{whatsappNotice.text}</span>
+            <div className="flex flex-wrap items-center gap-2">
+              {whatsappNotice.type === 'error' && (c?.phoneNumber || q.customerPhone) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(c?.phoneNumber || q.customerPhone || '');
+                  }}
+                  className="px-2 py-1 bg-white border border-red-200 text-red-800 font-semibold hover:bg-red-100"
+                >
+                  Copy Phone
+                </button>
+              )}
+              {whatsappNotice.type === 'error' && (
+                <button
+                  type="button"
+                  onClick={() => setShowEmailModal(true)}
+                  className="px-2 py-1 bg-white border border-red-200 text-red-800 font-semibold hover:bg-red-100"
+                >
+                  Send via Email
+                </button>
+              )}
+              {whatsappNotice.blockedReason === 'NO_CONSENT' && c?.id && (
+                <button
+                  type="button"
+                  disabled={grantingConsent}
+                  onClick={handleGrantConsent}
+                  className="px-2 py-1 bg-[#153650] text-white font-semibold hover:bg-[#0E273B] disabled:opacity-50"
+                >
+                  {grantingConsent ? 'Recording...' : 'Record Verified Consent'}
+                </button>
+              )}
+              <button onClick={() => setWhatsappNotice(null)} className="font-bold px-1">
+                <X size={14} />
+              </button>
+            </div>
           </div>
         )}
+
+        {/* WHATSAPP OPT-IN & DELIVERY TRACKING BAR */}
+        <div className="bg-[#FFFFFF] border border-[#E5E8ED] p-3.5 shadow-xs flex flex-col gap-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <MessageSquare size={14} className="text-[#168653]" />
+              <span className="font-bold text-[#153650] uppercase tracking-wider text-[11px]">
+                WhatsApp Consent &amp; PDF Delivery Status
+              </span>
+              {c?.whatsappConsent || data?.lead?.whatsappConsent ? (
+                <span className="px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold">
+                  OPTED-IN
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                  NO WHATSAPP CONSENT
+                </span>
+              )}
+            </div>
+            {!(c?.whatsappConsent || data?.lead?.whatsappConsent) && c?.id && (
+              <button
+                type="button"
+                disabled={grantingConsent}
+                onClick={handleGrantConsent}
+                className="px-2.5 py-1 bg-[#F8FAFC] hover:bg-[#EEF4FB] border border-[#CBD5E1] text-[11px] font-semibold text-[#153650]"
+              >
+                {grantingConsent ? 'Saving...' : 'Mark Verified Opt-In'}
+              </button>
+            )}
+          </div>
+
+          {whatsappLogs.length > 0 && (
+            <div className="overflow-x-auto border-t border-[#E5E8ED] pt-2">
+              <table className="w-full text-left text-[11px]">
+                <thead>
+                  <tr className="text-[#718096] uppercase text-[10px]">
+                    <th className="py-1 pr-3">Sent At</th>
+                    <th className="py-1 pr-3">Recipient</th>
+                    <th className="py-1 pr-3">Method / Template</th>
+                    <th className="py-1 pr-3">Status</th>
+                    <th className="py-1">Message ID / Details</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F1F5F9]">
+                  {whatsappLogs.map((log) => (
+                    <tr key={log.id}>
+                      <td className="py-1.5 pr-3 font-mono text-[#4A5568]">
+                        {new Date(log.sentAt).toLocaleString('en-IN')}
+                      </td>
+                      <td className="py-1.5 pr-3 font-mono">+{log.recipientPhone}</td>
+                      <td className="py-1.5 pr-3">
+                        <span className="font-semibold text-[#153650]">{log.method}</span>
+                        {log.templateName ? ` (${log.templateName})` : ''}
+                      </td>
+                      <td className="py-1.5 pr-3">
+                        <span
+                          className={`px-1.5 py-0.5 text-[10px] font-bold ${
+                            log.status === 'READ' || log.status === 'DELIVERED'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : log.status === 'FAILED'
+                              ? 'bg-red-100 text-red-800'
+                              : 'bg-sky-100 text-sky-800'
+                          }`}
+                        >
+                          {log.status}
+                        </span>
+                      </td>
+                      <td className="py-1.5 text-[#4A5568]">
+                        {log.failureReason ? (
+                          <span className="text-red-700">{log.failureReason}</span>
+                        ) : (
+                          <span className="font-mono text-[10px]">{log.messageId}</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
         {/* BANNER STATUS CARD */}
         <div className="bg-[#FFFFFF] border border-[#E5E8ED] p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">

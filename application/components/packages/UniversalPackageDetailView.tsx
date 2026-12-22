@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import CountryPhoneInput from '@/components/CountryPhoneInput';
 import EnquirySuccessModal from '@/components/EnquirySuccessModal';
+import WhatsAppConsentCheckbox from '@/components/WhatsAppConsentCheckbox';
 import { submitPackageEnquiry } from '@/app/actions/enquiries';
 import { COMPANY_CONTACT } from '@/lib/config/contact';
 import { getVariantDisplayPrice } from '@/lib/packages/schema';
@@ -82,6 +83,7 @@ export default function UniversalPackageDetailView({
   const [preferredHotelCategory, setPreferredHotelCategory] = useState('');
   const [preferredTransport, setPreferredTransport] = useState('');
   const [specialRequests, setSpecialRequests] = useState('');
+  const [whatsappConsent, setWhatsappConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [successRef, setSuccessRef] = useState<string | null>(null);
@@ -131,6 +133,7 @@ export default function UniversalPackageDetailView({
         preferredTravelDate: preferredTravelDate || selectedDeparture?.departureDate || '',
         preferredEndDate: preferredEndDate || selectedDeparture?.returnDate || '',
         specialRequests,
+        whatsappConsent,
       });
 
       if (!res.success || !res.referenceId) {
@@ -844,6 +847,11 @@ export default function UniversalPackageDetailView({
                   className="w-full px-3 py-2 text-sm rounded-lg border border-[#CBD5E1] focus:outline-none focus:ring-2 focus:ring-[#153650]/20 focus:border-[#153650]"
                 />
               </div>
+              <WhatsAppConsentCheckbox
+                id="pkg-detail-whatsapp-consent"
+                checked={whatsappConsent}
+                onChange={setWhatsappConsent}
+              />
               <button
                 type="submit"
                 disabled={submitting}
