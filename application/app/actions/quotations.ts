@@ -1522,6 +1522,21 @@ export async function sendQuotationWhatsAppPdfAction(quotationId: string) {
 
     const caption = `Namaste ${recipientName} Ji,\n\nPlease find attached your official Varni Holidays ${typeSlug} Quotation (${quote.quotationNumber}) for *${quote.title}*.\n\nFor assistance, call ${supportPhone}.`;
 
+    // Check if customer has an active 24h inbound WhatsApp session window
+    const digitsOnly = recipientPhone.replace(/\D/g, '');
+    const last10 = digitsOnly.length >= 10 ? digitsOnly.slice(-10) : digitsOnly;
+    const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const recentInbound = last10
+      ? await prisma.whatsAppWebhookEvent.findFirst({
+          where: {
+            eventType: 'message',
+            fromPhone: { endsWith: last10 },
+            createdAt: { gte: twentyFourHoursAgo },
+          },
+          select: { id: true },
+        })
+      : null;
+
     const waResult = await sendCustomerWhatsAppDocument({
       phoneNumber: recipientPhone,
       countryCode,
@@ -1529,6 +1544,17 @@ export async function sendQuotationWhatsAppPdfAction(quotationId: string) {
       fileBuffer: pdfBuffer,
       filename,
       caption,
+      hasActive24hWindow: Boolean(recentInbound),
+      templateFallback: {
+        name: process.env.WHATSAPP_QUOTATION_TEMPLATE_NAME || 'varni_quotation_pdf',
+        languageCode: 'en',
+        bodyParams: [
+          recipientName,
+          quote.quotationNumber,
+          quote.title || `${typeSlug} Quotation`,
+          supportPhone,
+        ],
+      },
     });
 
     if (!waResult.success || waResult.deliveryStatus !== 'PROVIDER_ACCEPTED') {

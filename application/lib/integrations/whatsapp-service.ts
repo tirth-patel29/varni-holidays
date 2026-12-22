@@ -266,6 +266,12 @@ export interface WhatsAppDocumentOptions {
   filename: string;
   mimeType?: string;
   caption?: string;
+  hasActive24hWindow?: boolean;
+  templateFallback?: {
+    name: string;
+    languageCode?: string;
+    bodyParams: string[];
+  };
 }
 
 /**
@@ -351,19 +357,16 @@ export async function sendCustomerWhatsAppDocument(
       };
     }
 
-    // Step 2: Send Document Message using uploaded media ID
+    // Step 2: Send via session document if inside 24h window, or via approved DOCUMENT-header template for new/outside-24h numbers
     const recipientPayload = isBsuid
       ? { recipient: normalizedRecipient }
       : { to: normalizedRecipient };
 
     const msgEndpoint = `https://graph.facebook.com/${graphVersion}/${phoneNumberId}/messages`;
-    const msgRes = await fetch(msgEndpoint, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
+    let msgPayload: Record<string, any>;
+
+    if (options.hasActive24hWindow === true) {
+      msgPayload = {
         messaging_product: 'whatsapp',
         recipient_type: 'individual',
         ...recipientPayload,
@@ -373,7 +376,82 @@ export async function sendCustomerWhatsAppDocument(
           filename: options.filename,
           ...(options.caption ? { caption: options.caption.slice(0, 1024) } : {}),
         },
-      }),
+      };
+    } else {
+      const tplName = (
+        options.templateFallback?.name ||
+        process.env.WHATSAPP_QUOTATION_TEMPLATE_NAME ||
+        'varni_quotation_pdf'
+      ).trim();
+      const tplLang = options.templateFallback?.languageCode || 'en';
+      const wabaId = (process.env.WHATSAPP_BUSINESS_ACCOUNT_ID || '').trim();
+
+      let tplStatus = 'UNKNOWN';
+      if (wabaId) {
+        try {
+          const tplCheckRes = await fetch(
+            `https://graph.facebook.com/${graphVersion}/${wabaId}/message_templates?name=${encodeURIComponent(tplName)}&fields=name,status,language`,
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
+          const tplCheckJson = await tplCheckRes.json().catch(() => ({}));
+          const matched = (tplCheckJson?.data || []).find((t: any) => t.name === tplName);
+          tplStatus = matched?.status || 'NOT_FOUND';
+        } catch {
+          tplStatus = 'UNKNOWN';
+        }
+      }
+
+      if (tplStatus !== 'APPROVED' && wabaId) {
+        return {
+          success: false,
+          messageId: `wa_tpl_${Date.now()}`,
+          deliveryStatus: 'FAILED',
+          recipientPhone: normalizedRecipient,
+          dispatchedAt: now,
+          error: `Cannot deliver to +${normalizedRecipient}: this number has not messaged our WhatsApp (+91 63572 00505) in the last 24 hours, and Meta template "${tplName}" is currently ${tplStatus}. Please wait for Meta approval (usually a few minutes) or ask the customer to send "Hi" on WhatsApp first.`,
+        };
+      }
+
+      msgPayload = {
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        ...recipientPayload,
+        type: 'template',
+        template: {
+          name: tplName,
+          language: { code: tplLang },
+          components: [
+            {
+              type: 'header',
+              parameters: [
+                {
+                  type: 'document',
+                  document: {
+                    id: mediaData.id,
+                    filename: options.filename,
+                  },
+                },
+              ],
+            },
+            {
+              type: 'body',
+              parameters: (options.templateFallback?.bodyParams || []).map((val) => ({
+                type: 'text',
+                text: String(val || '-').slice(0, 1024),
+              })),
+            },
+          ],
+        },
+      };
+    }
+
+    const msgRes = await fetch(msgEndpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(msgPayload),
     });
 
     const msgData = await msgRes.json().catch(() => ({}));
