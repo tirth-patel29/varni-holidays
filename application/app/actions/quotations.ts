@@ -1120,6 +1120,7 @@ export async function sendQuotationEmailAction(payload: {
       validUntil: quote.validUntil,
       customMessage: combinedCustomMessage || undefined,
       proposalUrl,
+      isFlight: quote.quotationType === 'FLIGHT',
     });
 
     // 5. Send via Resend with Generated PDF + Selected Uploaded Supplier PDFs

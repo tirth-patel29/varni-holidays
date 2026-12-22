@@ -25,6 +25,16 @@ export const COMPANY_CONTACT = {
     canonical: '+916357050505',
   },
 
+  flightWhatsapp: {
+    display: '+91 63570 50505',
+    canonical: '916357050505',
+    url: 'https://wa.me/916357050505',
+    buildUrl: (message?: string) =>
+      message
+        ? `https://wa.me/916357050505?text=${encodeURIComponent(message)}`
+        : 'https://wa.me/916357050505',
+  },
+
   bank: {
     bankName: 'ICICI Bank',
     branch: 'Vallabh Vidya Nagar',

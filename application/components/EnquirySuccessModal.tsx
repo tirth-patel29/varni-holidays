@@ -76,7 +76,11 @@ export default function EnquirySuccessModal({
             Close & Continue Browsing
           </button>
           <a
-            href={COMPANY_CONTACT.whatsapp.buildUrl(`Hello Varni Holidays, my enquiry reference is ${referenceId}`)}
+            href={
+              referenceId?.toUpperCase().startsWith('FLT')
+                ? COMPANY_CONTACT.flightWhatsapp.buildUrl(`Hello Varni Holidays, my flight enquiry reference is ${referenceId}`)
+                : COMPANY_CONTACT.whatsapp.buildUrl(`Hello Varni Holidays, my enquiry reference is ${referenceId}`)
+            }
             target="_blank"
             rel="noopener noreferrer"
             className="flex-1 py-3.5 rounded-full bg-surface-container text-primary text-sm font-bold clay-pill-secondary flex items-center justify-center gap-2 text-center"

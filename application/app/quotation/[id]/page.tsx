@@ -64,7 +64,8 @@ export default function PublicQuotationViewPage() {
         setAcceptNotice('Quotation accepted and recorded!');
       }
     }
-    window.open(COMPANY_CONTACT.whatsapp.buildUrl(`Hello Varni Holidays Anand! I have reviewed quotation ${q.quotationNumber} for "${q.title}" (Total: ₹${(q.totalAmountInr ?? 0).toLocaleString('en-IN')}). I would like to proceed with the booking confirmation. Please guide me with next steps!`), '_blank');
+    const waBuilder = q.quotationType === 'FLIGHT' ? COMPANY_CONTACT.flightWhatsapp : COMPANY_CONTACT.whatsapp;
+    window.open(waBuilder.buildUrl(`Hello Varni Holidays Anand! I have reviewed quotation ${q.quotationNumber} for "${q.title}" (Total: ₹${(q.totalAmountInr ?? 0).toLocaleString('en-IN')}). I would like to proceed with the booking confirmation. Please guide me with next steps!`), '_blank');
   };
 
   if (loading) {
@@ -588,7 +589,7 @@ export default function PublicQuotationViewPage() {
         <div className="pt-6 border-t border-slate-200 flex items-end justify-between text-xs text-slate-600">
           <div>
             <p className="font-semibold text-slate-900">Thank you for choosing Varni Holidays!</p>
-            <p className="text-[11px] text-slate-500">For inquiries or modifications, call {q.quotationType === 'FLIGHT' ? COMPANY_CONTACT.flightPhone.display : COMPANY_CONTACT.phone.display} or WhatsApp {COMPANY_CONTACT.whatsapp.display}.</p>
+            <p className="text-[11px] text-slate-500">For inquiries or modifications, call {q.quotationType === 'FLIGHT' ? COMPANY_CONTACT.flightPhone.display : COMPANY_CONTACT.phone.display} or WhatsApp {q.quotationType === 'FLIGHT' ? COMPANY_CONTACT.flightWhatsapp.display : COMPANY_CONTACT.whatsapp.display}.</p>
           </div>
 
           <div className="text-right">

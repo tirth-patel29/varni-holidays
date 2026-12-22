@@ -189,7 +189,7 @@ export function buildVarniEmailHtml(options: EmailSendOptions): string {
             <div style="font-weight: 700; color: #153650; margin-bottom: 4px; font-size: 12px;">VARNI HOLIDAYS • ANAND HEADQUARTERS</div>
             <div>${COMPANY_CONTACT.address.full}</div>
             <div style="margin-top: 4px;">
-              Phone: <a href="${COMPANY_CONTACT.phone.tel}" style="color: #153650; font-weight: 600; text-decoration: none;">${COMPANY_CONTACT.phone.display}</a> | 
+              Phone: <a href="${/^FLT/i.test(bookingRef || '') || /flight/i.test(options.subject) ? COMPANY_CONTACT.flightPhone.tel : COMPANY_CONTACT.phone.tel}" style="color: #153650; font-weight: 600; text-decoration: none;">${/^FLT/i.test(bookingRef || '') || /flight/i.test(options.subject) ? COMPANY_CONTACT.flightPhone.display : COMPANY_CONTACT.phone.display}</a> | 
               Email: <a href="${COMPANY_CONTACT.email.mailto}" style="color: #153650; font-weight: 600; text-decoration: none;">${COMPANY_CONTACT.email.primary}</a>
             </div>
             <div style="margin-top: 8px; color: #969CA5; font-size: 10px;">© ${new Date().getFullYear()} Varni Holidays. All rights reserved.</div>
@@ -406,8 +406,8 @@ export function buildEnquiryConfirmationEmailHtml(params: EnquiryConfirmationPar
 
             <!-- CTA WhatsApp Button -->
             <div style="text-align: center; margin: 28px 0 16px 0;">
-              <a href="${COMPANY_CONTACT.whatsapp.url}?text=${waMessage}" target="_blank" style="display: inline-block; background-color: #25D366; color: #FFFFFF !important; font-size: 13px; font-weight: 700; padding: 13px 26px; border-radius: 8px; text-decoration: none; box-shadow: 0 4px 12px rgba(37, 211, 102, 0.25);">
-                Chat Directly on WhatsApp (${COMPANY_CONTACT.whatsapp.display})
+              <a href="${serviceType === 'FLIGHT' ? COMPANY_CONTACT.flightWhatsapp.url : COMPANY_CONTACT.whatsapp.url}?text=${waMessage}" target="_blank" style="display: inline-block; background-color: #25D366; color: #FFFFFF !important; font-size: 13px; font-weight: 700; padding: 13px 26px; border-radius: 8px; text-decoration: none; box-shadow: 0 4px 12px rgba(37, 211, 102, 0.25);">
+                Chat Directly on WhatsApp (${serviceType === 'FLIGHT' ? COMPANY_CONTACT.flightWhatsapp.display : COMPANY_CONTACT.whatsapp.display})
               </a>
             </div>
 
@@ -575,8 +575,11 @@ export function buildQuotationProposalEmailHtml(params: {
   validUntil: string;
   customMessage?: string;
   proposalUrl: string;
+  isFlight?: boolean;
 }): string {
-  const { customerName, quotationNumber, title, destination, totalAmountInr, validUntil, customMessage, proposalUrl } = params;
+  const { customerName, quotationNumber, title, destination, totalAmountInr, validUntil, customMessage, proposalUrl, isFlight } = params;
+  const contactPhone = isFlight ? COMPANY_CONTACT.flightPhone.display : COMPANY_CONTACT.phone.display;
+  const contactWhatsapp = isFlight ? COMPANY_CONTACT.flightWhatsapp.display : COMPANY_CONTACT.whatsapp.display;
 
   return `
 <!DOCTYPE html>
@@ -658,7 +661,7 @@ export function buildQuotationProposalEmailHtml(params: {
 
             <!-- Contact Box -->
             <div style="border-top: 1px dashed #E2E8F0; padding-top: 16px; margin-top: 24px; font-size: 12px; color: #718096; line-height: 1.5;">
-              Questions about this itinerary? Reply directly to this email or call our Anand headquarters at <strong>${COMPANY_CONTACT.phone.display}</strong>.
+              Questions about this itinerary? Reply directly to this email or call our Anand headquarters at <strong>${contactPhone}</strong>.
             </div>
           </td>
         </tr>
@@ -671,7 +674,7 @@ export function buildQuotationProposalEmailHtml(params: {
             <div style="font-weight: 700; color: #153650; margin-bottom: 4px;">VARNI HOLIDAYS PVT. LTD. • ANAND</div>
             <div>${COMPANY_CONTACT.address.full}</div>
             <div style="margin-top: 4px;">
-              Phone: ${COMPANY_CONTACT.phone.display} | WhatsApp: ${COMPANY_CONTACT.whatsapp.display} | Email: ${COMPANY_CONTACT.email.primary}
+              Phone: ${contactPhone} | WhatsApp: ${contactWhatsapp} | Email: ${COMPANY_CONTACT.email.primary}
             </div>
           </td>
         </tr>
