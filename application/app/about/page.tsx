@@ -2,6 +2,7 @@ import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { COMPANY_CONTACT } from '@/lib/config/contact';
+import { TEAM_MEMBERS } from '@/lib/config/team';
 
 export const metadata = {
   title: 'About Us | Varni Holidays – Your Gateway to Joyful Holidays',
@@ -69,6 +70,88 @@ export default function AboutPage() {
                 </p>
               </div>
             </div>
+          </div>
+        </div>
+
+        {/* Meet Our Team */}
+        <div className="mb-14">
+          <div className="text-center mb-8">
+            <span className="text-xs font-bold text-gold uppercase tracking-widest block mb-1">
+              Our Specialists
+            </span>
+            <h3 className="font-serif text-3xl text-ocean font-bold">Meet Our Team</h3>
+            <p className="text-sm text-slate-600 max-w-xl mx-auto mt-2">
+              Dedicated travel professionals behind every seamless itinerary and ticket.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8">
+            {TEAM_MEMBERS.map((member) => (
+              <article
+                key={member.id}
+                className="clay-card group rounded-3xl p-6 sm:p-8 bg-sand-light border border-gold/20 transition-all duration-300 hover:-translate-y-1 hover:shadow-lg hover:border-gold/45 flex flex-col justify-between"
+              >
+                <div>
+                  {/* Neutral Avatar Placeholder + Name & Designation */}
+                  <div className="flex items-start gap-4 mb-5">
+                    <div
+                      aria-hidden="true"
+                      className="w-14 h-14 rounded-2xl bg-ocean/10 border border-ocean/15 flex items-center justify-center shrink-0 text-ocean transition-colors duration-300 group-hover:bg-ocean group-hover:text-white"
+                    >
+                      <svg
+                        viewBox="0 0 40 40"
+                        fill="none"
+                        className="w-9 h-9"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <circle cx="20" cy="14" r="6.5" stroke="currentColor" strokeWidth="1.8" />
+                        <path
+                          d="M8.5 33.5C9.8 27.6 14.3 24.5 20 24.5C25.7 24.5 30.2 27.6 31.5 33.5"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                    </div>
+
+                    <div className="min-w-0">
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-gold/15 text-ocean-dark border border-gold/30 mb-1.5">
+                        {member.designation}
+                      </span>
+                      <h4 className="font-serif italic text-2xl text-ocean font-semibold leading-snug tracking-tight">
+                        {member.name}
+                      </h4>
+                    </div>
+                  </div>
+
+                  {/* Introduction & Expertise */}
+                  <div className="space-y-3 text-sm text-slate-600 leading-relaxed">
+                    <p>{member.introduction}</p>
+                    <p className="text-xs text-slate-600 leading-relaxed pt-2 border-t border-gold/15">
+                      <span className="font-bold text-ocean uppercase tracking-wider text-[10px] block mb-1">
+                        Expertise
+                      </span>
+                      {member.expertise}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Favourite Destination & Personal Quote */}
+                <div className="mt-5 pt-4 border-t border-gold/20 space-y-3">
+                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-sand text-xs text-ocean font-medium border border-gold/20 transition-colors duration-300 group-hover:bg-gold/15">
+                    <span className="material-symbols-outlined text-base text-gold">
+                      {member.accentIcon}
+                    </span>
+                    <span className="text-slate-500">Favourite Destination:</span>
+                    <span className="font-semibold text-ocean">{member.favouriteDestination}</span>
+                  </div>
+
+                  <blockquote className="font-serif italic text-sm text-ocean-dark bg-sand/70 rounded-xl px-4 py-2.5 border-l-2 border-gold">
+                    &ldquo;{member.quote}&rdquo;
+                  </blockquote>
+                </div>
+              </article>
+            ))}
           </div>
         </div>
 
