@@ -122,7 +122,7 @@ export function buildTicketConfirmationEmailHtml(details: TicketFlightDetails): 
             <tr>
               <td align="center">
                 <div style="background-color: #FFFFFF; border-radius: 8px; padding: 8px 20px; display: inline-block; box-shadow: 0 4px 10px rgba(0,0,0,0.15); margin-bottom: 14px;">
-                  <img src="https://varni-holidays.vercel.app/logo.webp" alt="Varni Holidays" height="40" style="height: 40px; width: auto; max-width: 180px; display: block; border: 0;" />
+                  <img src="https://www.varnitours.com/logo.png" alt="Varni Holidays" height="40" style="height: 40px; width: auto; max-width: 180px; display: block; border: 0;" />
                 </div>
                 <div style="color: #FEF3C7; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; font-weight: 700; margin-bottom: 6px;">
                   Official Flight Confirmation Desk
@@ -336,7 +336,7 @@ export function buildDepartureReminderEmailHtml(details: TicketFlightDetails): s
             <tr>
               <td align="center">
                 <div style="background-color: #FFFFFF; border-radius: 8px; padding: 8px 20px; display: inline-block; box-shadow: 0 4px 10px rgba(0,0,0,0.15); margin-bottom: 14px;">
-                  <img src="https://varni-holidays.vercel.app/logo.webp" alt="Varni Holidays" height="40" style="height: 40px; width: auto; max-width: 180px; display: block; border: 0;" />
+                  <img src="https://www.varnitours.com/logo.png" alt="Varni Holidays" height="40" style="height: 40px; width: auto; max-width: 180px; display: block; border: 0;" />
                 </div>
                 <div style="color: #FEF3C7; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; font-weight: 700; margin-bottom: 6px;">
                   24-Hour Passenger Travel Care

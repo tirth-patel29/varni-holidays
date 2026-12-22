@@ -38,7 +38,7 @@ async function sendPasswordResetEmail(toEmail: string, resetUrl: string, fullNam
       <div style="max-width: 560px; margin: 0 auto; background-color: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);">
         <div style="background-color: #153650; padding: 24px 32px; text-align: center;">
           <div style="background-color: #FFFFFF; border-radius: 8px; padding: 8px 18px; display: inline-block; box-shadow: 0 2px 6px rgba(0,0,0,0.15); margin-bottom: 8px;">
-            <img src="https://varni-holidays.vercel.app/logo.webp" alt="Varni Holidays" height="36" style="height: 36px; width: auto; max-width: 170px; display: block; border: 0;" />
+            <img src="https://www.varnitours.com/logo.png" alt="Varni Holidays" height="36" style="height: 36px; width: auto; max-width: 170px; display: block; border: 0;" />
           </div>
           <p style="color: #E2E8F0; font-size: 11px; margin: 4px 0 0; text-transform: uppercase; letter-spacing: 1.5px; font-weight: 600;">Security & Account Recovery</p>
         </div>

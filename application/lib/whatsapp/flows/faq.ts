@@ -145,13 +145,12 @@ Type *MENU* to return to main services.`,
         text:
 `💳 *OFFICIAL REMITTANCE & BANK DETAILS*
 
-Company: *VARNI HOLIDAYS*
-Bank: *HDFC Bank Ltd*
-Branch: *Anand Main Branch, Gujarat*
-Account Type: *Current Account*
-Account Number: *50200084729104*
-IFSC Code: *HDFC0000123*
-GSTIN: *24AAACV1234P1Z5*
+Account Name: *${COMPANY_CONTACT.bank.accountName}*
+Bank: *${COMPANY_CONTACT.bank.bankName}*
+Branch: *${COMPANY_CONTACT.bank.branch}*
+Account Number: *${COMPANY_CONTACT.bank.accountNumber}*
+IFSC Code: *${COMPANY_CONTACT.bank.ifsc}*
+GSTIN: *${COMPANY_CONTACT.gstin}*
 
 📲 *UPI / QR Payment:*
 Available upon request. Please share your transaction UTR screenshot after payment so our accounts desk can generate your official receipt.

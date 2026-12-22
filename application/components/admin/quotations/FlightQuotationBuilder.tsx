@@ -1783,6 +1783,19 @@ export default function FlightQuotationBuilder({
 
         <div>
           <label className="block text-[11px] font-bold uppercase tracking-wider text-[#718096] mb-1">
+            Cancellation and Reissue Details (Shown on Customer PDF &amp; Email)
+          </label>
+          <textarea
+            rows={3}
+            value={value.cancellationReissueDetails || ''}
+            onChange={(e) => updateTopField('cancellationReissueDetails', e.target.value)}
+            placeholder="Enter airline cancellation charges, date-change / reissue rules, no-show penalties, and refund timeline..."
+            className="w-full p-2.5 text-xs bg-white border border-[#CBD5E1] text-[#172B45]"
+          />
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-bold uppercase tracking-wider text-[#718096] mb-1">
             Internal Staff Notes (Private — Not shown to customer)
           </label>
           <input

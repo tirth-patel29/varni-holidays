@@ -374,6 +374,34 @@ export async function createAdminFlightEnquiryAction(input: AdminFlightEnquiryIn
               mealPreference: input.mealPreference || undefined,
               wheelchairAssistance: input.wheelchairRequired ? 'Wheelchair / Mobility Assistance' : undefined,
               specialRequirements: data.specialRequirements || null,
+              segments: (() => {
+                const detailedSegs = input.flightItineraryOptions?.[0]?.segments;
+                if (Array.isArray(detailedSegs) && detailedSegs.length > 0 && detailedSegs.some((s) => s.origin || s.destination)) {
+                  return detailedSegs
+                    .filter((s) => s.origin || s.destination)
+                    .map((s) => ({
+                      legType: s.legType,
+                      airlineName: s.airlineName || undefined,
+                      flightNumber: s.flightNumber || undefined,
+                      originAirport: s.origin,
+                      originIata: s.originIata || undefined,
+                      destinationAirport: s.destination,
+                      destinationIata: s.destinationIata || undefined,
+                      departureDate: s.departureDate || undefined,
+                      departureTime: s.departureTime || undefined,
+                      arrivalDate: s.arrivalDate || undefined,
+                      arrivalTime: s.arrivalTime || undefined,
+                      layoverDuration: s.layoverDuration || undefined,
+                      layoverAirport: s.layoverAirport || undefined,
+                    }));
+                }
+                return verifiedSegments.map((s, idx) => ({
+                  legType: data.tripType === 'ROUND_TRIP' && idx > 0 && idx === verifiedSegments.length - 1 ? 'RETURN' : 'ONWARD',
+                  originAirport: s.originAirport,
+                  destinationAirport: s.destinationAirport,
+                  departureDate: s.departureDate,
+                }));
+              })(),
             },
           }),
           new Promise<{ success: false; error: string }>((resolve) =>

@@ -528,6 +528,14 @@ export async function handleFlightEnquiry(
             mealPreference: data.mealPreferenceDescription,
             wheelchairAssistance: data.wheelchairAssistanceDescription,
             specialRequirements: data.specialRequirements,
+            segments: segmentsToCreate.map((s) => ({
+              originAirport: s.originAirport,
+              destinationAirport: s.destinationAirport,
+              departureDate:
+                s.departureDate instanceof Date
+                  ? s.departureDate.toISOString().split('T')[0]
+                  : String(s.departureDate || ''),
+            })),
           },
         },
         "FLIGHT"

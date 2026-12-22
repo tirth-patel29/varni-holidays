@@ -18,6 +18,21 @@ export const COMPANY_CONTACT = {
     canonical: '+917435000807',
   },
 
+  flightPhone: {
+    display: '+91 63570 50505',
+    tel: 'tel:+916357050505',
+    cleanDigits: '6357050505',
+    canonical: '+916357050505',
+  },
+
+  bank: {
+    bankName: 'ICICI Bank',
+    branch: 'Vallabh Vidya Nagar',
+    accountName: 'VARNI INTERNATIONAL PRIVATE LIMITED',
+    accountNumber: '008505004577',
+    ifsc: 'ICIC0000085',
+  },
+
   whatsapp: {
     display: '+91 74350 00807',
     canonical: '917435000807',

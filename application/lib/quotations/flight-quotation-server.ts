@@ -192,6 +192,7 @@ export function normalizeFlightQuotationDetails(
       recommendedOptionId: recOpt?.id || null,
       selectedOptionId,
       fareRemarks: raw.fareRemarks?.trim() || '',
+      cancellationReissueDetails: raw.cancellationReissueDetails?.trim() || '',
       options: normalizedOptions,
     },
     primaryTotalAmountInr: recOpt?.pricing.totalAmountInr || 0,

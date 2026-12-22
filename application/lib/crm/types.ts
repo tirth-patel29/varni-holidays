@@ -312,6 +312,7 @@ export interface FlightQuotationDetails {
   recommendedOptionId?: string | null;
   selectedOptionId?: string | null;
   fareRemarks?: string;
+  cancellationReissueDetails?: string;
   options: FlightQuotationOption[];
 }
 

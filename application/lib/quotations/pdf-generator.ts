@@ -529,7 +529,10 @@ function drawContinuationHeadersAndFooters(doc: jsPDF, data: QuotationPdfData, m
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.4);
     doc.setTextColor(...PALETTE.charcoal);
-    const phoneTxt = COMPANY_CONTACT.phone.display;
+    const phoneTxt =
+      data.quotationType === 'FLIGHT'
+        ? COMPANY_CONTACT.flightPhone.display
+        : COMPANY_CONTACT.phone.display;
     doc.text(phoneTxt, fx + 4, cy);
     fx += 4 + doc.getTextWidth(phoneTxt) + 6;
 
@@ -654,16 +657,16 @@ function drawTermsAndBankSection(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.8);
   doc.setTextColor(...PALETTE.navy);
-  doc.text('BANK REMITTANCE & UPI DETAILS', margin + 3.5, y + 5);
+  doc.text('BANK REMITTANCE DETAILS', margin + 3.5, y + 5);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7);
+  doc.setFontSize(6.9);
   doc.setTextColor(...PALETTE.charcoal);
-  doc.text('Account: Varni Holidays Pvt. Ltd.', margin + 3.5, y + 10);
-  doc.text('Bank: ICICI Bank  |  A/C: 025605009876', margin + 3.5, y + 14.2);
-  doc.text('IFSC: ICIC0000256 (Anand Station Rd)', margin + 3.5, y + 18.4);
-  doc.text('UPI: varniinternational7@okicici', margin + 3.5, y + 22.6);
-  doc.text('GSTIN: 24AAACV1234P1Z5', margin + 3.5, y + 26.8);
+  doc.text(`Account: ${COMPANY_CONTACT.bank.accountName}`, margin + 3.5, y + 10, { maxWidth: colW - 7 });
+  doc.text(`Bank: ${COMPANY_CONTACT.bank.bankName}  |  Branch: ${COMPANY_CONTACT.bank.branch}`, margin + 3.5, y + 14.5, { maxWidth: colW - 7 });
+  doc.text(`A/C No: ${COMPANY_CONTACT.bank.accountNumber}`, margin + 3.5, y + 19);
+  doc.text(`IFSC Code: ${COMPANY_CONTACT.bank.ifsc}`, margin + 3.5, y + 23.2);
+  doc.text(`GSTIN: ${COMPANY_CONTACT.gstin}`, margin + 3.5, y + 27.2);
 
   // Terms / Acceptance
   doc.setFillColor(...PALETTE.white);
@@ -1108,12 +1111,35 @@ function renderFlightTemplate(doc: jsPDF, data: QuotationPdfData, startY: number
   const primaryFareType = primaryOpt?.fareType || 'As per airline rules';
 
   const notes = [
+    '100% advance payment is required before ticket issuance.',
     'Fares and seat availability are dynamic and subject to change until ticket issuance.',
     `Baggage allowance: ${firstBag} per passenger (as per airline policy).`,
     `Ticket fare type: ${primaryFareType}.`,
     'Schedule, terminals, and timings are subject to airline operational changes.',
     details.fareRemarks || data.customerNotes || 'Passport must be valid for at least 6 months for international travel.',
   ].filter(Boolean);
+
+  if (details.cancellationReissueDetails && details.cancellationReissueDetails.trim()) {
+    y = ensureSpace(doc, y, 22);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.3);
+    const crLines = doc.splitTextToSize(details.cancellationReissueDetails.trim(), contentWidth - 8);
+    const crH = Math.max(14, 9 + crLines.length * 3.6);
+    y = ensureSpace(doc, y, crH + 4);
+    doc.setFillColor(...PALETTE.iceLight);
+    doc.setDrawColor(...PALETTE.border);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(margin, y, contentWidth, crH, 2, 2, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(...PALETTE.navy);
+    doc.text('Cancellation & Reissue Details', margin + 4, y + 5.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.3);
+    doc.setTextColor(...PALETTE.charcoal);
+    doc.text(crLines, margin + 4, y + 10.2);
+    y += crH + 4;
+  }
 
   y = drawNotesAndTotalSummary(
     doc,

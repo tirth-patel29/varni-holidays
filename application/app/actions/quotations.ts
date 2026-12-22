@@ -15,6 +15,7 @@ import {
 import { getQuotationAttachmentBuffersByIds } from '@/lib/quotations/attachment-service';
 import { generateQuotationPdf, QuotationPdfData } from '@/lib/quotations/pdf-generator';
 import { sendCustomerEmail, buildQuotationProposalEmailHtml } from '@/lib/integrations/email-service';
+import { sendCustomerWhatsAppDocument } from '@/lib/integrations/whatsapp-service';
 import { TOUR_PACKAGES_CATALOGUE, HOTELS_CATALOGUE, findPackageBySlug, findHotelById } from '@/lib/quotations/catalogue';
 import { COMPANY_CONTACT } from '@/lib/config/contact';
 import { googleSheetsSync } from '@/lib/integrations/google-sheets';
@@ -1100,7 +1101,10 @@ export async function sendQuotationEmailAction(payload: {
               ).toLocaleString('en-IN')}`;
             })
             .join('\n') +
-          '\nNote: This is a fare quotation only. Airline tickets are not yet booked or confirmed.'
+          (quote.flightDetails.cancellationReissueDetails
+            ? `\n\nCancellation & Reissue Details:\n${quote.flightDetails.cancellationReissueDetails}`
+            : '') +
+          `\n\nPayment Condition: 100% advance payment is required before ticket issuance.\nFlight Desk Support: ${COMPANY_CONTACT.flightPhone.display}\nNote: This is a fare quotation only. Airline tickets are not yet booked or confirmed.`
         : '';
 
     const combinedCustomMessage = [payload.customMessage, flightSummaryHtml]
@@ -1421,5 +1425,149 @@ export async function getPackageCatalogueItemAction(idOrSlug: string) {
  */
 export async function getHotelCatalogueAction() {
   return { success: true, hotels: HOTELS_CATALOGUE };
+}
+
+/**
+ * Generate the Quotation PDF and send it as an actual WhatsApp document attachment via Meta Cloud API.
+ */
+export async function sendQuotationWhatsAppPdfAction(quotationId: string) {
+  try {
+    const actor = await requirePermission('quotations.send');
+    const loaded = await loadQuotationFull(quotationId);
+    if (!loaded.success || !loaded.quotation) {
+      return { success: false, error: loaded.error || `Quotation not found: ${quotationId}` };
+    }
+
+    const quote = loaded.quotation;
+    const customer = loaded.customer;
+    const recipientPhone = (customer?.phoneNumber || quote.customerPhone || '').trim();
+    const countryCode = customer?.phoneCountryCode || '+91';
+    const recipientName = customer?.fullName || quote.customerName || 'Valued Guest';
+
+    if (!recipientPhone || recipientPhone.replace(/\D/g, '').length < 8) {
+      return { success: false, error: 'Valid customer WhatsApp phone number is missing.' };
+    }
+
+    const pdfData: QuotationPdfData = {
+      quotationNumber: quote.quotationNumber,
+      quotationType: (quote.quotationType || 'PACKAGE') as any,
+      version: quote.version || 1,
+      revisionNumber: quote.revisionNumber,
+      title: quote.title,
+      createdAt: quote.createdAt,
+      validUntil: quote.validUntil,
+      createdByName: quote.createdByName,
+      customer: {
+        fullName: recipientName,
+        email: customer?.email || quote.customerEmail,
+        phoneNumber: recipientPhone,
+        city: customer?.city,
+      },
+      destination: quote.destination,
+      durationNights: quote.durationNights,
+      durationDays: quote.durationDays,
+      travelStartDate: quote.travelStartDate,
+      travelEndDate: quote.travelEndDate,
+      adultsCount: quote.adultsCount || 2,
+      childrenCount: quote.childrenCount || 0,
+      infantsCount: quote.infantsCount || 0,
+      roomsCount: quote.roomsCount || 1,
+      currency: quote.currency || 'INR',
+      hotelCategory: quote.hotelCategory,
+      mealPlan: quote.mealPlan,
+      transportType: quote.transportType,
+      itineraryDays: quote.itineraryDays,
+      hotelDetails: quote.hotelDetails,
+      flightDetails: quote.flightDetails,
+      inclusions: quote.inclusions || [],
+      exclusions: quote.exclusions || [],
+      basePriceInr: quote.basePriceInr || quote.subtotalInr,
+      transportChargesInr: quote.transportChargesInr,
+      additionalServicesTotalInr: quote.additionalServicesInr,
+      extraChargesInr: quote.extraChargesInr,
+      grossSubtotalInr:
+        (quote.basePriceInr || quote.subtotalInr) +
+        (quote.transportChargesInr || 0) +
+        (quote.additionalServicesInr || 0) +
+        (quote.extraChargesInr || 0),
+      discountType: quote.discountType,
+      discountValue: quote.discountValue,
+      discountAmountInr: quote.discountInr || 0,
+      taxableSubtotalInr: quote.subtotalInr,
+      taxPercent: quote.taxPercent !== undefined ? quote.taxPercent : 5,
+      taxAmountInr: quote.taxesInr || 0,
+      totalPayableAmountInr: quote.totalAmountInr,
+      lineItems: quote.lineItems,
+      termsAndConditions: quote.terms,
+      customerNotes: quote.customerNotes,
+    };
+
+    const pdfBuffer = generateQuotationPdf(pdfData);
+    const typeSlug =
+      quote.quotationType === 'FLIGHT'
+        ? 'Flight'
+        : quote.quotationType === 'HOTEL'
+        ? 'Hotel'
+        : quote.quotationType === 'CUSTOM'
+        ? 'Custom'
+        : 'Package';
+    const safeRef = quote.quotationNumber.replace(/[^A-Za-z0-9_-]/g, '-');
+    const filename = `Varni-${typeSlug}-Quotation-${safeRef}.pdf`;
+
+    const supportPhone =
+      quote.quotationType === 'FLIGHT'
+        ? COMPANY_CONTACT.flightPhone.display
+        : COMPANY_CONTACT.phone.display;
+
+    const caption = `Namaste ${recipientName} Ji,\n\nPlease find attached your official Varni Holidays ${typeSlug} Quotation (${quote.quotationNumber}) for *${quote.title}*.\n\nFor assistance, call ${supportPhone}.`;
+
+    const waResult = await sendCustomerWhatsAppDocument({
+      phoneNumber: recipientPhone,
+      countryCode,
+      recipientName,
+      fileBuffer: pdfBuffer,
+      filename,
+      caption,
+    });
+
+    if (!waResult.success || waResult.deliveryStatus !== 'PROVIDER_ACCEPTED') {
+      return {
+        success: false,
+        error: waResult.error || 'WhatsApp API did not confirm delivery of the PDF document.',
+      };
+    }
+
+    if (quote.status === 'DRAFT') {
+      await prisma.quotation.updateMany({
+        where: { id: quote.id, status: 'DRAFT' },
+        data: { status: 'SENT' },
+      });
+    }
+
+    if (quote.leadId) {
+      await prisma.leadActivity.create({
+        data: {
+          leadId: quote.leadId,
+          userId: actor.id,
+          activityType: 'WHATSAPP',
+          summary: `Quotation PDF Sent via WhatsApp (${quote.quotationNumber})`,
+          details: `Quotation PDF (${filename}) sent to +${waResult.recipientPhone} via Meta WhatsApp Cloud API (Msg ID: ${waResult.messageId}).`,
+        },
+      });
+    }
+
+    return {
+      success: true,
+      messageId: waResult.messageId,
+      recipientPhone: waResult.recipientPhone,
+      filename,
+    };
+  } catch (err: any) {
+    console.error('[sendQuotationWhatsAppPdfAction Error]:', err);
+    return {
+      success: false,
+      error: err?.message || 'Failed to send quotation PDF via WhatsApp.',
+    };
+  }
 }
 

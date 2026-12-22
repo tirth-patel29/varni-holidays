@@ -92,7 +92,7 @@ function buildInvitationEmailHtml(params: {
                 <tr>
                   <td align="center">
                     <div style="background-color: #FFFFFF; border-radius: 8px; padding: 8px 18px; display: inline-block; box-shadow: 0 2px 6px rgba(0,0,0,0.15); margin-bottom: 8px;">
-                      <img src="${PRODUCTION_APP_URL}/logo.webp" alt="Varni Holidays" height="38" style="height: 38px; width: auto; max-width: 170px; display: block; border: 0;" />
+                      <img src="${PRODUCTION_APP_URL}/logo.png" alt="Varni Holidays" height="38" style="height: 38px; width: auto; max-width: 170px; display: block; border: 0;" />
                     </div>
                     <p style="color: #CBD5E1; font-size: 11px; margin: 4px 0 0; text-transform: uppercase; letter-spacing: 1.5px; font-weight: 600;">Enterprise Administrative & Operations Desk</p>
                   </td>

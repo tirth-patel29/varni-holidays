@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import CrmHeader from '@/components/crm/CrmHeader';
 import { getQuotationsAction, getLeadsAction, getCustomersAction } from '@/app/actions/crm';
 import { createQuotationAction, convertQuotationToBookingAction } from '@/app/actions/phase3';
-import { updateQuotationStatusAction } from '@/app/actions/quotations';
+import { updateQuotationStatusAction, sendQuotationWhatsAppPdfAction } from '@/app/actions/quotations';
 import { useCrm } from '@/components/crm/CrmContext';
 import { COMPANY_CONTACT } from '@/lib/config/contact';
 import {
@@ -137,30 +137,21 @@ export default function QuotationsPage() {
       setActionMsg({ text: res.error || 'Failed to create quotation', type: 'error' });
     }
   };
-  const handleQuickWhatsApp = (q: any) => {
-    const cust = customers.find((c) => c.id === q.customerId);
-    const phone = `${cust?.phoneCountryCode || '+91'}${cust?.phoneNumber || ''}`.replace(/\D/g, '');
-    const cleanPhone = phone.startsWith('91') ? phone : `91${phone}`;
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://varni-holidays.vercel.app';
-    const publicUrl = `${origin}/quotation/${q.quotationReference || q.quotationNumber || q.id}`;
-    const msg = `*VARNI HOLIDAYS - OFFICIAL TRAVEL QUOTATION*
-Namaste ${cust?.fullName || q.customerName || 'Travel Guest'}! 🙏
-
-Greetings from Varni Holidays Anand! Your customized proposal (${q.quotationReference || q.quotationNumber}) is ready:
-✈️ *Package:* ${q.title}
-💰 *Total Amount:* ₹${(q.totalAmountInr ?? q.finalPayableAmountInr ?? 0).toLocaleString('en-IN')} (All Taxes Included)
-⏳ *Valid Until:* ${new Date(q.validUntil).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}
-
-📄 *View & Download Official Quotation:*
-${publicUrl}
-
-Please reply to this message to confirm your reservation!
-
-Warm regards,
-*Varni Holidays Anand*
-📞 ${COMPANY_CONTACT.phone.display}`;
-
-    window.open(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`, '_blank');
+  const handleQuickWhatsApp = async (q: any) => {
+    setActionMsg({ text: `Sending PDF for ${q.quotationReference || q.quotationNumber} via WhatsApp...`, type: 'success' });
+    const res = await sendQuotationWhatsAppPdfAction(q.id);
+    if (res.success) {
+      setActionMsg({
+        text: `Quotation PDF (${res.filename}) sent to +${res.recipientPhone} via WhatsApp.`,
+        type: 'success',
+      });
+      await loadData();
+    } else {
+      setActionMsg({
+        text: res.error || 'Failed to send quotation PDF via WhatsApp.',
+        type: 'error',
+      });
+    }
   };
 
   const filteredQuotes = quotations.filter((q) => {

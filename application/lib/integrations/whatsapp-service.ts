@@ -258,3 +258,153 @@ export async function sendCustomerWhatsApp(options: WhatsAppSendOptions): Promis
   };
 }
 
+export interface WhatsAppDocumentOptions {
+  phoneNumber: string;
+  countryCode?: string;
+  recipientName: string;
+  fileBuffer: Buffer;
+  filename: string;
+  mimeType?: string;
+  caption?: string;
+}
+
+/**
+ * Uploads a PDF buffer to Meta WhatsApp Cloud API /media endpoint and sends it as a document attachment.
+ * Never silently falls back to a link when Meta Cloud API credentials are missing or upload fails.
+ */
+export async function sendCustomerWhatsAppDocument(
+  options: WhatsAppDocumentOptions
+): Promise<WhatsAppDispatchResult> {
+  const token = (
+    process.env.WHATSAPP_API_TOKEN ||
+    process.env.WHATSAPP_ACCESS_TOKEN ||
+    process.env.META_ACCESS_TOKEN ||
+    ''
+  ).trim();
+  const phoneNumberId = (
+    process.env.WHATSAPP_PHONE_NUMBER_ID ||
+    process.env.META_PHONE_NUMBER_ID ||
+    ''
+  ).trim();
+  const graphVersion = process.env.WHATSAPP_GRAPH_API_VERSION || 'v21.0';
+  const now = new Date().toISOString();
+
+  const isBsuid = /[a-zA-Z]/.test(options.phoneNumber || '');
+  const normalizedRecipient = isBsuid
+    ? options.phoneNumber.trim()
+    : normalizeWhatsAppNumber(options.phoneNumber, options.countryCode);
+
+  if (!normalizedRecipient || (!isBsuid && normalizedRecipient.length < 8)) {
+    return {
+      success: false,
+      messageId: `wa_doc_inv_${Date.now()}`,
+      deliveryStatus: 'FAILED',
+      recipientPhone: normalizedRecipient,
+      dispatchedAt: now,
+      error: 'Valid customer WhatsApp phone number is required.',
+    };
+  }
+
+  if (!token || !phoneNumberId) {
+    return {
+      success: false,
+      messageId: `wa_doc_nocfg_${Date.now()}`,
+      deliveryStatus: 'FAILED',
+      recipientPhone: normalizedRecipient,
+      dispatchedAt: now,
+      error:
+        'Meta WhatsApp Cloud API credentials (WHATSAPP_API_TOKEN and WHATSAPP_PHONE_NUMBER_ID) are not configured. Cannot send PDF document attachment.',
+    };
+  }
+
+  try {
+    // Step 1: Upload PDF to Meta Media Endpoint
+    const mimeType = options.mimeType || 'application/pdf';
+    const formData = new FormData();
+    formData.append('messaging_product', 'whatsapp');
+    formData.append('type', mimeType);
+    formData.append(
+      'file',
+      new Blob([new Uint8Array(options.fileBuffer)], { type: mimeType }),
+      options.filename
+    );
+
+    const mediaEndpoint = `https://graph.facebook.com/${graphVersion}/${phoneNumberId}/media`;
+    const mediaRes = await fetch(mediaEndpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      body: formData,
+    });
+
+    const mediaData = await mediaRes.json().catch(() => ({}));
+    if (!mediaRes.ok || !mediaData?.id) {
+      const apiErr = mediaData?.error?.message || `Media upload failed (HTTP ${mediaRes.status})`;
+      return {
+        success: false,
+        messageId: `wa_media_err_${Date.now()}`,
+        deliveryStatus: 'FAILED',
+        recipientPhone: normalizedRecipient,
+        dispatchedAt: now,
+        error: `WhatsApp PDF upload failed: ${apiErr}`,
+      };
+    }
+
+    // Step 2: Send Document Message using uploaded media ID
+    const recipientPayload = isBsuid
+      ? { recipient: normalizedRecipient }
+      : { to: normalizedRecipient };
+
+    const msgEndpoint = `https://graph.facebook.com/${graphVersion}/${phoneNumberId}/messages`;
+    const msgRes = await fetch(msgEndpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        ...recipientPayload,
+        type: 'document',
+        document: {
+          id: mediaData.id,
+          filename: options.filename,
+          ...(options.caption ? { caption: options.caption.slice(0, 1024) } : {}),
+        },
+      }),
+    });
+
+    const msgData = await msgRes.json().catch(() => ({}));
+    if (!msgRes.ok || !msgData?.messages?.[0]?.id) {
+      const apiErr = msgData?.error?.message || `Document send failed (HTTP ${msgRes.status})`;
+      return {
+        success: false,
+        messageId: `wa_doc_err_${Date.now()}`,
+        deliveryStatus: 'FAILED',
+        recipientPhone: normalizedRecipient,
+        dispatchedAt: now,
+        error: `WhatsApp document dispatch failed: ${apiErr}`,
+      };
+    }
+
+    return {
+      success: true,
+      messageId: msgData.messages[0].id,
+      deliveryStatus: 'PROVIDER_ACCEPTED',
+      recipientPhone: normalizedRecipient,
+      dispatchedAt: now,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      messageId: `wa_doc_exc_${Date.now()}`,
+      deliveryStatus: 'FAILED',
+      recipientPhone: normalizedRecipient,
+      dispatchedAt: now,
+      error: err?.message || 'Unexpected error while sending WhatsApp PDF document.',
+    };
+  }
+}
+

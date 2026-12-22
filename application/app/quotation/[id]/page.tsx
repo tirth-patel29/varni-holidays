@@ -67,20 +67,6 @@ export default function PublicQuotationViewPage() {
     window.open(COMPANY_CONTACT.whatsapp.buildUrl(`Hello Varni Holidays Anand! I have reviewed quotation ${q.quotationNumber} for "${q.title}" (Total: ₹${(q.totalAmountInr ?? 0).toLocaleString('en-IN')}). I would like to proceed with the booking confirmation. Please guide me with next steps!`), '_blank');
   };
 
-  const handleShareToCustomerWhatsApp = () => {
-    if (!data?.quotation) return;
-    const q = data.quotation;
-    const c = data.customer;
-    const rawPhone = (c?.phoneCountryCode || '+91') + (c?.phoneNumber || '');
-    const cleanPhone = rawPhone.replace(/\D/g, '');
-    const quoteUrl = typeof window !== 'undefined' ? window.location.href : `https://varni-holidays.vercel.app/quotation/${q.quotationNumber}`;
-    const totalFormatted = (q.totalAmountInr ?? 0).toLocaleString('en-IN');
-    const msg = encodeURIComponent(
-      `Namaste ${c?.fullName || 'Valued Guest'} Ji 🙏\n\nGreetings from Varni Holidays Anand!\n\nHere is your official travel proposal & quotation for *${q.title || 'Your Journey'}*:\n\n📋 *Quotation Ref:* ${q.quotationNumber}\n💰 *Total Investment:* ₹${totalFormatted} (All Taxes Included)\n📅 *Validity:* ${new Date(q.validUntil).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}\n\n📄 *View & Print Official Quotation / PDF:* \n${quoteUrl}\n\nPlease review the itemized itinerary and inclusions. Feel free to reply here to confirm your reservations or ask any questions!\n\nWarm Regards,\n*Varni Holidays Anand*\n📞 +91 63570 50505`
-    );
-    window.open(`https://wa.me/${cleanPhone}?text=${msg}`, '_blank');
-  };
-
   if (loading) {
     return (
       <div className="min-h-screen bg-slate-900 flex items-center justify-center p-8 text-slate-300">
@@ -181,14 +167,6 @@ export default function PublicQuotationViewPage() {
             <span>Print View</span>
           </button>
           <button
-            onClick={handleShareToCustomerWhatsApp}
-            className="px-3.5 py-1.5 rounded-lg bg-[#25D366] hover:bg-[#20ba59] text-xs font-bold text-slate-950 inline-flex items-center gap-1.5 transition-all shadow-md"
-            title="Send proposal to client on WhatsApp"
-          >
-            <MessageSquare size={14} />
-            <span>Send to Client via WhatsApp</span>
-          </button>
-          <button
             onClick={handleConfirmWhatsApp}
             disabled={accepting}
             className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-xs font-bold text-slate-950 inline-flex items-center gap-1.5 transition-all shadow-md"
@@ -215,7 +193,7 @@ export default function PublicQuotationViewPage() {
               </span>
             </div>
             <p className="text-xs text-slate-600 font-medium">{COMPANY_CONTACT.address.full}</p>
-            <p className="text-xs text-slate-500">Phone: {COMPANY_CONTACT.phone.display} • Email: {COMPANY_CONTACT.email.primary} • GSTIN: {COMPANY_CONTACT.gstin}</p>
+            <p className="text-xs text-slate-500">Phone: {q.quotationType === 'FLIGHT' ? COMPANY_CONTACT.flightPhone.display : COMPANY_CONTACT.phone.display} • Email: {COMPANY_CONTACT.email.primary} • GSTIN: {COMPANY_CONTACT.gstin}</p>
           </div>
 
           <div className="md:text-right">
@@ -561,26 +539,40 @@ export default function PublicQuotationViewPage() {
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-slate-700 font-medium">
             <div>
               <span className="text-[10px] uppercase text-slate-500 block">Bank Name</span>
-              <span className="font-bold text-slate-900">HDFC Bank Ltd.</span>
+              <span className="font-bold text-slate-900">{COMPANY_CONTACT.bank.bankName}</span>
             </div>
             <div>
-              <span className="text-[10px] uppercase text-slate-500 block">Beneficiary Name</span>
-              <span className="font-bold text-slate-900">Varni Holidays</span>
+              <span className="text-[10px] uppercase text-slate-500 block">Account Name</span>
+              <span className="font-bold text-slate-900">{COMPANY_CONTACT.bank.accountName}</span>
             </div>
             <div>
-              <span className="text-[10px] uppercase text-slate-500 block">Current Account No.</span>
-              <span className="font-mono font-bold text-slate-900">50200012345678</span>
+              <span className="text-[10px] uppercase text-slate-500 block">Account No.</span>
+              <span className="font-mono font-bold text-slate-900">{COMPANY_CONTACT.bank.accountNumber}</span>
             </div>
             <div>
-              <span className="text-[10px] uppercase text-slate-500 block">IFSC Code & Branch</span>
-              <span className="font-mono font-bold text-slate-900">HDFC0001234 (Anand Branch)</span>
+              <span className="text-[10px] uppercase text-slate-500 block">IFSC Code &amp; Branch</span>
+              <span className="font-mono font-bold text-slate-900">{COMPANY_CONTACT.bank.ifsc} ({COMPANY_CONTACT.bank.branch})</span>
             </div>
           </div>
           <div className="mt-2 pt-2 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-600">
-            <span>UPI ID: <strong className="font-mono text-slate-900">varniholidays@okaxis</strong></span>
-            <span>Schedule: 50% advance to confirm, balance 7 days prior to travel.</span>
+            <span>GSTIN: <strong className="font-mono text-slate-900">{COMPANY_CONTACT.gstin}</strong></span>
+            <span>
+              {q.quotationType === 'FLIGHT'
+                ? 'Payment Condition: 100% advance payment is required before ticket issuance.'
+                : 'Schedule: 50% advance to confirm, balance 7 days prior to travel.'}
+            </span>
           </div>
         </div>
+
+        {/* Flight Cancellation & Reissue Details */}
+        {q.quotationType === 'FLIGHT' && q.flightDetails?.cancellationReissueDetails && (
+          <div className="text-xs text-slate-700 bg-amber-50/70 p-3.5 rounded border border-amber-200">
+            <span className="text-[10px] font-bold text-amber-900 uppercase tracking-wider block mb-1">
+              Cancellation &amp; Reissue Details
+            </span>
+            <p className="leading-relaxed whitespace-pre-line">{q.flightDetails.cancellationReissueDetails}</p>
+          </div>
+        )}
 
         {/* Terms */}
         {q.terms && (
@@ -596,7 +588,7 @@ export default function PublicQuotationViewPage() {
         <div className="pt-6 border-t border-slate-200 flex items-end justify-between text-xs text-slate-600">
           <div>
             <p className="font-semibold text-slate-900">Thank you for choosing Varni Holidays!</p>
-            <p className="text-[11px] text-slate-500">For inquiries or modifications, call {COMPANY_CONTACT.phone.display} or WhatsApp {COMPANY_CONTACT.whatsapp.display}.</p>
+            <p className="text-[11px] text-slate-500">For inquiries or modifications, call {q.quotationType === 'FLIGHT' ? COMPANY_CONTACT.flightPhone.display : COMPANY_CONTACT.phone.display} or WhatsApp {COMPANY_CONTACT.whatsapp.display}.</p>
           </div>
 
           <div className="text-right">

@@ -77,6 +77,21 @@ export interface EnquiryConfirmationParams {
     cabinClass?: string;
     mealPreference?: string;
     wheelchairAssistance?: string;
+    segments?: Array<{
+      legType?: string;
+      airlineName?: string;
+      flightNumber?: string;
+      originAirport: string;
+      originIata?: string;
+      destinationAirport: string;
+      destinationIata?: string;
+      departureDate?: string;
+      departureTime?: string;
+      arrivalDate?: string;
+      arrivalTime?: string;
+      layoverDuration?: string;
+      layoverAirport?: string;
+    }>;
     destinationCountry?: string;
     visaCategory?: string;
     applicantCount?: number;
@@ -124,7 +139,7 @@ export function buildVarniEmailHtml(options: EmailSendOptions): string {
       <table class="header-table" cellpadding="0" cellspacing="0" style="width: 100%; background-color: #FFFFFF; border-bottom: 2px solid #E9B95E;">
         <tr>
           <td style="padding: 22px 32px;">
-            <img src="https://www.varnitours.com/logo.webp" alt="Varni Holidays" height="42" style="height: 42px; width: auto; max-width: 180px; display: block; border: 0;" />
+            <img src="https://www.varnitours.com/logo.png" alt="Varni Holidays" height="42" style="height: 42px; width: auto; max-width: 180px; display: block; border: 0;" />
             <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: #C28B2B; margin-top: 6px;">Anand, Gujarat • Bespoke Journeys & Hospitality</div>
           </td>
         </tr>
@@ -213,15 +228,76 @@ export function buildEnquiryConfirmationEmailHtml(params: EnquiryConfirmationPar
     `;
   } else if (serviceType === 'FLIGHT') {
     serviceTitle = 'Flight Booking Enquiry';
+    const segs = Array.isArray(details.segments) ? details.segments : [];
+    const onwardSegs = segs.filter((s) => !s.legType || s.legType.toUpperCase() === 'ONWARD');
+    const returnSegs = segs.filter((s) => s.legType?.toUpperCase() === 'RETURN');
+    const otherSegs = segs.filter((s) => s.legType && !['ONWARD', 'RETURN'].includes(s.legType.toUpperCase()));
+
+    const buildChain = (list: typeof segs) => {
+      if (list.length === 0) return '';
+      const pts = [list[0].originIata || list[0].originAirport];
+      for (const s of list) pts.push(s.destinationIata || s.destinationAirport);
+      return pts.filter(Boolean).join(' &rarr; ');
+    };
+
+    const routingDisplay =
+      segs.length > 0
+        ? [
+            onwardSegs.length > 0 ? `Onward: ${buildChain(onwardSegs)}` : '',
+            returnSegs.length > 0 ? `Return: ${buildChain(returnSegs)}` : '',
+            otherSegs.length > 0 ? buildChain(otherSegs) : '',
+          ]
+            .filter(Boolean)
+            .join(' &nbsp;|&nbsp; ')
+        : `${escapeHtml(details.originAirport)} &rarr; ${escapeHtml(details.destinationAirport)}`;
+
+    const renderSegGroup = (label: string, list: typeof segs) => {
+      if (list.length === 0) return '';
+      const rows = list
+        .map((s, idx) => {
+          const origLabel = s.originIata && !s.originAirport.includes(s.originIata) ? `${s.originAirport} (${s.originIata})` : s.originAirport;
+          const destLabel = s.destinationIata && !s.destinationAirport.includes(s.destinationIata) ? `${s.destinationAirport} (${s.destinationIata})` : s.destinationAirport;
+          const airlineLabel = [s.airlineName, s.flightNumber].filter(Boolean).join(' • ');
+          const depMeta = [s.departureDate, s.departureTime].filter(Boolean).join(' ');
+          const arrMeta = [s.arrivalDate, s.arrivalTime].filter(Boolean).join(' ');
+          const layoverHtml =
+            idx < list.length - 1 && (s.layoverDuration || s.layoverAirport)
+              ? `<div style="margin-top: 4px; font-size: 11px; color: #92400E; background-color: #FEF3C7; padding: 3px 8px; border-radius: 4px; display: inline-block;">Layover${s.layoverAirport ? ` at ${escapeHtml(s.layoverAirport)}` : ''}${s.layoverDuration ? `: ${escapeHtml(s.layoverDuration)}` : ''}</div>`
+              : '';
+          return `
+            <div style="padding: 8px 0; ${idx < list.length - 1 ? 'border-bottom: 1px dashed #E8E3D8;' : ''}">
+              <div style="font-size: 12px; font-weight: 700; color: #153650;">
+                ${escapeHtml(origLabel)} &rarr; ${escapeHtml(destLabel)}
+                ${airlineLabel ? `<span style="font-weight: 600; color: #24689B; margin-left: 6px;">(${escapeHtml(airlineLabel)})</span>` : ''}
+              </div>
+              ${depMeta || arrMeta ? `<div style="font-size: 11px; color: #666E79; margin-top: 2px;">${depMeta ? `Dep: ${escapeHtml(depMeta)}` : ''}${depMeta && arrMeta ? ' &nbsp;|&nbsp; ' : ''}${arrMeta ? `Arr: ${escapeHtml(arrMeta)}` : ''}</div>` : ''}
+              ${layoverHtml}
+            </div>
+          `;
+        })
+        .join('');
+      return `
+        <tr>
+          <td colspan="2" style="padding: 10px 12px; border-bottom: 1px solid #E8E3D8; background-color: #FAF9F5;">
+            <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #153650; margin-bottom: 4px;">${escapeHtml(label)}</div>
+            ${rows}
+          </td>
+        </tr>
+      `;
+    };
+
     detailsRowsHtml = `
-      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8; width: 38%;">Routing</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.originAirport)} ✈ ${escapeHtml(details.destinationAirport)}</td></tr>
-      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Trip Type</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.tripType || 'One Way')}</td></tr>
-      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Departure Date</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.departureDate)}</td></tr>
+      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8; width: 38%;">Routing</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${routingDisplay}</td></tr>
+      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Trip Type</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml((details.tripType || 'ONE_WAY').replace(/_/g, ' '))}</td></tr>
+      ${details.departureDate ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Departure Date</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.departureDate)}</td></tr>` : ''}
       ${details.returnDate ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Return Date</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.returnDate)}</td></tr>` : ''}
-      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Passengers</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.adultsCount || 1)} Adult(s)${details.childrenCount ? `, ${escapeHtml(details.childrenCount)} Child` : ''}${details.infantsCount ? `, ${escapeHtml(details.infantsCount)} Infant` : ''}</td></tr>
-      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Cabin Class</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.cabinClass || 'Economy')}</td></tr>
+      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Passengers</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.adultsCount || 1)} Adult(s)${details.childrenCount ? `, ${escapeHtml(details.childrenCount)} Child(ren)` : ''}${details.infantsCount ? `, ${escapeHtml(details.infantsCount)} Infant(s)` : ''}</td></tr>
+      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Cabin Class</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml((details.cabinClass || 'ECONOMY').replace(/_/g, ' '))}</td></tr>
       ${details.mealPreference ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Meal Preference</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.mealPreference)}</td></tr>` : ''}
       ${details.wheelchairAssistance ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Wheelchair Assistance</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.wheelchairAssistance)}</td></tr>` : ''}
+      ${renderSegGroup('Onward Journey Segments', onwardSegs)}
+      ${renderSegGroup('Return Journey Segments', returnSegs)}
+      ${renderSegGroup('Additional Journey Segments', otherSegs)}
     `;
   } else if (serviceType === 'VISA') {
     serviceTitle = 'Visa Assistance Enquiry';
@@ -281,7 +357,7 @@ export function buildEnquiryConfirmationEmailHtml(params: EnquiryConfirmationPar
       <table cellpadding="0" cellspacing="0" style="width: 100%; background-color: #FFFFFF; border-bottom: 2px solid #E9B95E;">
         <tr>
           <td style="padding: 22px 32px;">
-            <img src="https://www.varnitours.com/logo.webp" alt="Varni Holidays" height="42" style="height: 42px; width: auto; max-width: 180px; display: block; border: 0;" />
+            <img src="https://www.varnitours.com/logo.png" alt="Varni Holidays" height="42" style="height: 42px; width: auto; max-width: 180px; display: block; border: 0;" />
             <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: #C28B2B; margin-top: 6px;">Anand, Gujarat • Bespoke Journeys & Hospitality</div>
           </td>
         </tr>
@@ -339,7 +415,7 @@ export function buildEnquiryConfirmationEmailHtml(params: EnquiryConfirmationPar
             <div style="border-top: 1px solid #E8E3D8; padding-top: 18px; margin-top: 24px; font-size: 12px; color: #666E79; line-height: 1.6;">
               <strong style="color: #153650; display: block; margin-bottom: 4px;">Need Immediate Assistance?</strong>
               <div>📍 <strong>Head Office:</strong> ${COMPANY_CONTACT.address.full}</div>
-              <div>📞 <strong>Phone:</strong> <a href="${COMPANY_CONTACT.phone.tel}" style="color: #153650; text-decoration: none; font-weight: 600;">${COMPANY_CONTACT.phone.display}</a></div>
+              <div>📞 <strong>Phone:</strong> <a href="${serviceType === 'FLIGHT' ? COMPANY_CONTACT.flightPhone.tel : COMPANY_CONTACT.phone.tel}" style="color: #153650; text-decoration: none; font-weight: 600;">${serviceType === 'FLIGHT' ? COMPANY_CONTACT.flightPhone.display : COMPANY_CONTACT.phone.display}</a></div>
               <div>✉️ <strong>Email:</strong> <a href="${COMPANY_CONTACT.email.mailto}" style="color: #153650; text-decoration: none; font-weight: 600;">${COMPANY_CONTACT.email.primary}</a></div>
               <div>⏰ <strong>Office Hours:</strong> ${COMPANY_CONTACT.hours.detailed}</div>
             </div>
@@ -398,7 +474,7 @@ export function buildNewsletterWelcomeEmailHtml(email: string): string {
       <table cellpadding="0" cellspacing="0" style="width: 100%; background-color: #FFFFFF; border-bottom: 2px solid #E9B95E;">
         <tr>
           <td style="padding: 22px 32px;">
-            <img src="https://www.varnitours.com/logo.webp" alt="Varni Holidays" height="42" style="height: 42px; width: auto; max-width: 180px; display: block; border: 0;" />
+            <img src="https://www.varnitours.com/logo.png" alt="Varni Holidays" height="42" style="height: 42px; width: auto; max-width: 180px; display: block; border: 0;" />
             <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: #C28B2B; margin-top: 6px;">Varni Travel Gazette • Anand, Gujarat</div>
           </td>
         </tr>
@@ -519,7 +595,7 @@ export function buildQuotationProposalEmailHtml(params: {
         <tr>
           <td style="padding: 24px 32px;">
             <div style="background-color: #FFFFFF; border-radius: 8px; padding: 8px 16px; display: inline-block; margin-bottom: 8px; box-shadow: 0 2px 6px rgba(0,0,0,0.15);">
-              <img src="https://www.varnitours.com/logo.webp" alt="Varni Holidays" height="38" style="height: 38px; width: auto; max-width: 170px; display: block; border: 0;" />
+              <img src="https://www.varnitours.com/logo.png" alt="Varni Holidays" height="38" style="height: 38px; width: auto; max-width: 170px; display: block; border: 0;" />
             </div>
             <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; color: #E9B95E; margin-top: 4px;">YOUR GATEWAY TO JOYFUL HOLIDAYS • ANAND, GUJARAT</div>
           </td>

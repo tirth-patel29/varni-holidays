@@ -12,6 +12,7 @@ import {
   createQuotationRevisionAction,
   duplicateQuotationAction,
   sendQuotationEmailAction,
+  sendQuotationWhatsAppPdfAction,
 } from '@/app/actions/quotations';
 import {
   FileText,
@@ -67,6 +68,7 @@ export default function QuotationDetailsPage() {
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [attachmentNotice, setAttachmentNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [whatsappNotice, setWhatsappNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [whatsappSending, setWhatsappSending] = useState(false);
 
   // PDF Preview Modal State
   const [showPdfModal, setShowPdfModal] = useState(false);
@@ -266,47 +268,40 @@ export default function QuotationDetailsPage() {
     }
   };
 
-  const handleShareWhatsApp = () => {
+  const handleShareWhatsApp = async () => {
     setWhatsappNotice(null);
     const rawPhone = (c?.phoneNumber || q.customerPhone || '').replace(/\D/g, '');
     if (!rawPhone || rawPhone.length < 8) {
       setWhatsappNotice({
         type: 'error',
-        text: 'WhatsApp share failed: Valid customer phone number is missing.',
+        text: 'WhatsApp PDF send failed: Valid customer phone number is missing.',
       });
       return;
     }
-    const cleanPhone = rawPhone.length === 10 ? `91${rawPhone}` : rawPhone;
-    const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
-    const tokenQuery = data?.publicAccessToken ? `?token=${encodeURIComponent(data.publicAccessToken)}` : '';
-    const proposalLink = `${baseUrl}/quotation/${q.id}${tokenQuery}`;
 
-    let msg = `Namaste ${c?.fullName || 'Valued Guest'} Ji,\n\n`;
-    if (isFlight && flightDetails) {
-      msg += `*Varni Holidays — Flight Quotation (${q.quotationNumber})*\n`;
-      msg += `Route / Title: ${q.title}\n`;
-      msg += `Passengers: ${flightDetails.adultsCount} Adult(s)${
-        flightDetails.childrenCount > 0 ? `, ${flightDetails.childrenCount} Child(ren)` : ''
-      }${flightDetails.infantsCount > 0 ? `, ${flightDetails.infantsCount} Infant(s)` : ''}\n\n`;
-      flightDetails.options.forEach((opt: any, idx: number) => {
-        const isRec = opt.isRecommended || flightDetails.recommendedOptionId === opt.id;
-        msg += `*${opt.optionLabel || `Option ${idx + 1}`}*${isRec ? ' (Recommended)' : ''}: ${flightCurrency} ${Number(opt.pricing.totalAmountInr || 0).toLocaleString('en-IN')}\n`;
+    setWhatsappSending(true);
+    try {
+      const res = await sendQuotationWhatsAppPdfAction(q.id);
+      if (res.success) {
+        setWhatsappNotice({
+          type: 'success',
+          text: `Quotation PDF (${res.filename}) sent to +${res.recipientPhone} via WhatsApp.`,
+        });
+        await loadData();
+      } else {
+        setWhatsappNotice({
+          type: 'error',
+          text: res.error || 'Failed to send quotation PDF via WhatsApp. Please retry.',
+        });
+      }
+    } catch (err: any) {
+      setWhatsappNotice({
+        type: 'error',
+        text: err?.message || 'Unexpected error sending quotation PDF via WhatsApp.',
       });
-      msg += `\nValid Until: ${new Date(q.validUntil).toLocaleDateString('en-IN')}\n`;
-      msg += `View Full Details & PDF: ${proposalLink}`;
-    } else {
-      msg += `*Varni Holidays — Official Travel Quotation (${q.quotationNumber})*\n`;
-      msg += `Proposal: ${q.title}\n`;
-      msg += `Total Investment: INR ${Number(q.totalAmountInr || 0).toLocaleString('en-IN')}\n`;
-      msg += `View Full Proposal: ${proposalLink}`;
+    } finally {
+      setWhatsappSending(false);
     }
-
-    const url = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
-    setWhatsappNotice({
-      type: 'success',
-      text: `Opened WhatsApp share for +${cleanPhone}.`,
-    });
   };
 
   return (
@@ -350,10 +345,11 @@ export default function QuotationDetailsPage() {
 
             <button
               onClick={handleShareWhatsApp}
-              className="px-3 py-1.5 bg-[#25D366] hover:bg-[#20ba59] text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 shadow-xs"
+              disabled={whatsappSending}
+              className="px-3 py-1.5 bg-[#25D366] hover:bg-[#20ba59] disabled:opacity-60 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 shadow-xs"
             >
               <MessageSquare size={13} />
-              <span>Share WhatsApp</span>
+              <span>{whatsappSending ? 'Sending PDF...' : 'Send PDF via WhatsApp'}</span>
             </button>
 
             <button
