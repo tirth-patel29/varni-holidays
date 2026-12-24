@@ -10,6 +10,9 @@ import {
   uploadVisaDocumentAction,
   verifyVisaDocumentAction,
   sendVisaEmailAction,
+  convertLeadToVisaDossierAction,
+  assignVisaCounselorAction,
+  getActiveVisaCounselorsAction,
 } from '@/app/actions/visa';
 import {
   VisaApplicationRecord,
@@ -65,6 +68,10 @@ export default function VisaApplicationDetailPage() {
 
   // Data State
   const [app, setApp] = useState<VisaApplicationRecord | null>(null);
+  const [isDossier, setIsDossier] = useState<boolean>(true);
+  const [convertingDossier, setConvertingDossier] = useState<boolean>(false);
+  const [counselors, setCounselors] = useState<Array<{ id: string; fullName: string; roleName: string }>>([]);
+  const [assigningCounselor, setAssigningCounselor] = useState<boolean>(false);
   const [statusHistory, setStatusHistory] = useState<VisaStatusHistoryRecord[]>([]);
   const [documents, setDocuments] = useState<VisaDocumentRecord[]>([]);
   const [communicationLogs, setCommunicationLogs] = useState<VisaCommunicationLogRecord[]>([]);
@@ -135,6 +142,7 @@ export default function VisaApplicationDetailPage() {
       const res = await getVisaApplicationDetailsAction(applicationId);
       if (res.success && res.application) {
         setApp(res.application);
+        setIsDossier((res as any).isDossier !== false);
         setStatusHistory(res.statusHistory || []);
         setDocuments(res.documents || []);
         setCommunicationLogs(res.communicationLogs || []);
@@ -159,6 +167,56 @@ export default function VisaApplicationDetailPage() {
   useEffect(() => {
     loadDossier();
   }, [applicationId]);
+
+  useEffect(() => {
+    getActiveVisaCounselorsAction().then((res) => {
+      if (res.success && res.counselors) {
+        setCounselors(res.counselors);
+      }
+    });
+  }, []);
+
+  const handleConvertToDossier = async () => {
+    if (!app) return;
+    setConvertingDossier(true);
+    try {
+      const res = await convertLeadToVisaDossierAction(app.leadId || app.id);
+      if (res.success && res.application) {
+        setFeedback({
+          type: 'success',
+          text: `Enquiry converted to official Visa Dossier ${res.application.applicationReference}.`,
+        });
+        router.replace(`/admin/communications/visa/${res.application.id}`);
+      } else {
+        setFeedback({ type: 'error', text: res.error || 'Failed to convert enquiry to dossier.' });
+      }
+    } catch (err: any) {
+      setFeedback({ type: 'error', text: err.message || 'Conversion failed.' });
+    } finally {
+      setConvertingDossier(false);
+    }
+  };
+
+  const handleAssignCounselor = async (newCounselorId: string) => {
+    if (!app) return;
+    setAssigningCounselor(true);
+    try {
+      const res = await assignVisaCounselorAction(app.id, newCounselorId || null);
+      if (res.success) {
+        setFeedback({
+          type: 'success',
+          text: `Assigned Visa Counselor updated to ${res.assignedUserName}.`,
+        });
+        await loadDossier();
+      } else {
+        setFeedback({ type: 'error', text: res.error || 'Failed to assign counselor.' });
+      }
+    } catch (err: any) {
+      setFeedback({ type: 'error', text: err.message || 'Assignment failed.' });
+    } finally {
+      setAssigningCounselor(false);
+    }
+  };
 
   // When email modal opens or template changes, re-render preview
   useEffect(() => {
@@ -466,6 +524,28 @@ export default function VisaApplicationDetailPage() {
           </div>
         )}
 
+        {/* Enquiry-to-Dossier Conversion Banner */}
+        {!isDossier && (
+          <div className="p-4 bg-[#FFFBEB] border border-[#FDE68A] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-[#92400E]">
+              <span className="font-bold uppercase tracking-wider font-mono block text-[10px] mb-0.5">
+                Visa Enquiry (Not Yet Registered as Dossier)
+              </span>
+              <span>
+                This enquiry came from Quick Actions / Website. Convert it to an official Visa Dossier to track documents, consular submissions, and emails—or updating status/uploading a document will convert it automatically.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleConvertToDossier}
+              disabled={convertingDossier}
+              className="px-4 py-2 bg-[#153650] hover:bg-[#24689B] text-[#FFFFFF] text-xs font-bold rounded-none whitespace-nowrap transition-colors"
+            >
+              {convertingDossier ? 'Converting...' : 'Convert to Visa Dossier'}
+            </button>
+          </div>
+        )}
+
         {/* Top Header Card */}
         <div className="bg-[#FFFFFF] border border-[#E5E8ED] p-5 sm:p-6 rounded-none shadow-xs">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[#E5E8ED]">
@@ -490,7 +570,27 @@ export default function VisaApplicationDetailPage() {
                   </>
                 )}
                 <span>•</span>
-                <span>Officer: {app.assignedUserName || 'Ananya Joshi'}</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span>Counselor:</span>
+                  <select
+                    value={app.assignedUserId || ''}
+                    disabled={assigningCounselor}
+                    onChange={(e) => handleAssignCounselor(e.target.value)}
+                    className="h-7 px-2 bg-[#F8FAFC] border border-[#E5E8ED] text-xs font-semibold text-[#153650] rounded-none focus:outline-none focus:border-[#24689B]"
+                  >
+                    <option value="">Unassigned</option>
+                    {app.assignedUserId && !counselors.some((c) => c.id === app.assignedUserId) && (
+                      <option value={app.assignedUserId}>
+                        {app.assignedUserName || 'Previously Assigned'} (Inactive)
+                      </option>
+                    )}
+                    {counselors.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.fullName} ({c.roleName})
+                      </option>
+                    ))}
+                  </select>
+                </span>
               </div>
             </div>
 

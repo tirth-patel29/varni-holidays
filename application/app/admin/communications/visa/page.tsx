@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { Breadcrumbs } from '@/components/admin/Breadcrumbs';
-import { getVisaDashboardAction } from '@/app/actions/visa';
+import { getVisaDashboardAction, getActiveVisaCounselorsAction } from '@/app/actions/visa';
 import { VisaApplicationRecord, VisaApplicationStatusCode } from '@/lib/crm/types';
 import {
   FileText,
@@ -102,6 +102,16 @@ export default function VisaDashboardPage() {
   const [search, setSearch] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<VisaApplicationStatusCode | 'ALL'>('ALL');
   const [selectedCountry, setSelectedCountry] = useState<string>('ALL');
+  const [selectedCounselor, setSelectedCounselor] = useState<string>('ALL');
+  const [counselors, setCounselors] = useState<Array<{ id: string; fullName: string; roleName: string }>>([]);
+
+  useEffect(() => {
+    getActiveVisaCounselorsAction().then((res) => {
+      if (res.success && res.counselors) {
+        setCounselors(res.counselors);
+      }
+    });
+  }, []);
 
   const loadData = async () => {
     setLoading(true);
@@ -109,6 +119,7 @@ export default function VisaDashboardPage() {
       const res = await getVisaDashboardAction({
         status: selectedStatus === 'ALL' ? undefined : selectedStatus,
         country: selectedCountry === 'ALL' ? undefined : selectedCountry,
+        assignedUserId: selectedCounselor === 'ALL' ? undefined : selectedCounselor,
         search: search.trim() || undefined,
       });
 
@@ -125,7 +136,7 @@ export default function VisaDashboardPage() {
 
   useEffect(() => {
     loadData();
-  }, [selectedStatus, selectedCountry]);
+  }, [selectedStatus, selectedCountry, selectedCounselor]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -284,11 +295,27 @@ export default function VisaDashboardPage() {
               </select>
             )}
 
-            {(selectedStatus !== 'ALL' || selectedCountry !== 'ALL' || search) && (
+            {counselors.length > 0 && (
+              <select
+                value={selectedCounselor}
+                onChange={(e) => setSelectedCounselor(e.target.value)}
+                className="h-9 px-3 bg-[#F8FAFC] border border-[#E5E8ED] text-xs text-[#172B45] font-medium rounded-none focus:outline-none focus:border-[#24689B]"
+              >
+                <option value="ALL">All Counselors</option>
+                {counselors.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.fullName}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {(selectedStatus !== 'ALL' || selectedCountry !== 'ALL' || selectedCounselor !== 'ALL' || search) && (
               <button
                 onClick={() => {
                   setSelectedStatus('ALL');
                   setSelectedCountry('ALL');
+                  setSelectedCounselor('ALL');
                   setSearch('');
                 }}
                 className="h-9 px-2.5 text-xs text-[#718096] hover:text-[#D54747] font-semibold underline"
@@ -305,11 +332,11 @@ export default function VisaDashboardPage() {
             <div className="flex items-center gap-2">
               <FileText size={15} className="text-[#24689B]" />
               <span className="text-xs font-bold text-[#153650] uppercase tracking-wider font-mono">
-                Registered Visa Dossiers ({applications.length})
+                Visa Inquiries &amp; Registered Dossiers ({applications.length})
               </span>
             </div>
             <span className="text-[11px] text-[#718096]">
-              Showing real-time applications
+              Dossiers: {stats?.dossierCount ?? 0} • Enquiries: {stats?.enquiryCount ?? 0}
             </span>
           </div>
 
@@ -358,12 +385,23 @@ export default function VisaDashboardPage() {
                     return (
                       <tr key={app.id} className="hover:bg-[#F8FAFC] transition-colors">
                         <td className="py-3 px-4">
-                          <Link
-                            href={`/admin/communications/visa/${app.id}`}
-                            className="font-mono font-bold text-[#153650] hover:text-[#24689B] hover:underline block"
-                          >
-                            {app.applicationReference}
-                          </Link>
+                          <div className="flex items-center gap-1.5">
+                            <Link
+                              href={`/admin/communications/visa/${app.id}`}
+                              className="font-mono font-bold text-[#153650] hover:text-[#24689B] hover:underline block"
+                            >
+                              {app.applicationReference}
+                            </Link>
+                            <span
+                              className={`text-[9px] font-mono uppercase px-1.5 py-0.5 border ${
+                                (app as any).isDossier === false
+                                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                  : 'bg-slate-50 text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              {(app as any).isDossier === false ? 'Enquiry' : 'Dossier'}
+                            </span>
+                          </div>
                           {app.officialReferenceNo && (
                             <span className="text-[10px] font-mono text-[#718096] block">
                               Portal: {app.officialReferenceNo}
@@ -401,9 +439,11 @@ export default function VisaDashboardPage() {
                         <td className="py-3 px-4">
                           <div className="font-medium text-[#153650] flex items-center gap-1">
                             <User size={12} className="text-[#A0AEC0]" />
-                            <span>{app.assignedUserName || 'Ananya Joshi'}</span>
+                            <span>{app.assignedUserName || 'Unassigned'}</span>
                           </div>
-                          <div className="text-[10px] text-[#718096]">{app.assignedUserPhone}</div>
+                          {app.assignedUserPhone && (
+                            <div className="text-[10px] text-[#718096]">{app.assignedUserPhone}</div>
+                          )}
                         </td>
 
                         <td className="py-3 px-4 font-mono text-[11px] text-[#718096]">

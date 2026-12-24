@@ -1,12 +1,16 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Breadcrumbs } from '@/components/admin/Breadcrumbs';
-import { createVisaApplicationAction, searchCustomersForVisaAction, sendVisaEmailAction } from '@/app/actions/visa';
+import {
+  createVisaApplicationAction,
+  searchCustomersForVisaAction,
+  sendVisaEmailAction,
+  getActiveVisaCounselorsAction,
+} from '@/app/actions/visa';
 import { VISA_COUNTRIES, VISA_CATEGORIES } from '@/lib/config/visa-options';
-import { DEFAULT_USERS } from '@/lib/auth/session';
 import {
   FileText,
   User,
@@ -35,7 +39,9 @@ export default function CreateVisaApplicationPage() {
   const [travelPlannedDate, setTravelPlannedDate] = useState('');
   const [stayDurationDays, setStayDurationDays] = useState(15);
   const [officialReferenceNo, setOfficialReferenceNo] = useState('');
-  const [assignedUserId, setAssignedUserId] = useState('usr-ananya-joshi-visa');
+  const [assignedUserId, setAssignedUserId] = useState('');
+  const [counselors, setCounselors] = useState<Array<{ id: string; fullName: string; roleName: string }>>([]);
+  const [loadingCounselors, setLoadingCounselors] = useState(true);
   const [internalNotes, setInternalNotes] = useState('');
   const [specialInstructions, setSpecialInstructions] = useState('');
   const [sendInquiryEmail, setSendInquiryEmail] = useState(true);
@@ -44,30 +50,61 @@ export default function CreateVisaApplicationPage() {
   const [customerSearchQuery, setCustomerSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [hasSearched, setHasSearched] = useState(false);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    setLoadingCounselors(true);
+    getActiveVisaCounselorsAction()
+      .then((res) => {
+        if (res.success && res.counselors) {
+          setCounselors(res.counselors);
+          if (res.counselors.length > 0) {
+            setAssignedUserId((prev) => prev || res.counselors[0].id);
+          }
+        }
+      })
+      .finally(() => setLoadingCounselors(false));
+  }, []);
 
   // Submitting State
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const handleCustomerSearch = async (val: string) => {
+  const handleCustomerSearch = (val: string) => {
     setCustomerSearchQuery(val);
+    setSearchError(null);
+    if (searchDebounceRef.current) {
+      clearTimeout(searchDebounceRef.current);
+    }
+
     if (val.trim().length < 2) {
       setSearchResults([]);
+      setHasSearched(false);
+      setSearching(false);
       return;
     }
 
     setSearching(true);
-    try {
-      const res = await searchCustomersForVisaAction(val);
-      if (res.success) {
-        setSearchResults(res.customers || []);
+    searchDebounceRef.current = setTimeout(async () => {
+      try {
+        const res = await searchCustomersForVisaAction(val);
+        if (res.success) {
+          setSearchResults(res.customers || []);
+          setHasSearched(true);
+        } else {
+          setSearchResults([]);
+          setSearchError((res as any).error || 'Unable to search customers.');
+        }
+      } catch {
+        setSearchResults([]);
+        setSearchError('Customer search failed. Please try again.');
+      } finally {
+        setSearching(false);
       }
-    } catch {
-      setSearchResults([]);
-    } finally {
-      setSearching(false);
-    }
+    }, 280);
   };
 
   const handleSelectCustomer = (c: any) => {
@@ -76,6 +113,7 @@ export default function CreateVisaApplicationPage() {
     setCustomerEmail(c.email || '');
     setCustomerPhone(c.phone || '');
     setSearchResults([]);
+    setHasSearched(false);
     setCustomerSearchQuery('');
   };
 
@@ -214,19 +252,46 @@ export default function CreateVisaApplicationPage() {
 
             {/* Quick Customer Search Autocomplete */}
             <div className="relative">
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-[#718096] mb-1">
-                Search Existing Customer (Optional)
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#718096]">
+                  Search Existing Customer (Optional)
+                </label>
+                {selectedCustomerId && (
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-bold text-[#166534] bg-[#F0FDF4] border border-[#BBF7D0] px-2 py-0.5">
+                    <span>Linked CRM Customer</span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCustomerId(null)}
+                      className="underline text-[#153650] hover:text-[#D54747]"
+                    >
+                      Unlink
+                    </button>
+                  </span>
+                )}
+              </div>
               <div className="relative">
                 <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#A0AEC0]" />
                 <input
                   type="text"
-                  placeholder="Type name, phone, or email to auto-fill..."
+                  placeholder="Type name, phone, or email (min 2 chars) to auto-fill..."
                   value={customerSearchQuery}
                   onChange={(e) => handleCustomerSearch(e.target.value)}
-                  className="w-full h-9 pl-9 pr-3 bg-[#F8FAFC] border border-[#E5E8ED] text-xs text-[#172B45] rounded-none focus:outline-none focus:bg-[#FFFFFF] focus:border-[#24689B]"
+                  className="w-full h-9 pl-9 pr-9 bg-[#F8FAFC] border border-[#E5E8ED] text-xs text-[#172B45] rounded-none focus:outline-none focus:bg-[#FFFFFF] focus:border-[#24689B]"
                 />
+                {searching && (
+                  <RotateCw size={13} className="animate-spin absolute right-3 top-1/2 -translate-y-1/2 text-[#24689B]" />
+                )}
               </div>
+
+              {searchError && (
+                <div className="mt-1 text-[11px] text-[#D54747] font-medium">{searchError}</div>
+              )}
+
+              {!searching && hasSearched && customerSearchQuery.trim().length >= 2 && searchResults.length === 0 && !searchError && (
+                <div className="mt-1 p-2.5 bg-[#F8FAFC] border border-[#E5E8ED] text-[11px] text-[#718096]">
+                  No matching customer found for &ldquo;{customerSearchQuery.trim()}&rdquo;. You can enter customer details manually below.
+                </div>
+              )}
 
               {searchResults.length > 0 && (
                 <div className="absolute z-20 left-0 right-0 mt-1 bg-[#FFFFFF] border border-[#E5E8ED] shadow-md max-h-48 overflow-y-auto crm-scrollbar">
@@ -433,13 +498,20 @@ export default function CreateVisaApplicationPage() {
                 <select
                   value={assignedUserId}
                   onChange={(e) => setAssignedUserId(e.target.value)}
+                  disabled={loadingCounselors}
                   className="w-full h-9 px-3 bg-[#F8FAFC] border border-[#E5E8ED] text-xs text-[#172B45] font-semibold rounded-none focus:outline-none focus:border-[#24689B]"
                 >
-                  {DEFAULT_USERS.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.fullName} ({u.role.replace('_', ' ')})
-                    </option>
-                  ))}
+                  {loadingCounselors ? (
+                    <option value="">Loading active counselors...</option>
+                  ) : counselors.length === 0 ? (
+                    <option value="">No active counselors found</option>
+                  ) : (
+                    counselors.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.fullName} — {u.roleName}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
 

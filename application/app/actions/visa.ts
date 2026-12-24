@@ -2,7 +2,7 @@
 
 import fs from 'fs';
 import path from 'path';
-import { crmRepo } from '@/lib/crm/store';
+import crypto from 'crypto';
 import {
   VisaApplicationRecord,
   VisaApplicationStatusCode,
@@ -12,12 +12,250 @@ import { VISA_EMAIL_TEMPLATES, renderVisaEmail } from '@/lib/visa/templates';
 import { sendCustomerEmail } from '@/lib/integrations/email-service';
 import { prisma } from '@/lib/prisma';
 import { getSessionUser, hasPermission, requirePermission } from '@/lib/auth/rbac';
+import { PipelineStage, VisaApplicationStatus, VisaCategory } from '@prisma/client';
 
 // Secure Document Vault Root
 const isServerless = Boolean(
   process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT
 );
 const VAULT_ROOT = isServerless ? path.join('/tmp', 'varni_vault') : path.join(process.cwd(), 'data', 'vault');
+
+function mapLeadStageToVisaAppStatus(stage?: string | null): VisaApplicationStatusCode {
+  switch ((stage || 'NEW').toUpperCase()) {
+    case 'CONTACTED':
+    case 'NEGOTIATION':
+      return 'UNDER_PROCESSING';
+    case 'QUOTED':
+      return 'FILE_SUBMITTED';
+    case 'WON':
+    case 'CONVERTED':
+      return 'VISA_APPROVED';
+    case 'LOST':
+    case 'CLOSED':
+      return 'VISA_REJECTED';
+    default:
+      return 'INQUIRY_RECEIVED';
+  }
+}
+
+function mapVisaAppStatusToLeadStage(status: VisaApplicationStatusCode): PipelineStage {
+  switch (status) {
+    case 'INQUIRY_RECEIVED':
+      return 'NEW';
+    case 'DOCUMENTS_RECEIVED':
+    case 'DOCUMENTS_UNDER_REVIEW':
+    case 'UNDER_PROCESSING':
+    case 'ADDITIONAL_INFORMATION_REQUIRED':
+      return 'CONTACTED';
+    case 'FILE_SUBMITTED':
+      return 'QUOTED';
+    case 'VISA_APPROVED':
+    case 'COMPLETED':
+      return 'WON';
+    case 'VISA_REJECTED':
+      return 'LOST';
+    default:
+      return 'NEW';
+  }
+}
+
+function normalizePhoneDigits(raw: string): string {
+  const d = (raw || '').replace(/\D/g, '');
+  if (!d) return '';
+  if (d.length === 10) return `+91${d}`;
+  if (d.startsWith('91') && d.length === 12) return `+${d}`;
+  return `+${d}`;
+}
+
+function toVisaCategoryEnum(cat?: string | null): VisaCategory {
+  const up = (cat || 'TOURIST').toUpperCase();
+  if (up === 'BUSINESS' || up === 'TRANSIT' || up === 'STUDENT' || up === 'WORK' || up === 'OTHER') {
+    return up;
+  }
+  return 'TOURIST';
+}
+
+function mapDbAppToRecord(app: any): VisaApplicationRecord & { isDossier: boolean } {
+  const customerPhone =
+    app.lead?.contactPhone ||
+    app.customer?.normalizedPhone ||
+    (app.customer ? `${app.customer.phoneCountryCode || ''}${app.customer.phoneNumber || ''}` : '');
+
+  return {
+    id: app.id,
+    isDossier: true,
+    applicationReference: app.applicationReference,
+    leadId: app.leadId || null,
+    customerId: app.customerId,
+    customerName: app.lead?.contactName || app.customer?.fullName || 'Unknown Applicant',
+    customerEmail: app.lead?.contactEmail || app.customer?.email || '',
+    customerPhone,
+    assignedUserId: app.assignedUserId || null,
+    assignedUserName: app.assignedTo?.fullName || 'Unassigned',
+    assignedUserEmail: app.assignedTo?.email || null,
+    assignedUserPhone: app.assignedTo?.phone || null,
+    destinationCountry: app.destinationCountry,
+    visaType: app.visaType,
+    visaCategory: app.visaCategory || 'TOURIST',
+    applicantCount: app.applicantCount || 1,
+    travelPlannedDate: app.travelPlannedDate ? app.travelPlannedDate.toISOString() : null,
+    stayDurationDays: app.stayDurationDays || null,
+    status: app.status as VisaApplicationStatusCode,
+    officialReferenceNo: app.officialReferenceNo || null,
+    inquiryDate: (app.inquiryDate || app.createdAt).toISOString(),
+    documentReceivedDate: app.documentReceivedDate ? app.documentReceivedDate.toISOString() : null,
+    submissionDate: app.submissionDate ? app.submissionDate.toISOString() : null,
+    decisionDate: app.decisionDate ? app.decisionDate.toISOString() : null,
+    completionDate: app.completionDate ? app.completionDate.toISOString() : null,
+    internalNotes: app.internalNotes || null,
+    specialInstructions: app.specialInstructions || null,
+    isDeleted: Boolean(app.isDeleted),
+    createdAt: app.createdAt.toISOString(),
+    updatedAt: app.updatedAt.toISOString(),
+  };
+}
+
+function mapUnconvertedLeadToRecord(lead: any): VisaApplicationRecord & { isDossier: boolean } {
+  const customerPhone =
+    lead.contactPhone ||
+    lead.customer?.normalizedPhone ||
+    (lead.customer ? `${lead.customer.phoneCountryCode || ''}${lead.customer.phoneNumber || ''}` : '');
+
+  return {
+    id: `lead-${lead.id}`,
+    isDossier: false,
+    applicationReference: lead.referenceId,
+    leadId: lead.id,
+    customerId: lead.customerId,
+    customerName: lead.contactName || lead.customer?.fullName || 'Unknown Applicant',
+    customerEmail: lead.contactEmail || lead.customer?.email || '',
+    customerPhone,
+    assignedUserId: lead.assignedUserId || null,
+    assignedUserName: lead.assignedTo?.fullName || 'Unassigned',
+    assignedUserEmail: lead.assignedTo?.email || null,
+    assignedUserPhone: lead.assignedTo?.phone || null,
+    destinationCountry: lead.visaDetail?.destinationCountry || lead.destination || 'International',
+    visaType: lead.visaDetail?.visaType || 'Tourist Visa',
+    visaCategory: lead.visaDetail?.visaCategory || 'TOURIST',
+    applicantCount: lead.visaDetail?.applicantCount || lead.passengerCount || 1,
+    travelPlannedDate: lead.visaDetail?.plannedTravelDate
+      ? lead.visaDetail.plannedTravelDate.toISOString()
+      : lead.travelStartDate
+      ? lead.travelStartDate.toISOString()
+      : null,
+    stayDurationDays: lead.visaDetail?.stayDurationDays || null,
+    status: mapLeadStageToVisaAppStatus(lead.stage),
+    officialReferenceNo: null,
+    inquiryDate: lead.createdAt.toISOString(),
+    documentReceivedDate: null,
+    submissionDate: null,
+    decisionDate: null,
+    completionDate: null,
+    internalNotes: lead.visaDetail?.specialCircumstances || lead.notes || null,
+    specialInstructions: null,
+    isDeleted: false,
+    createdAt: lead.createdAt.toISOString(),
+    updatedAt: lead.updatedAt.toISOString(),
+  };
+}
+
+async function materializeLeadToDossierTx(tx: any, leadId: string, actorId: string) {
+  const existing = await tx.visaApplication.findFirst({
+    where: { leadId, isDeleted: false },
+    include: { customer: true, assignedTo: true, lead: true },
+  });
+  if (existing) return existing;
+
+  const lead = await tx.lead.findUnique({
+    where: { id: leadId },
+    include: { customer: true, visaDetail: true },
+  });
+  if (!lead || lead.isDeleted) {
+    throw new Error('Visa enquiry record not found');
+  }
+
+  const baseRef = `VH-VIS-${lead.referenceId.replace(/^VIS-/i, '')}`;
+  const conflict = await tx.visaApplication.findUnique({ where: { applicationReference: baseRef } });
+  const appRef = conflict ? `${baseRef}-${crypto.randomBytes(2).toString('hex').toUpperCase()}` : baseRef;
+
+  const created = await tx.visaApplication.create({
+    data: {
+      applicationReference: appRef,
+      leadId: lead.id,
+      customerId: lead.customerId,
+      assignedUserId: lead.assignedUserId || actorId || null,
+      destinationCountry: lead.visaDetail?.destinationCountry || lead.destination || 'International',
+      visaType: lead.visaDetail?.visaType || 'Tourist Visa',
+      visaCategory: toVisaCategoryEnum(lead.visaDetail?.visaCategory),
+      applicantCount: lead.visaDetail?.applicantCount || lead.passengerCount || 1,
+      travelPlannedDate: lead.visaDetail?.plannedTravelDate || lead.travelStartDate || null,
+      stayDurationDays: lead.visaDetail?.stayDurationDays || null,
+      status: mapLeadStageToVisaAppStatus(lead.stage) as VisaApplicationStatus,
+      inquiryDate: lead.createdAt,
+      internalNotes: lead.visaDetail?.specialCircumstances || lead.notes || null,
+    },
+    include: { customer: true, assignedTo: true, lead: true },
+  });
+
+  await tx.visaStatusHistory.create({
+    data: {
+      visaApplicationId: created.id,
+      fromStatus: null,
+      toStatus: created.status,
+      changedByUserId: actorId,
+      notes: `Converted from Visa Enquiry (${lead.referenceId}) into official Visa Dossier.`,
+    },
+  });
+
+  await tx.leadActivity.create({
+    data: {
+      leadId: lead.id,
+      userId: actorId,
+      activityType: 'INTERNAL_NOTE',
+      summary: `Converted to Visa Dossier ${created.applicationReference}`,
+      details: `Visa dossier ${created.applicationReference} created from enquiry ${lead.referenceId}.`,
+    },
+  });
+
+  return created;
+}
+
+export async function getActiveVisaCounselorsAction() {
+  try {
+    await requirePermission('visa.view');
+    const users = await prisma.user.findMany({
+      where: {
+        isDeleted: false,
+        status: 'ACTIVE',
+      },
+      include: {
+        userRoles: {
+          include: { role: true },
+        },
+      },
+      orderBy: { fullName: 'asc' },
+    });
+
+    const counselors = users
+      .map((u) => {
+        const primaryRole = u.userRoles?.[0]?.role;
+        return {
+          id: u.id,
+          fullName: u.fullName,
+          email: u.email,
+          phone: u.phone || '',
+          roleName: primaryRole?.name || 'Staff',
+          roleCode: primaryRole?.code || 'STAFF',
+        };
+      })
+      .filter((u) => u.fullName && u.id);
+
+    return { success: true, counselors };
+  } catch (err: any) {
+    console.error('getActiveVisaCounselorsAction error:', err);
+    return { success: false, counselors: [] };
+  }
+}
 
 export async function getVisaDashboardAction(filters?: {
   status?: VisaApplicationStatusCode;
@@ -26,14 +264,113 @@ export async function getVisaDashboardAction(filters?: {
   assignedUserId?: string;
 }) {
   try {
-    await requirePermission('visa.view');
-    const applications = crmRepo.getVisaApplications(filters);
-    const stats = crmRepo.getVisaDashboardStats();
+    const actor = await requirePermission('visa.view');
+    const canViewAll =
+      actor.role === 'SUPER_ADMIN' ||
+      actor.role === 'ADMIN' ||
+      hasPermission(actor.permissions, 'leads.view.all') ||
+      hasPermission(actor.permissions, 'visa.manage');
+
+    const [dbApps, unconvertedLeads] = await Promise.all([
+      prisma.visaApplication.findMany({
+        where: {
+          isDeleted: false,
+          ...(canViewAll ? {} : { assignedUserId: actor.id }),
+        },
+        include: {
+          customer: true,
+          assignedTo: true,
+          lead: true,
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.lead.findMany({
+        where: {
+          serviceType: 'VISA',
+          isDeleted: false,
+          visaApplications: { none: { isDeleted: false } },
+          ...(canViewAll ? {} : { assignedUserId: actor.id }),
+        },
+        include: {
+          customer: true,
+          assignedTo: true,
+          visaDetail: true,
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+
+    const combined = [
+      ...dbApps.map(mapDbAppToRecord),
+      ...unconvertedLeads.map(mapUnconvertedLeadToRecord),
+    ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+    // Apply non-status filters before computing stage counters so status pills show accurate totals
+    const preStatusFiltered = combined.filter((item) => {
+      if (filters?.country && filters.country !== 'ALL') {
+        if (item.destinationCountry.toLowerCase() !== filters.country.toLowerCase()) return false;
+      }
+      if (filters?.assignedUserId && filters.assignedUserId !== 'ALL') {
+        if (item.assignedUserId !== filters.assignedUserId) return false;
+      }
+      if (filters?.search && filters.search.trim()) {
+        const q = filters.search.trim().toLowerCase();
+        const hay = [
+          item.applicationReference,
+          item.officialReferenceNo || '',
+          item.customerName,
+          item.customerPhone,
+          item.customerEmail,
+          item.destinationCountry,
+          item.visaType,
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const counts: Record<VisaApplicationStatusCode, number> = {
+      INQUIRY_RECEIVED: 0,
+      DOCUMENTS_RECEIVED: 0,
+      DOCUMENTS_UNDER_REVIEW: 0,
+      FILE_SUBMITTED: 0,
+      UNDER_PROCESSING: 0,
+      ADDITIONAL_INFORMATION_REQUIRED: 0,
+      VISA_APPROVED: 0,
+      VISA_REJECTED: 0,
+      COMPLETED: 0,
+    };
+
+    for (const item of preStatusFiltered) {
+      counts[item.status] = (counts[item.status] || 0) + 1;
+    }
+
+    const applications = filters?.status
+      ? preStatusFiltered.filter((item) => item.status === filters.status)
+      : preStatusFiltered;
+
+    const dossierCount = preStatusFiltered.filter((i) => i.isDossier).length;
+    const enquiryCount = preStatusFiltered.filter((i) => !i.isDossier).length;
 
     return {
       success: true,
       applications,
-      stats,
+      stats: {
+        total: preStatusFiltered.length,
+        dossierCount,
+        enquiryCount,
+        counts,
+        activeProcessing:
+          counts.DOCUMENTS_RECEIVED +
+          counts.DOCUMENTS_UNDER_REVIEW +
+          counts.FILE_SUBMITTED +
+          counts.UNDER_PROCESSING +
+          counts.ADDITIONAL_INFORMATION_REQUIRED,
+        approvedCount: counts.VISA_APPROVED + counts.COMPLETED,
+        recentApplications: preStatusFiltered.slice(0, 5),
+      },
     };
   } catch (err: any) {
     console.error('getVisaDashboardAction error:', err);
@@ -43,6 +380,8 @@ export async function getVisaDashboardAction(filters?: {
       applications: [],
       stats: {
         total: 0,
+        dossierCount: 0,
+        enquiryCount: 0,
         counts: {} as any,
         activeProcessing: 0,
         approvedCount: 0,
@@ -55,25 +394,231 @@ export async function getVisaDashboardAction(filters?: {
 export async function getVisaApplicationDetailsAction(id: string) {
   try {
     await requirePermission('visa.view');
-    const application = crmRepo.getVisaApplicationById(id);
-    if (!application) {
+
+    const rawLeadId = id.startsWith('lead-') ? id.slice(5) : null;
+
+    let app = !rawLeadId
+      ? await prisma.visaApplication.findFirst({
+          where: { id, isDeleted: false },
+          include: {
+            customer: true,
+            assignedTo: true,
+            lead: true,
+            statusHistory: { orderBy: { createdAt: 'desc' } },
+            documents: { orderBy: { uploadedAt: 'desc' } },
+            communicationLogs: { orderBy: { sentAt: 'desc' } },
+          },
+        })
+      : null;
+
+    if (!app && rawLeadId) {
+      app = await prisma.visaApplication.findFirst({
+        where: { leadId: rawLeadId, isDeleted: false },
+        include: {
+          customer: true,
+          assignedTo: true,
+          lead: true,
+          statusHistory: { orderBy: { createdAt: 'desc' } },
+          documents: { orderBy: { uploadedAt: 'desc' } },
+          communicationLogs: { orderBy: { sentAt: 'desc' } },
+        },
+      });
+    }
+
+    if (app) {
+      const userIds = Array.from(
+        new Set(app.statusHistory.map((h) => h.changedByUserId).filter(Boolean) as string[])
+      );
+      const users = userIds.length
+        ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, fullName: true } })
+        : [];
+      const userMap = new Map(users.map((u) => [u.id, u.fullName]));
+
+      return {
+        success: true,
+        isDossier: true,
+        application: mapDbAppToRecord(app),
+        statusHistory: app.statusHistory.map((h) => ({
+          id: h.id,
+          visaApplicationId: h.visaApplicationId,
+          fromStatus: h.fromStatus as VisaApplicationStatusCode | null,
+          toStatus: h.toStatus as VisaApplicationStatusCode,
+          changedByUserId: h.changedByUserId || '',
+          changedByName: h.changedByName || (h.changedByUserId && userMap.get(h.changedByUserId)) || 'System',
+          notes: h.notes || undefined,
+          changedAt: h.createdAt.toISOString(),
+          createdAt: h.createdAt.toISOString(),
+        })),
+        documents: app.documents.map((d) => ({
+          id: d.id,
+          visaApplicationId: d.visaApplicationId,
+          documentType: d.documentType as VisaDocumentRecord['documentType'],
+          fileName: d.fileName,
+          fileSize: d.fileSize || 0,
+          mimeType: d.mimeType || 'application/pdf',
+          fileDataUrl: d.fileDataUrl || undefined,
+          isVerified: d.isVerified,
+          verifiedAt: d.verifiedAt ? d.verifiedAt.toISOString() : null,
+          uploadedByUserId: d.uploadedByUserId || '',
+          uploadedByName: 'Staff',
+          uploadedAt: d.uploadedAt.toISOString(),
+        })),
+        communicationLogs: app.communicationLogs.map((l) => ({
+          id: l.id,
+          visaApplicationId: l.visaApplicationId,
+          applicationReference: app!.applicationReference,
+          templateCode: l.templateCode || '',
+          recipientEmail: l.recipientEmail,
+          recipientName: l.recipientName || '',
+          subject: l.subject,
+          messageHtml: l.messageHtml,
+          messageText: l.messageText || '',
+          status: l.status as any,
+          resendMessageId: l.resendMessageId,
+          errorMessage: l.errorMessage,
+          attachmentNames: l.attachmentNames || [],
+          sentByUserId: l.sentByUserId || '',
+          sentByName: l.sentByName || 'Staff',
+          sentAt: l.sentAt.toISOString(),
+        })),
+      };
+    }
+
+    // Fallback: look up unconverted VISA Lead
+    const leadIdToFind = rawLeadId || id;
+    const lead = await prisma.lead.findFirst({
+      where: { id: leadIdToFind, serviceType: 'VISA', isDeleted: false },
+      include: {
+        customer: true,
+        assignedTo: true,
+        visaDetail: true,
+        activities: {
+          include: { user: { select: { fullName: true } } },
+          orderBy: { createdAt: 'desc' },
+        },
+      },
+    });
+
+    if (!lead) {
       return { success: false, error: 'Visa application not found' };
     }
 
-    const statusHistory = crmRepo.getVisaStatusHistory(id);
-    const documents = crmRepo.getVisaDocuments(id);
-    const communicationLogs = crmRepo.getVisaCommunicationLogs(id);
-
     return {
       success: true,
-      application,
-      statusHistory,
-      documents,
-      communicationLogs,
+      isDossier: false,
+      application: mapUnconvertedLeadToRecord(lead),
+      statusHistory: lead.activities.map((act) => ({
+        id: act.id,
+        visaApplicationId: `lead-${lead.id}`,
+        fromStatus: null,
+        toStatus: mapLeadStageToVisaAppStatus(lead.stage),
+        changedByUserId: act.userId || '',
+        changedByName: act.user?.fullName || 'System',
+        notes: act.details || act.summary,
+        changedAt: act.createdAt.toISOString(),
+        createdAt: act.createdAt.toISOString(),
+      })),
+      documents: [],
+      communicationLogs: [],
     };
   } catch (err: any) {
     console.error('getVisaApplicationDetailsAction error:', err);
     return { success: false, error: err.message || 'Failed to fetch visa dossier' };
+  }
+}
+
+export async function convertLeadToVisaDossierAction(leadId: string) {
+  try {
+    const actor = await requirePermission('visa.manage');
+    const cleanLeadId = leadId.startsWith('lead-') ? leadId.slice(5) : leadId;
+
+    const dossier = await prisma.$transaction(async (tx) => {
+      return materializeLeadToDossierTx(tx, cleanLeadId, actor.id);
+    });
+
+    return {
+      success: true,
+      application: mapDbAppToRecord(dossier),
+    };
+  } catch (err: any) {
+    console.error('convertLeadToVisaDossierAction error:', err);
+    return { success: false, error: err.message || 'Failed to convert enquiry to visa dossier' };
+  }
+}
+
+export async function assignVisaCounselorAction(id: string, assignedUserId: string | null) {
+  try {
+    const actor = await requirePermission('visa.manage');
+
+    let assigneeName = 'Unassigned';
+    if (assignedUserId) {
+      const user = await prisma.user.findFirst({
+        where: { id: assignedUserId, isDeleted: false, status: 'ACTIVE' },
+        select: { id: true, fullName: true },
+      });
+      if (!user) {
+        return { success: false, error: 'Selected counselor is not active or not found.' };
+      }
+      assigneeName = user.fullName;
+    }
+
+    const rawLeadId = id.startsWith('lead-') ? id.slice(5) : null;
+
+    await prisma.$transaction(async (tx) => {
+      if (rawLeadId) {
+        const existingApp = await tx.visaApplication.findFirst({
+          where: { leadId: rawLeadId, isDeleted: false },
+        });
+        if (existingApp) {
+          await tx.visaApplication.update({
+            where: { id: existingApp.id },
+            data: { assignedUserId: assignedUserId || null },
+          });
+        }
+        await tx.lead.update({
+          where: { id: rawLeadId },
+          data: { assignedUserId: assignedUserId || null },
+        });
+        await tx.leadActivity.create({
+          data: {
+            leadId: rawLeadId,
+            userId: actor.id,
+            activityType: 'ASSIGNMENT_CHANGE',
+            summary: `Visa counselor assigned: ${assigneeName}`,
+            details: `${actor.fullName} assigned ${assigneeName} to this visa file.`,
+          },
+        });
+      } else {
+        const app = await tx.visaApplication.findUnique({ where: { id } });
+        if (!app || app.isDeleted) throw new Error('Visa application not found');
+
+        await tx.visaApplication.update({
+          where: { id: app.id },
+          data: { assignedUserId: assignedUserId || null },
+        });
+
+        if (app.leadId) {
+          await tx.lead.update({
+            where: { id: app.leadId },
+            data: { assignedUserId: assignedUserId || null },
+          });
+          await tx.leadActivity.create({
+            data: {
+              leadId: app.leadId,
+              userId: actor.id,
+              activityType: 'ASSIGNMENT_CHANGE',
+              summary: `Visa counselor assigned: ${assigneeName}`,
+              details: `${actor.fullName} assigned ${assigneeName} to dossier ${app.applicationReference}.`,
+            },
+          });
+        }
+      }
+    });
+
+    return { success: true, assignedUserId, assignedUserName: assigneeName };
+  } catch (err: any) {
+    console.error('assignVisaCounselorAction error:', err);
+    return { success: false, error: err.message || 'Failed to assign visa counselor' };
   }
 }
 
@@ -83,41 +628,193 @@ export async function createVisaApplicationAction(
 ) {
   try {
     const actor = await requirePermission('visa.manage');
-    if (!payload.customerName || !payload.destinationCountry || !payload.visaType) {
+    if (!payload.customerName?.trim() || !payload.destinationCountry?.trim() || !payload.visaType?.trim()) {
       return { success: false, error: 'Customer name, destination country, and visa type are required.' };
     }
-
-    // Auto-create or link customer if email/phone provided
-    let customerId = payload.customerId;
-    if (!customerId && (payload.customerEmail || payload.customerPhone)) {
-      const existing = crmRepo.findCustomerByPhoneOrEmail(
-        payload.customerPhone || '',
-        payload.customerEmail || ''
-      );
-
-      if (existing) {
-        customerId = existing.id;
-      } else {
-        const createdCustomer = crmRepo.createCustomer({
-          fullName: payload.customerName,
-          phoneNumber: payload.customerPhone || '9999999999',
-          email: payload.customerEmail || '',
-        });
-        customerId = createdCustomer.id;
-      }
+    if (!payload.customerPhone?.trim()) {
+      return { success: false, error: 'Customer mobile number is required.' };
     }
 
-    const application = crmRepo.createVisaApplication(
-      {
-        ...payload,
-        customerId: customerId || 'cust-direct',
-      },
-      actor.id
-    );
+    const normalizedPhone = normalizePhoneDigits(payload.customerPhone);
+    const normalizedEmail = payload.customerEmail?.trim().toLowerCase() || null;
+
+    const created = await prisma.$transaction(async (tx) => {
+      // If converting from an existing leadId, return existing dossier if already present
+      if (payload.leadId) {
+        const existingForLead = await tx.visaApplication.findFirst({
+          where: { leadId: payload.leadId, isDeleted: false },
+          include: { customer: true, assignedTo: true, lead: true },
+        });
+        if (existingForLead) {
+          return existingForLead;
+        }
+      }
+
+      // Resolve or create Customer in PostgreSQL without overwriting existing customer details
+      let customerId = payload.customerId || '';
+      if (customerId) {
+        const found = await tx.customer.findFirst({ where: { id: customerId, isDeleted: false } });
+        if (!found) customerId = '';
+      }
+
+      if (!customerId) {
+        const existingCust = await tx.customer.findFirst({
+          where: {
+            isDeleted: false,
+            mergedIntoCustomerId: null,
+            OR: [
+              ...(normalizedPhone ? [{ normalizedPhone }] : []),
+              ...(normalizedEmail ? [{ normalizedEmail }] : []),
+            ],
+          },
+        });
+
+        if (existingCust) {
+          customerId = existingCust.id;
+        } else {
+          const digitsOnly = payload.customerPhone!.replace(/\D/g, '');
+          const local10 = digitsOnly.length > 10 ? digitsOnly.slice(-10) : digitsOnly;
+          const newCust = await tx.customer.create({
+            data: {
+              fullName: payload.customerName!.trim(),
+              email: payload.customerEmail?.trim() || null,
+              normalizedEmail,
+              phoneCountryCode: '+91',
+              phoneNumber: local10 || digitsOnly || '0000000000',
+              normalizedPhone: normalizedPhone || `+91${local10}`,
+            },
+          });
+          customerId = newCust.id;
+        }
+      }
+
+      // Prevent accidental rapid duplicate dossier creation for same customer + destination (last 2 mins)
+      if (!payload.leadId) {
+        const twoMinsAgo = new Date(Date.now() - 2 * 60 * 1000);
+        const recentDup = await tx.visaApplication.findFirst({
+          where: {
+            customerId,
+            destinationCountry: payload.destinationCountry!.trim(),
+            isDeleted: false,
+            createdAt: { gte: twoMinsAgo },
+          },
+          include: { customer: true, assignedTo: true, lead: true },
+        });
+        if (recentDup) {
+          return recentDup;
+        }
+      }
+
+      // Validate counselor ID against real active PostgreSQL users
+      let validAssignedUserId: string | null = null;
+      if (payload.assignedUserId) {
+        const u = await tx.user.findFirst({
+          where: { id: payload.assignedUserId, isDeleted: false, status: 'ACTIVE' },
+          select: { id: true },
+        });
+        if (u) validAssignedUserId = u.id;
+      }
+      if (!validAssignedUserId) {
+        const actorUser = await tx.user.findFirst({
+          where: { id: actor.id, isDeleted: false },
+          select: { id: true },
+        });
+        validAssignedUserId = actorUser?.id || null;
+      }
+
+      // Ensure a CRM Lead exists for unified enquiries visibility
+      let leadId = payload.leadId || null;
+      if (!leadId) {
+        const now = new Date();
+        const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(
+          now.getDate()
+        ).padStart(2, '0')}`;
+        const randHex = crypto.randomBytes(3).toString('hex').toUpperCase();
+        const leadRef = `VIS-${ymd}-${randHex}`;
+
+        const createdLead = await tx.lead.create({
+          data: {
+            referenceId: leadRef,
+            customerId,
+            assignedUserId: validAssignedUserId,
+            serviceType: 'VISA',
+            source: 'ADMIN_VISA_DOSSIER',
+            stage: 'NEW',
+            contactName: payload.customerName!.trim(),
+            contactEmail: payload.customerEmail?.trim() || null,
+            contactPhone: payload.customerPhone!.trim(),
+            destination: payload.destinationCountry!.trim(),
+            travelStartDate: payload.travelPlannedDate ? new Date(payload.travelPlannedDate) : null,
+            passengerCount: Number(payload.applicantCount) || 1,
+            description: payload.internalNotes?.trim() || null,
+            visaDetail: {
+              create: {
+                destinationCountry: payload.destinationCountry!.trim(),
+                visaType: payload.visaType!.trim(),
+                visaCategory: toVisaCategoryEnum(payload.visaCategory),
+                applicantCount: Number(payload.applicantCount) || 1,
+                plannedTravelDate: payload.travelPlannedDate ? new Date(payload.travelPlannedDate) : null,
+                stayDurationDays: payload.stayDurationDays ? Number(payload.stayDurationDays) : null,
+                specialCircumstances: payload.internalNotes?.trim() || null,
+              },
+            },
+          },
+        });
+        leadId = createdLead.id;
+      }
+
+      const now = new Date();
+      const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
+      const appRef = `VH-VIS-${ym}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+
+      const app = await tx.visaApplication.create({
+        data: {
+          applicationReference: appRef,
+          leadId,
+          customerId,
+          assignedUserId: validAssignedUserId,
+          destinationCountry: payload.destinationCountry!.trim(),
+          visaType: payload.visaType!.trim(),
+          visaCategory: toVisaCategoryEnum(payload.visaCategory),
+          applicantCount: Number(payload.applicantCount) || 1,
+          travelPlannedDate: payload.travelPlannedDate ? new Date(payload.travelPlannedDate) : null,
+          stayDurationDays: payload.stayDurationDays ? Number(payload.stayDurationDays) : null,
+          status: 'INQUIRY_RECEIVED',
+          officialReferenceNo: payload.officialReferenceNo?.trim() || null,
+          internalNotes: payload.internalNotes?.trim() || null,
+          specialInstructions: payload.specialInstructions?.trim() || null,
+        },
+        include: { customer: true, assignedTo: true, lead: true },
+      });
+
+      await tx.visaStatusHistory.create({
+        data: {
+          visaApplicationId: app.id,
+          fromStatus: null,
+          toStatus: 'INQUIRY_RECEIVED',
+          changedByUserId: actor.id,
+          notes: `Visa dossier ${app.applicationReference} registered by ${actor.fullName}.`,
+        },
+      });
+
+      if (leadId) {
+        await tx.leadActivity.create({
+          data: {
+            leadId,
+            userId: actor.id,
+            activityType: 'INTERNAL_NOTE',
+            summary: `Visa Dossier Registered (${app.applicationReference})`,
+            details: `${actor.fullName} registered Visa Dossier ${app.applicationReference} for ${app.destinationCountry}.`,
+          },
+        });
+      }
+
+      return app;
+    });
 
     return {
       success: true,
-      application,
+      application: mapDbAppToRecord(created),
     };
   } catch (err: any) {
     console.error('createVisaApplicationAction error:', err);
@@ -134,14 +831,74 @@ export async function updateVisaStatusAction(
 ) {
   try {
     const actor = await requirePermission('visa.manage');
-    const updated = crmRepo.updateVisaApplicationStatus(id, newStatus, actor.id, notes, officialRef);
-    if (!updated) {
-      return { success: false, error: 'Visa application not found' };
-    }
+    const rawLeadId = id.startsWith('lead-') ? id.slice(5) : null;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      let existingApp = rawLeadId
+        ? await materializeLeadToDossierTx(tx, rawLeadId, actor.id)
+        : await tx.visaApplication.findFirst({
+            where: { id, isDeleted: false },
+            include: { customer: true, assignedTo: true, lead: true },
+          });
+
+      if (!existingApp) {
+        throw new Error('Visa application not found');
+      }
+
+      const prevStatus = existingApp.status as VisaApplicationStatus;
+      const now = new Date();
+
+      const app = await tx.visaApplication.update({
+        where: { id: existingApp.id },
+        data: {
+          status: newStatus as VisaApplicationStatus,
+          ...(officialRef !== undefined && officialRef.trim() ? { officialReferenceNo: officialRef.trim() } : {}),
+          ...(notes && notes.trim() ? { internalNotes: notes.trim() } : {}),
+          ...(newStatus === 'DOCUMENTS_RECEIVED' && !existingApp.documentReceivedDate
+            ? { documentReceivedDate: now }
+            : {}),
+          ...(newStatus === 'FILE_SUBMITTED' && !existingApp.submissionDate ? { submissionDate: now } : {}),
+          ...((newStatus === 'VISA_APPROVED' || newStatus === 'VISA_REJECTED') && !existingApp.decisionDate
+            ? { decisionDate: now }
+            : {}),
+          ...(newStatus === 'COMPLETED' && !existingApp.completionDate ? { completionDate: now } : {}),
+        },
+        include: { customer: true, assignedTo: true, lead: true },
+      });
+
+      await tx.visaStatusHistory.create({
+        data: {
+          visaApplicationId: app.id,
+          fromStatus: prevStatus,
+          toStatus: newStatus as VisaApplicationStatus,
+          changedByUserId: actor.id,
+          notes: notes?.trim() || `Status updated from ${prevStatus} to ${newStatus} by ${actor.fullName}.`,
+        },
+      });
+
+      if (app.leadId) {
+        const nextLeadStage = mapVisaAppStatusToLeadStage(newStatus);
+        await tx.lead.update({
+          where: { id: app.leadId },
+          data: { stage: nextLeadStage },
+        });
+        await tx.leadActivity.create({
+          data: {
+            leadId: app.leadId,
+            userId: actor.id,
+            activityType: 'STAGE_CHANGE',
+            summary: `Visa Dossier status → ${newStatus}`,
+            details: `${actor.fullName} updated Visa Dossier ${app.applicationReference} to ${newStatus} (Lead stage: ${nextLeadStage}).`,
+          },
+        });
+      }
+
+      return app;
+    });
 
     return {
       success: true,
-      application: updated,
+      application: mapDbAppToRecord(updated),
     };
   } catch (err: any) {
     console.error('updateVisaStatusAction error:', err);
@@ -151,7 +908,14 @@ export async function updateVisaStatusAction(
 
 export async function uploadVisaDocumentAction(payload: {
   visaApplicationId: string;
-  documentType: 'PASSPORT_FRONT' | 'PASSPORT_BACK' | 'PHOTO' | 'FINANCIAL_PROOF' | 'EMPLOYMENT_PROOF' | 'APPROVED_VISA' | 'OTHER';
+  documentType:
+    | 'PASSPORT_FRONT'
+    | 'PASSPORT_BACK'
+    | 'PHOTO'
+    | 'FINANCIAL_PROOF'
+    | 'EMPLOYMENT_PROOF'
+    | 'APPROVED_VISA'
+    | 'OTHER';
   fileName: string;
   fileSize?: number;
   mimeType?: string;
@@ -160,16 +924,24 @@ export async function uploadVisaDocumentAction(payload: {
 }) {
   try {
     const actor = await requirePermission('visa.manage');
-    const app = crmRepo.getVisaApplicationById(payload.visaApplicationId);
-    if (!app) {
-      return { success: false, error: 'Visa application not found' };
-    }
-
     if (!payload.fileName || !payload.fileDataUrl) {
       return { success: false, error: 'File name and file content are required' };
     }
 
-    // Compute accurate MIME type and file size
+    const rawLeadId = payload.visaApplicationId.startsWith('lead-')
+      ? payload.visaApplicationId.slice(5)
+      : null;
+
+    const app = await prisma.$transaction(async (tx) => {
+      return rawLeadId
+        ? materializeLeadToDossierTx(tx, rawLeadId, actor.id)
+        : tx.visaApplication.findFirst({ where: { id: payload.visaApplicationId, isDeleted: false } });
+    });
+
+    if (!app) {
+      return { success: false, error: 'Visa application not found' };
+    }
+
     let mimeType = payload.mimeType;
     if (!mimeType || mimeType === 'application/octet-stream') {
       const ext = path.extname(payload.fileName).toLowerCase();
@@ -189,40 +961,50 @@ export async function uploadVisaDocumentAction(payload: {
         ? payload.fileSize
         : Math.round((base64Data.length * 3) / 4);
 
-    // Save physical file copy into secure vault directory on server
-    let savedFilePath: string | undefined = undefined;
     try {
-      const appVaultDir = path.join(VAULT_ROOT, payload.visaApplicationId);
+      const appVaultDir = path.join(VAULT_ROOT, app.id);
       if (!fs.existsSync(appVaultDir)) {
         fs.mkdirSync(appVaultDir, { recursive: true });
       }
       const safeName = `${Date.now()}_${payload.fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-      savedFilePath = path.join(appVaultDir, safeName);
+      const savedFilePath = path.join(appVaultDir, safeName);
       fs.writeFileSync(savedFilePath, Buffer.from(base64Data, 'base64'));
     } catch (fsErr) {
       console.warn('[Vault Disk Storage Warning]:', fsErr);
     }
 
-    // Auto-verify approved visa uploads by authorized staff
     const isApprovedVisa = payload.documentType === 'APPROVED_VISA';
 
-    const doc = crmRepo.addVisaDocument({
-      visaApplicationId: payload.visaApplicationId,
-      documentType: payload.documentType,
-      fileName: payload.fileName,
-      fileSize: computedSize,
-      mimeType,
-      fileDataUrl: payload.fileDataUrl,
-      filePath: savedFilePath,
-      isVerified: isApprovedVisa,
-      verifiedAt: isApprovedVisa ? new Date().toISOString() : null,
-      uploadedByUserId: actor.id,
-      uploadedByName: actor.fullName,
+    const doc = await prisma.visaDocument.create({
+      data: {
+        visaApplicationId: app.id,
+        documentType: payload.documentType,
+        fileName: payload.fileName,
+        fileSize: computedSize,
+        mimeType,
+        fileDataUrl: payload.fileDataUrl,
+        isVerified: isApprovedVisa,
+        verifiedAt: isApprovedVisa ? new Date() : null,
+        uploadedByUserId: actor.id,
+      },
     });
 
     return {
       success: true,
-      document: doc,
+      document: {
+        id: doc.id,
+        visaApplicationId: doc.visaApplicationId,
+        documentType: doc.documentType as VisaDocumentRecord['documentType'],
+        fileName: doc.fileName,
+        fileSize: doc.fileSize || 0,
+        mimeType: doc.mimeType || 'application/pdf',
+        fileDataUrl: doc.fileDataUrl || undefined,
+        isVerified: doc.isVerified,
+        verifiedAt: doc.verifiedAt ? doc.verifiedAt.toISOString() : null,
+        uploadedByUserId: doc.uploadedByUserId || actor.id,
+        uploadedByName: actor.fullName,
+        uploadedAt: doc.uploadedAt.toISOString(),
+      },
     };
   } catch (err: any) {
     console.error('uploadVisaDocumentAction error:', err);
@@ -230,17 +1012,16 @@ export async function uploadVisaDocumentAction(payload: {
   }
 }
 
-export async function verifyVisaDocumentAction(
-  docId: string,
-  isVerified: boolean,
-  _actorId?: string
-) {
+export async function verifyVisaDocumentAction(docId: string, isVerified: boolean, _actorId?: string) {
   try {
-    const actor = await requirePermission('visa.manage');
-    const doc = crmRepo.verifyVisaDocument(docId, isVerified, actor.id);
-    if (!doc) {
-      return { success: false, error: 'Document not found' };
-    }
+    await requirePermission('visa.manage');
+    const doc = await prisma.visaDocument.update({
+      where: { id: docId },
+      data: {
+        isVerified,
+        verifiedAt: isVerified ? new Date() : null,
+      },
+    });
     return { success: true, document: doc };
   } catch (err: any) {
     console.error('verifyVisaDocumentAction error:', err);
@@ -260,25 +1041,36 @@ export async function sendVisaEmailAction(payload: {
 }) {
   try {
     const actor = await requirePermission('visa.manage');
-    const app = crmRepo.getVisaApplicationById(payload.applicationId);
+    const rawLeadId = payload.applicationId.startsWith('lead-') ? payload.applicationId.slice(5) : null;
+
+    const app = await prisma.$transaction(async (tx) => {
+      return rawLeadId
+        ? materializeLeadToDossierTx(tx, rawLeadId, actor.id)
+        : tx.visaApplication.findFirst({
+            where: { id: payload.applicationId, isDeleted: false },
+            include: { customer: true, assignedTo: true, lead: true },
+          });
+    });
+
     if (!app) {
       return { success: false, error: 'Visa application not found' };
     }
 
-    // Context preparation
+    const mappedApp = mapDbAppToRecord(app);
+
     const context = {
-      customer_name: app.customerName,
+      customer_name: mappedApp.customerName,
       customer_email: payload.recipientEmail,
-      customer_phone: app.customerPhone,
-      destination_country: app.destinationCountry,
-      visa_type: app.visaType,
-      application_reference: app.applicationReference,
-      official_reference: app.officialReferenceNo || 'Under Consular File Allocation',
-      inquiry_date: app.inquiryDate,
-      document_received_date: app.documentReceivedDate || app.createdAt,
-      submission_date: app.submissionDate || app.updatedAt,
-      approval_date: app.decisionDate || new Date().toISOString(),
-      decision_date: app.decisionDate || new Date().toISOString(),
+      customer_phone: mappedApp.customerPhone,
+      destination_country: mappedApp.destinationCountry,
+      visa_type: mappedApp.visaType,
+      application_reference: mappedApp.applicationReference,
+      official_reference: mappedApp.officialReferenceNo || 'Under Consular File Allocation',
+      inquiry_date: mappedApp.inquiryDate,
+      document_received_date: mappedApp.documentReceivedDate || mappedApp.createdAt,
+      submission_date: mappedApp.submissionDate || mappedApp.updatedAt,
+      approval_date: mappedApp.decisionDate || new Date().toISOString(),
+      decision_date: mappedApp.decisionDate || new Date().toISOString(),
       employee_name: actor.fullName,
       employee_email: actor.email,
       employee_phone: actor.phone || undefined,
@@ -286,14 +1078,14 @@ export async function sendVisaEmailAction(payload: {
 
     const rendered = renderVisaEmail(payload.templateCode, context, payload.customMessage);
 
-    // Attachments handling
     const attachments: Array<{ filename: string; content: string }> = [];
     const attachmentNames: string[] = [];
 
     if (payload.attachApprovedVisa) {
-      // Find verified APPROVED_VISA documents for this specific application
-      const docs = crmRepo.getVisaDocuments(app.id);
-      const approvedDocs = docs.filter((d) => d.documentType === 'APPROVED_VISA');
+      const approvedDocs = await prisma.visaDocument.findMany({
+        where: { visaApplicationId: app.id, documentType: 'APPROVED_VISA' },
+        orderBy: { uploadedAt: 'asc' },
+      });
 
       if (approvedDocs.length === 0) {
         return {
@@ -302,29 +1094,22 @@ export async function sendVisaEmailAction(payload: {
         };
       }
 
-      // Security check: verify selected document belongs to this application
-      let targetDoc: VisaDocumentRecord | undefined;
-      if (payload.selectedDocumentId) {
-        targetDoc = approvedDocs.find((d) => d.id === payload.selectedDocumentId);
-        if (!targetDoc) {
-          return {
-            success: false,
-            error: 'Selected document is not an authorized approved visa document for this dossier.',
-          };
-        }
-      } else {
-        // Default to latest approved visa document
-        targetDoc = approvedDocs[approvedDocs.length - 1];
+      const targetDoc = payload.selectedDocumentId
+        ? approvedDocs.find((d) => d.id === payload.selectedDocumentId)
+        : approvedDocs[approvedDocs.length - 1];
+
+      if (!targetDoc) {
+        return {
+          success: false,
+          error: 'Selected document is not an authorized approved visa document for this dossier.',
+        };
       }
 
-      // Retrieve binary content securely
       let base64Data = '';
       if (targetDoc.fileDataUrl) {
         base64Data = targetDoc.fileDataUrl.includes('base64,')
           ? targetDoc.fileDataUrl.split('base64,')[1]
           : targetDoc.fileDataUrl;
-      } else if (targetDoc.filePath && fs.existsSync(targetDoc.filePath)) {
-        base64Data = fs.readFileSync(targetDoc.filePath).toString('base64');
       }
 
       if (!base64Data) {
@@ -334,7 +1119,6 @@ export async function sendVisaEmailAction(payload: {
         };
       }
 
-      // Validate attachment size (< 10 MB)
       const approxBytes = Math.round((base64Data.length * 3) / 4);
       if (approxBytes > 10 * 1024 * 1024) {
         return {
@@ -344,37 +1128,36 @@ export async function sendVisaEmailAction(payload: {
       }
 
       attachments.push({
-        filename: targetDoc.fileName || `Official_Approved_Visa_${app.destinationCountry}.pdf`,
+        filename: targetDoc.fileName || `Official_Approved_Visa_${mappedApp.destinationCountry}.pdf`,
         content: base64Data,
       });
       attachmentNames.push(targetDoc.fileName);
     }
 
-    // Dispatch via Resend
     const sendResult = await sendCustomerEmail({
       to: payload.recipientEmail,
-      toName: app.customerName,
+      toName: mappedApp.customerName,
       subject: payload.subject || rendered.subject,
       customHtml: rendered.html,
       attachments: attachments.length > 0 ? attachments : undefined,
     });
 
-    // Record in communication log
-    const log = crmRepo.addVisaCommunicationLog({
-      visaApplicationId: app.id,
-      applicationReference: app.applicationReference,
-      templateCode: payload.templateCode,
-      recipientEmail: payload.recipientEmail,
-      recipientName: app.customerName,
-      subject: payload.subject || rendered.subject,
-      messageHtml: rendered.html,
-      messageText: rendered.text,
-      status: sendResult.success ? (sendResult.providerStatus === 'SIMULATED' ? 'SIMULATED' : 'SENT') : 'FAILED',
-      resendMessageId: sendResult.messageId || null,
-      errorMessage: sendResult.error || null,
-      attachmentNames,
-      sentByUserId: actor.id,
-      sentByName: actor.fullName,
+    const log = await prisma.visaCommunicationLog.create({
+      data: {
+        visaApplicationId: app.id,
+        templateCode: payload.templateCode,
+        recipientEmail: payload.recipientEmail,
+        recipientName: mappedApp.customerName,
+        subject: payload.subject || rendered.subject,
+        messageHtml: rendered.html,
+        messageText: rendered.text,
+        status: sendResult.success ? (sendResult.providerStatus === 'SIMULATED' ? 'SIMULATED' : 'SENT') : 'FAILED',
+        resendMessageId: sendResult.messageId || null,
+        errorMessage: sendResult.error || null,
+        attachmentNames,
+        sentByUserId: actor.id,
+        sentByName: actor.fullName,
+      },
     });
 
     if (!sendResult.success) {
@@ -408,20 +1191,45 @@ export async function getVisaTemplatesAction() {
 export async function searchCustomersForVisaAction(query: string) {
   try {
     await requirePermission('visa.view');
-    if (!query || query.trim().length < 2) return { success: true, customers: [] };
-    const q = query.toLowerCase().trim();
-    const customers = crmRepo.getCustomers()
-      .filter(
-        (c) =>
-          c.fullName.toLowerCase().includes(q) ||
-          (c.email && c.email.toLowerCase().includes(q)) ||
-          (c.phoneNumber && c.phoneNumber.includes(q))
-      )
-      .slice(0, 8);
+    const q = (query || '').trim();
+    if (q.length < 2) return { success: true, customers: [] };
 
-    return { success: true, customers };
+    const digits = q.replace(/\D/g, '');
+    const customers = await prisma.customer.findMany({
+      where: {
+        isDeleted: false,
+        mergedIntoCustomerId: null,
+        OR: [
+          { fullName: { contains: q, mode: 'insensitive' } },
+          { email: { contains: q, mode: 'insensitive' } },
+          { phoneNumber: { contains: q } },
+          ...(digits.length >= 3 ? [{ normalizedPhone: { contains: digits } }] : []),
+        ],
+      },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        phoneCountryCode: true,
+        phoneNumber: true,
+        normalizedPhone: true,
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: 10,
+    });
+
+    return {
+      success: true,
+      customers: customers.map((c) => ({
+        id: c.id,
+        fullName: c.fullName,
+        email: c.email || '',
+        phone: c.normalizedPhone || `${c.phoneCountryCode || '+91'}${c.phoneNumber}`,
+      })),
+    };
   } catch (err: any) {
-    return { success: false, customers: [] };
+    console.error('searchCustomersForVisaAction error:', err);
+    return { success: false, customers: [], error: err.message || 'Failed to search customers' };
   }
 }
 
