@@ -895,7 +895,7 @@ export async function getLeadsFiltered(
           segments: {
             select: { originAirport: true, destinationAirport: true, departureDate: true },
             orderBy: { segmentOrder: 'asc' },
-            take: 2,
+            take: 10,
           },
         },
       },
@@ -915,7 +915,9 @@ export async function getLeadsFiltered(
         take: 1,
       },
       quotations: {
-        select: { id: true, quotationReference: true, totalAmountInr: true, status: true },
+        where: { isDeleted: false },
+        select: { id: true, quotationReference: true, totalAmountInr: true, status: true, flightDetailsJson: true },
+        orderBy: { createdAt: 'desc' },
         take: 1,
       },
       booking: {

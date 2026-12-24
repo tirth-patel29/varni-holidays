@@ -4,6 +4,12 @@
  * without hardcoded fake defaults like "AMD -> DXB".
  */
 
+import {
+  computeCanonicalFlightRoute,
+  extractAirportIata,
+  formatAirportLabel,
+} from '@/lib/flights/route-formatter';
+
 export interface ResolvedLeadDisplay {
   routeOrDestination: string;
   origin: string | null;
@@ -100,11 +106,47 @@ export function resolveLeadDisplayDetails(lead: any): ResolvedLeadDisplay {
     const leg1 = flightSegments[0];
     const leg2 = flightSegments[1];
 
-    origin = fd?.originAirport || leg1?.originAirport || origin;
-    destination =
-      fd?.tripType === 'MULTI_CITY' && flightSegments.length > 1
-        ? flightSegments[flightSegments.length - 1]?.destinationAirport || fd?.destinationAirport || destination
-        : fd?.destinationAirport || leg1?.destinationAirport || destination;
+    // If lead has a linked quotation with full segments (e.g. legacy leads where segments weren't saved), use it as fallback
+    let fallbackQuoteSegments: any[] = [];
+    const latestQuote = Array.isArray(lead?.quotations) ? lead.quotations[0] : null;
+    const qOpts = latestQuote?.flightDetailsJson?.options;
+    if (flightSegments.length === 0 && Array.isArray(qOpts) && qOpts[0]?.segments?.length) {
+      fallbackQuoteSegments = qOpts[0].segments;
+    }
+
+    const activeSegmentsForRoute = flightSegments.length > 0 ? flightSegments : fallbackQuoteSegments;
+    const canonical =
+      activeSegmentsForRoute.length > 0
+        ? computeCanonicalFlightRoute({
+            segments: activeSegmentsForRoute,
+            tripType: fd?.tripType,
+            originFallback: fd?.originAirport || origin,
+            destinationFallback: fd?.destinationAirport || destination,
+          })
+        : null;
+
+    if (canonical) {
+      origin = canonical.originLabel || fd?.originAirport || leg1?.originAirport || origin;
+      destination = canonical.destinationLabel || fd?.destinationAirport || destination;
+      routeOrDestination =
+        canonical.onwardStops.length > 2
+          ? canonical.onwardFullRoute
+          : canonical.headlineRoute || canonical.compactRoute;
+    } else {
+      origin = fd?.originAirport || leg1?.originAirport || origin;
+      destination = fd?.destinationAirport || leg1?.destinationAirport || destination;
+      const origIata = extractAirportIata(origin);
+      const destIata = extractAirportIata(destination);
+      if (origin && destination && origIata && destIata && origIata === destIata) {
+        routeOrDestination = `${formatAirportLabel(origin, origIata)} (Round Trip)`;
+      } else if (origin && destination) {
+        routeOrDestination = `${formatAirportLabel(origin)} → ${formatAirportLabel(destination)}`;
+      } else if (destination || origin) {
+        routeOrDestination = formatAirportLabel(destination || origin);
+      } else {
+        routeOrDestination = lead?.title || 'Flight Enquiry';
+      }
+    }
 
     departureDate = toIsoDateOnly(fd?.departureDate) || leg1?.departureDate || departureDate;
     returnDate =
@@ -122,19 +164,6 @@ export function resolveLeadDisplayDetails(lead: any): ResolvedLeadDisplay {
       if (children > 0) parts.push(`${children} Child${children === 1 ? '' : 'ren'}`);
       if (infants > 0) parts.push(`${infants} Infant${infants === 1 ? '' : 's'}`);
       paxBreakdown = parts.join(', ');
-    }
-
-    if (fd?.tripType === 'MULTI_CITY' && flightSegments.length > 1) {
-      routeOrDestination = flightSegments
-        .map((s, idx) => (idx === 0 ? `${s.originAirport} → ${s.destinationAirport}` : s.destinationAirport))
-        .filter(Boolean)
-        .join(' → ');
-    } else if (origin && destination) {
-      routeOrDestination = `${origin} → ${destination}`;
-    } else if (destination || origin) {
-      routeOrDestination = destination || origin || 'Flight Enquiry';
-    } else {
-      routeOrDestination = lead?.title || 'Flight Enquiry';
     }
 
     specialRemarks = fd?.specialRequirements?.trim() || null;

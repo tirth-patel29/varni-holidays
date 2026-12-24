@@ -19,6 +19,7 @@ import autoTable from 'jspdf-autotable';
 import { COMPANY_CONTACT } from '../config/contact';
 import type { FlightQuotationDetails, FlightQuotationOption, FlightQuotationSegment } from '../crm/types';
 import { computeFlightDateDayDiff } from './pricing';
+import { computeCanonicalFlightRoute, toPdfSafeRouteText } from '../flights/route-formatter';
 
 export interface QuotationPdfData {
   quotationNumber: string;
@@ -170,7 +171,7 @@ function formatCurrency(amount: number, currency = 'INR'): string {
 }
 
 function safeText(val?: string | null, fallback = ''): string {
-  const s = (val ?? '').toString().trim();
+  const s = toPdfSafeRouteText((val ?? '').toString().trim());
   return s || fallback;
 }
 
@@ -385,7 +386,21 @@ function drawFirstPageHeader(doc: jsPDF, data: QuotationPdfData, margin: number)
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.setTextColor(...PALETTE.charcoal);
-  const subtitle = safeText(data.destination) || safeText(data.title, 'Travel Proposal');
+  let rawSubtitle = safeText(data.destination) || safeText(data.title, 'Travel Proposal');
+  if (data.quotationType === 'FLIGHT' && data.flightDetails?.options?.length) {
+    const recOpt =
+      data.flightDetails.options.find(
+        (o) => o.isRecommended || o.id === data.flightDetails?.recommendedOptionId
+      ) || data.flightDetails.options[0];
+    if (recOpt?.segments?.length) {
+      const canonical = computeCanonicalFlightRoute({
+        segments: recOpt.segments,
+        tripType: recOpt.tripType || data.flightDetails.tripType,
+      });
+      rawSubtitle = canonical.headlineRouteAscii;
+    }
+  }
+  const subtitle = safeText(rawSubtitle, 'Travel Proposal');
   const subtitleLines = doc.splitTextToSize(subtitle, contentWidth - 4);
   doc.text(subtitleLines.slice(0, 2), margin, y);
   y += Math.min(2, subtitleLines.length) * 4.8 + 1.5;
@@ -942,8 +957,13 @@ function renderFlightTemplate(doc: jsPDF, data: QuotationPdfData, startY: number
       head: [['Option', 'Airline & Route', 'Duration / Class', 'Fare Type', 'Total Fare', 'Tag']],
       body: options.map((opt, idx) => {
         const first = opt.segments[0];
-        const last = opt.segments[opt.segments.length - 1];
-        const routeStr = first && last ? `${first.originIata || first.origin} -> ${last.destinationIata || last.destination}` : '-';
+        const canonical = opt.segments.length
+          ? computeCanonicalFlightRoute({
+              segments: opt.segments,
+              tripType: opt.tripType || details.tripType,
+            })
+          : null;
+        const routeStr = canonical ? canonical.headlineRouteAscii : '-';
         const airlines = Array.from(new Set(opt.segments.map((s) => s.airlineName).filter(Boolean))).join(', ') || opt.airlineSummary || '-';
         const durStr = [opt.onwardDuration ? `Onw: ${opt.onwardDuration}` : '', opt.returnDuration ? `Ret: ${opt.returnDuration}` : ''].filter(Boolean).join(' / ') || '-';
         const clsStr = opt.fareBasis || first?.cabinClass?.replace(/_/g, ' ') || 'Economy';

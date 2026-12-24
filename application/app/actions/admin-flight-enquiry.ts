@@ -173,7 +173,8 @@ export async function createAdminFlightEnquiryAction(input: AdminFlightEnquiryIn
     const verifiedSegments = data.segments && data.segments.length > 0 ? data.segments : segments;
     const firstSeg = verifiedSegments[0];
     const lastSeg = verifiedSegments[verifiedSegments.length - 1];
-    const flightTitle = `${firstSeg.originAirport} → ${lastSeg.destinationAirport} (${data.tripType.replace('_', ' ')})`;
+    const onwardEndSeg = data.tripType === 'ROUND_TRIP' ? firstSeg : lastSeg;
+    const flightTitle = `${firstSeg.originAirport} → ${onwardEndSeg.destinationAirport} (${data.tripType.replace('_', ' ')})`;
     const paxTotal = data.adultsCount + data.childrenCount + data.infantsCount;
 
     // 30-second duplicate submission guard to prevent duplicate leads & duplicate customer emails
@@ -183,7 +184,7 @@ export async function createAdminFlightEnquiryAction(input: AdminFlightEnquiryIn
         serviceType: 'FLIGHT',
         contactPhone: submittedPhone,
         origin: firstSeg.originAirport,
-        destination: lastSeg.destinationAirport,
+        destination: onwardEndSeg.destinationAirport,
         travelStartDate: new Date(firstSeg.departureDate),
         isDeleted: false,
         createdAt: { gte: thirtySecondsAgo },
@@ -287,7 +288,7 @@ export async function createAdminFlightEnquiryAction(input: AdminFlightEnquiryIn
           assignedUserId: actor.id,
           title: flightTitle,
           origin: firstSeg.originAirport,
-          destination: lastSeg.destinationAirport,
+          destination: onwardEndSeg.destinationAirport,
           travelStartDate: new Date(firstSeg.departureDate),
           travelEndDate: data.tripType === 'ROUND_TRIP' && verifiedSegments[1] ? new Date(verifiedSegments[1].departureDate) : null,
           passengerCount: paxTotal,

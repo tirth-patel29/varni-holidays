@@ -5,6 +5,7 @@
  */
 
 import prisma from '@/lib/prisma';
+import { computeCanonicalFlightRoute } from '@/lib/flights/route-formatter';
 import { crmRepo } from '@/lib/crm/store';
 import type {
   FlightQuotationDetails,
@@ -171,12 +172,13 @@ export function normalizeFlightQuotationDetails(
     normalizedOptions.find((o) => o.isRecommended || o.id === raw.recommendedOptionId) ||
     normalizedOptions[0];
 
-  const firstSeg = recOpt?.segments?.[0];
-  const lastSeg = recOpt?.segments?.[recOpt.segments.length - 1];
-  const routeSummary =
-    firstSeg && lastSeg && firstSeg.origin && lastSeg.destination
-      ? `${firstSeg.origin} -> ${lastSeg.destination}`
-      : 'Flight Itinerary';
+  const canonical = recOpt?.segments?.length
+    ? computeCanonicalFlightRoute({
+        segments: recOpt.segments,
+        tripType: recOpt.tripType || raw.tripType,
+      })
+    : null;
+  const routeSummary = canonical ? canonical.headlineRoute : 'Flight Itinerary';
 
   const selectedOptionId =
     normalizedOptions.find((o) => o.isSelectedByCustomer)?.id || raw.selectedOptionId || null;

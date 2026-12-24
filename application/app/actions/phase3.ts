@@ -15,6 +15,7 @@ import { sendCustomerWhatsApp, buildClickToChatUrl } from '@/lib/integrations/wh
 import { revalidatePath } from 'next/cache';
 import { getSessionUser, requirePermission } from '@/lib/auth/rbac';
 import { verifyQuotationAccessToken } from '@/lib/quotations/access-token';
+import { resolveLeadDisplayDetails } from '@/lib/crm/lead-display';
 
 // ----------------------------------------------------
 // 1. QUOTATION ACTIONS (PRISMA-FIRST)
@@ -217,52 +218,239 @@ export async function convertQuotationToBookingAction(quotationId: string, _acto
 // 2. BOOKING ACTIONS (PRISMA-FIRST)
 // ----------------------------------------------------
 
+export async function getCustomerEnquiriesForBookingAction(customerId: string) {
+  try {
+    await requirePermission('bookings.create');
+    if (!customerId) return { success: true, enquiries: [] };
+
+    const leads = await prisma.lead.findMany({
+      where: {
+        customerId,
+        isDeleted: false,
+      },
+      include: {
+        assignedTo: { select: { id: true, fullName: true } },
+        flightDetail: { include: { segments: { orderBy: { segmentOrder: 'asc' } } } },
+        packageDetail: { include: { package: { select: { id: true, title: true, destination: true } } } },
+        visaDetail: true,
+        customHolidayDetail: true,
+        insuranceDetail: true,
+        quotations: {
+          where: { isDeleted: false },
+          select: { id: true, quotationReference: true, totalAmountInr: true, flightDetailsJson: true },
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 25,
+    });
+
+    const enquiries = leads.map((lead) => {
+      const resolved = resolveLeadDisplayDetails(lead);
+      return {
+        id: lead.id,
+        referenceId: lead.referenceId,
+        serviceType: lead.serviceType,
+        stage: lead.stage,
+        routeOrDestination: resolved.routeOrDestination,
+        travelStartDate: resolved.departureDate || (lead.travelStartDate ? lead.travelStartDate.toISOString().slice(0, 10) : ''),
+        travelEndDate: resolved.returnDate || (lead.travelEndDate ? lead.travelEndDate.toISOString().slice(0, 10) : ''),
+        passengerCount: resolved.totalPassengers || lead.passengerCount || 1,
+        assignedUserId: lead.assignedUserId || null,
+        assignedUserName: lead.assignedTo?.fullName || 'Unassigned',
+        contactName: lead.contactName || '',
+        contactPhone: lead.contactPhone || '',
+        contactEmail: lead.contactEmail || '',
+        createdAt: lead.createdAt.toISOString(),
+        latestQuoteAmountInr: lead.quotations?.[0]?.totalAmountInr ? Number(lead.quotations[0].totalAmountInr) : null,
+      };
+    });
+
+    return { success: true, enquiries };
+  } catch (err: any) {
+    console.error('getCustomerEnquiriesForBookingAction error:', err);
+    return { success: false, enquiries: [], error: err?.message || 'Failed to load enquiries' };
+  }
+}
+
 export async function createManualBookingAction(data: {
-  customerId: string;
-  leadId?: string;
-  serviceType: 'FLIGHT' | 'PACKAGE' | 'VISA' | 'GENERAL';
-  managedByUserId: string;
+  customerId?: string;
+  manualCustomer?: { fullName: string; phone: string; email?: string };
+  leadId?: string | null;
+  serviceType: 'FLIGHT' | 'PACKAGE' | 'VISA' | 'HOTEL' | 'GENERAL';
+  managedByUserId?: string;
   travelStartDate: string;
-  travelEndDate: string;
+  travelEndDate?: string;
   totalAmountInr: number;
   initialPaidAmountInr?: number;
+  paymentMethod?: string;
+  notes?: string;
   status?: BookingRecord['status'];
 }) {
   try {
     const staff = await requirePermission('bookings.create');
-    const bookingRef = `VH-BKG-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
     const totalAmt = Math.max(0, Number(data.totalAmountInr) || 0);
-    const paidAmt = Math.max(0, Math.min(totalAmt, Number(data.initialPaidAmountInr) || 0));
-    const balanceAmt = Math.max(0, totalAmt - paidAmt);
+    const paidAmt = Math.max(0, Number(data.initialPaidAmountInr) || 0);
 
-    const dbBooking = await prisma.booking.create({
-      data: {
-        bookingReference: bookingRef,
-        customerId: data.customerId,
-        leadId: data.leadId || null,
-        managedByUserId: staff.id,
-        status: paidAmt >= totalAmt && totalAmt > 0 ? 'CONFIRMED' : paidAmt > 0 ? 'PENDING' : 'DRAFT',
-        travelStartDate: new Date(data.travelStartDate),
-        travelEndDate: new Date(data.travelEndDate),
-        totalAmountInr: totalAmt,
-        paidAmountInr: paidAmt,
-        balanceAmountInr: balanceAmt,
-      },
+    if (totalAmt <= 0) {
+      return { success: false, error: 'Total booking amount must be greater than ₹0.' };
+    }
+    if (paidAmt > totalAmt) {
+      return {
+        success: false,
+        error: `Initial payment (₹${paidAmt.toLocaleString('en-IN')}) cannot exceed total booking amount (₹${totalAmt.toLocaleString('en-IN')}).`,
+      };
+    }
+
+    const balanceAmt = Math.max(0, totalAmt - paidAmt);
+    const bookingRef = `VH-BKG-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    const startDt = data.travelStartDate ? new Date(data.travelStartDate) : new Date();
+    const safeStart = Number.isNaN(startDt.getTime()) ? new Date() : startDt;
+    const endDt = data.travelEndDate ? new Date(data.travelEndDate) : safeStart;
+    const safeEnd = Number.isNaN(endDt.getTime()) ? safeStart : endDt;
+
+    const result = await prisma.$transaction(async (tx) => {
+      let customer = data.customerId
+        ? await tx.customer.findFirst({ where: { id: data.customerId, isDeleted: false } })
+        : null;
+
+      if (!customer && data.manualCustomer?.fullName && data.manualCustomer?.phone) {
+        const digits = data.manualCustomer.phone.replace(/\D/g, '');
+        const local10 = digits.length > 10 ? digits.slice(-10) : digits;
+        const normPhone = digits.length === 10 ? `+91${digits}` : `+${digits}`;
+        customer = await tx.customer.findFirst({
+          where: {
+            isDeleted: false,
+            mergedIntoCustomerId: null,
+            OR: [
+              ...(normPhone ? [{ normalizedPhone: normPhone }] : []),
+              ...(local10 ? [{ phoneNumber: local10 }] : []),
+            ],
+          },
+        });
+        if (!customer) {
+          customer = await tx.customer.create({
+            data: {
+              fullName: data.manualCustomer.fullName.trim(),
+              phoneCountryCode: '+91',
+              phoneNumber: local10 || digits || '0000000000',
+              normalizedPhone: normPhone || `+91${local10}`,
+              email: data.manualCustomer.email?.trim() || null,
+              normalizedEmail: data.manualCustomer.email?.trim().toLowerCase() || null,
+            },
+          });
+        }
+      }
+
+      if (!customer) {
+        throw new Error('Customer record not found. Please select or enter a valid customer.');
+      }
+
+      const linkedLead = data.leadId
+        ? await tx.lead.findFirst({ where: { id: data.leadId, isDeleted: false } })
+        : null;
+
+      const managerId = linkedLead?.assignedUserId || data.managedByUserId || staff.id;
+
+      const dbBooking = await tx.booking.create({
+        data: {
+          bookingReference: bookingRef,
+          customerId: customer.id,
+          leadId: linkedLead?.id || null,
+          managedByUserId: managerId,
+          status: paidAmt >= totalAmt ? 'CONFIRMED' : paidAmt > 0 ? 'PENDING' : 'DRAFT',
+          travelStartDate: safeStart,
+          travelEndDate: safeEnd,
+          totalAmountInr: totalAmt,
+          paidAmountInr: paidAmt,
+          balanceAmountInr: balanceAmt,
+          specialRequests: data.notes?.trim() || null,
+        },
+      });
+
+      if (paidAmt > 0) {
+        const payMethod = (data.paymentMethod || 'UPI').toUpperCase();
+        const mappedMethod =
+          payMethod === 'BANK_TRANSFER' || payMethod === 'CARD' || payMethod === 'CASH' || payMethod === 'UPI'
+            ? payMethod
+            : 'UPI';
+        await tx.paymentRecord.create({
+          data: {
+            paymentReference: `VH-PAY-${Date.now().toString().slice(-6)}`,
+            bookingId: dbBooking.id,
+            recordedByUserId: staff.id,
+            amount: paidAmt,
+            currency: 'INR',
+            paymentMethod: mappedMethod,
+            paymentStatus: 'COMPLETED',
+            receivedDate: new Date(),
+            notes: `Initial payment recorded during Quick Actions booking creation (${bookingRef}).`,
+          },
+        });
+      }
+
+      if (linkedLead) {
+        await tx.lead.update({
+          where: { id: linkedLead.id },
+          data: {
+            stage: 'WON',
+            closeReason: 'Converted / Won',
+            closedAt: new Date(),
+          },
+        });
+        await tx.leadActivity.create({
+          data: {
+            leadId: linkedLead.id,
+            userId: staff.id,
+            activityType: 'STAGE_CHANGE',
+            summary: `Booking Confirmed: ${bookingRef}`,
+            details: `${staff.fullName} created booking ${bookingRef} (Total ₹${totalAmt.toLocaleString('en-IN')}, Paid ₹${paidAmt.toLocaleString('en-IN')}) from enquiry ${linkedLead.referenceId}.`,
+          },
+        });
+      }
+
+      await tx.customerUpdate.create({
+        data: {
+          customerId: customer.id,
+          leadId: linkedLead?.id || null,
+          sentByUserId: staff.id,
+          category: 'CONFIRMATION',
+          channel: 'EMAIL',
+          subject: `Booking Created: ${bookingRef}`,
+          messageContent: `${data.serviceType} booking ${bookingRef} registered${linkedLead ? ` (linked to ${linkedLead.referenceId})` : ' (manual booking)'}. Total: ₹${totalAmt.toLocaleString('en-IN')}, Paid: ₹${paidAmt.toLocaleString('en-IN')}, Balance: ₹${balanceAmt.toLocaleString('en-IN')}.`,
+        },
+      });
+
+      return {
+        dbBooking,
+        customerName: customer.fullName,
+        customerPhone: customer.normalizedPhone || customer.phoneNumber,
+        leadReference: linkedLead?.referenceId || null,
+      };
     });
 
     revalidatePath('/employee/bookings');
     revalidatePath('/admin/bookings');
+    revalidatePath('/admin/enquiries');
+    revalidatePath('/admin/customers');
     return {
       success: true,
       booking: {
-        ...dbBooking,
-        totalAmountInr: Number(dbBooking.totalAmountInr),
-        paidAmountInr: Number(dbBooking.paidAmountInr),
-        balanceAmountInr: Number(dbBooking.balanceAmountInr),
+        ...result.dbBooking,
+        totalAmountInr: Number(result.dbBooking.totalAmountInr),
+        paidAmountInr: Number(result.dbBooking.paidAmountInr),
+        balanceAmountInr: Number(result.dbBooking.balanceAmountInr),
+        customerName: result.customerName,
+        customerPhone: result.customerPhone,
+        leadReference: result.leadReference,
+        serviceType: data.serviceType,
       },
     };
   } catch (err: any) {
-    return { success: false, error: err.message };
+    console.error('createManualBookingAction error:', err);
+    return { success: false, error: err.message || 'Failed to create booking' };
   }
 }
 

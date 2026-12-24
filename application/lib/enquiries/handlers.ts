@@ -462,7 +462,10 @@ export async function handleFlightEnquiry(
           title: flightTitle,
           description: activitySummaryDetails,
           origin: data.originAirport,
-          destination: segmentsToCreate[segmentsToCreate.length - 1]?.destinationAirport || data.destinationAirport,
+          destination:
+            data.tripType === "ROUND_TRIP"
+              ? data.destinationAirport
+              : segmentsToCreate[segmentsToCreate.length - 1]?.destinationAirport || data.destinationAirport,
           travelStartDate: new Date(data.departureDate),
           travelEndDate: effectiveEndDate,
           passengerCount: totalPax,

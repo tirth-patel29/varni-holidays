@@ -23,7 +23,11 @@ import {
 } from 'lucide-react';
 import { useCrm } from '@/components/crm/CrmContext';
 import { createFollowUpAction as createUnifiedFollowUpAction } from '@/app/actions/crm-unified';
-import { createManualBookingAction, recordPaymentAction } from '@/app/actions/phase3';
+import {
+  createManualBookingAction,
+  getCustomerEnquiriesForBookingAction,
+  recordPaymentAction,
+} from '@/app/actions/phase3';
 import { submitPackageEnquiry, submitVisaEnquiry } from '@/app/actions/enquiries';
 import { createAdminFlightEnquiryAction, AdminFlightPassengerInput } from '@/app/actions/admin-flight-enquiry';
 import CustomerQuickSearch, { QuickSearchCustomer } from '@/components/crm/CustomerQuickSearch';
@@ -237,12 +241,23 @@ export default function QuickActionModal({
   const [paymentRef, setPaymentRef] = useState('');
 
   // 4. Booking
+  const [selectedBookingCustomer, setSelectedBookingCustomer] = useState<QuickSearchCustomer | null>(null);
+  const [customerEnquiries, setCustomerEnquiries] = useState<any[]>([]);
+  const [loadingEnquiries, setLoadingEnquiries] = useState(false);
+  const [selectedBookingEnquiryId, setSelectedBookingEnquiryId] = useState<string>('MANUAL');
   const [bookingCustomerName, setBookingCustomerName] = useState('');
   const [bookingPhone, setBookingPhone] = useState('');
   const [bookingEmail, setBookingEmail] = useState('');
   const [bookingService, setBookingService] = useState<'FLIGHT' | 'PACKAGE' | 'HOTEL' | 'VISA'>('PACKAGE');
+  const [bookingRoute, setBookingRoute] = useState('');
+  const [bookingStartDate, setBookingStartDate] = useState('');
+  const [bookingEndDate, setBookingEndDate] = useState('');
+  const [bookingPaxCount, setBookingPaxCount] = useState(1);
   const [bookingTotal, setBookingTotal] = useState('');
   const [bookingPaid, setBookingPaid] = useState('');
+  const [bookingPaymentMethod, setBookingPaymentMethod] = useState<'UPI' | 'BANK_TRANSFER' | 'CARD' | 'CASH'>('UPI');
+  const [bookingNotes, setBookingNotes] = useState('');
+  const [createdBookingResult, setCreatedBookingResult] = useState<any | null>(null);
   const [bookingDates, setBookingDates] = useState('');
 
   if (!isOpen) return null;
@@ -642,35 +657,127 @@ export default function QuickActionModal({
     }
   };
 
+  const handleSelectBookingCustomer = async (c: QuickSearchCustomer | null) => {
+    setSelectedBookingCustomer(c);
+    if (!c) {
+      setCustomerEnquiries([]);
+      setSelectedBookingEnquiryId('MANUAL');
+      return;
+    }
+    setBookingCustomerName(c.fullName);
+    setBookingPhone(`${c.phoneCountryCode || '+91'} ${c.phoneNumber}`.trim());
+    setBookingEmail(c.email || '');
+    setSelectedBookingEnquiryId('MANUAL');
+    setCustomerEnquiries([]);
+    setLoadingEnquiries(true);
+    try {
+      const res = await getCustomerEnquiriesForBookingAction(c.id);
+      if (res.success && Array.isArray(res.enquiries)) {
+        setCustomerEnquiries(res.enquiries);
+      }
+    } finally {
+      setLoadingEnquiries(false);
+    }
+  };
+
+  const handleSelectBookingEnquiry = (enqId: string) => {
+    setSelectedBookingEnquiryId(enqId);
+    if (enqId === 'MANUAL') return;
+    const enq = customerEnquiries.find((e) => e.id === enqId);
+    if (!enq) return;
+
+    if (enq.contactName) setBookingCustomerName(enq.contactName);
+    if (enq.contactPhone) setBookingPhone(enq.contactPhone);
+    if (enq.contactEmail) setBookingEmail(enq.contactEmail);
+
+    const svc = enq.serviceType;
+    if (svc === 'FLIGHT' || svc === 'PACKAGE' || svc === 'VISA' || svc === 'HOTEL') {
+      setBookingService(svc);
+    }
+    setBookingRoute(enq.routeOrDestination || '');
+    setBookingStartDate(enq.travelStartDate || '');
+    setBookingEndDate(enq.travelEndDate || enq.travelStartDate || '');
+    setBookingPaxCount(enq.passengerCount || 1);
+    setBookingDates(
+      [enq.travelStartDate, enq.travelEndDate && enq.travelEndDate !== enq.travelStartDate ? enq.travelEndDate : '']
+        .filter(Boolean)
+        .join(' to ') + (enq.routeOrDestination ? ` (${enq.routeOrDestination})` : '')
+    );
+    if (enq.latestQuoteAmountInr && !bookingTotal) {
+      setBookingTotal(String(enq.latestQuoteAmountInr));
+    }
+  };
+
   // Submit Quick Booking
   const handleBookingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bookingCustomerName || !bookingPhone || !bookingTotal) {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+
+    if (!bookingCustomerName.trim() || !bookingPhone.trim() || !bookingTotal) {
       setErrorMessage('Customer Name, Phone, and Total Amount are required.');
       return;
     }
+
+    const totalNum = parseFloat(bookingTotal);
+    const paidNum = parseFloat(bookingPaid || '0');
+    if (Number.isNaN(totalNum) || totalNum <= 0) {
+      setErrorMessage('Total booking amount must be greater than ₹0.');
+      return;
+    }
+    if (Number.isNaN(paidNum) || paidNum < 0) {
+      setErrorMessage('Initial payment cannot be negative.');
+      return;
+    }
+    if (paidNum > totalNum) {
+      setErrorMessage('Initial payment cannot exceed the total booking amount.');
+      return;
+    }
+
     setLoading(true);
-    setErrorMessage(null);
     try {
-      const validService: 'FLIGHT' | 'PACKAGE' | 'VISA' | 'GENERAL' =
-        bookingService === 'FLIGHT' || bookingService === 'PACKAGE' || bookingService === 'VISA'
+      const validService: 'FLIGHT' | 'PACKAGE' | 'VISA' | 'HOTEL' | 'GENERAL' =
+        bookingService === 'FLIGHT' ||
+        bookingService === 'PACKAGE' ||
+        bookingService === 'VISA' ||
+        bookingService === 'HOTEL'
           ? bookingService
           : 'GENERAL';
 
-      await createManualBookingAction({
-        customerId: `cust_${Date.now()}`,
+      const res = await createManualBookingAction({
+        customerId: selectedBookingCustomer?.id || undefined,
+        manualCustomer: !selectedBookingCustomer
+          ? {
+              fullName: bookingCustomerName.trim(),
+              phone: bookingPhone.trim(),
+              email: bookingEmail.trim() || undefined,
+            }
+          : undefined,
+        leadId: selectedBookingEnquiryId !== 'MANUAL' ? selectedBookingEnquiryId : null,
         serviceType: validService,
         managedByUserId: currentUser.id,
-        travelStartDate: bookingDates || new Date().toISOString().slice(0, 10),
-        travelEndDate: bookingDates || new Date().toISOString().slice(0, 10),
-        totalAmountInr: parseFloat(bookingTotal),
-        initialPaidAmountInr: parseFloat(bookingPaid || '0'),
+        travelStartDate: bookingStartDate || bookingDates || new Date().toISOString().slice(0, 10),
+        travelEndDate: bookingEndDate || bookingStartDate || bookingDates || new Date().toISOString().slice(0, 10),
+        totalAmountInr: totalNum,
+        initialPaidAmountInr: paidNum,
+        paymentMethod: bookingPaymentMethod,
+        notes: [
+          bookingRoute ? `Route/Dest: ${bookingRoute}` : '',
+          bookingPaxCount ? `Pax: ${bookingPaxCount}` : '',
+          bookingNotes.trim(),
+        ]
+          .filter(Boolean)
+          .join(' | '),
       });
-      setSuccessMessage('Booking reservation created successfully!');
-      setTimeout(() => {
-        onClose();
-        router.refresh();
-      }, 1200);
+
+      if (!res?.success || !res.booking) {
+        setErrorMessage(res?.error || 'Failed to create booking.');
+        return;
+      }
+
+      setCreatedBookingResult(res.booking);
+      setSuccessMessage(`Booking ${res.booking.bookingReference} created and linked in CRM!`);
+      router.refresh();
     } catch (err: any) {
       setErrorMessage(err.message || 'Failed to create booking.');
     } finally {
@@ -1518,8 +1625,179 @@ export default function QuickActionModal({
 
           {/* TAB 2: CREATE BOOKING */}
           {activeTab === 'booking' && (
+            createdBookingResult ? (
+              <div className="space-y-4 p-4 bg-[#F0FDF4] border border-[#BBF7D0]">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-[#166534] font-bold">
+                      Booking Registered in CRM &amp; Bookings Register
+                    </div>
+                    <h3 className="text-base font-bold text-[#153650] mt-0.5">
+                      {createdBookingResult.bookingReference}
+                    </h3>
+                  </div>
+                  <span className="px-2 py-0.5 bg-[#166534] text-white text-[10px] font-mono font-bold">
+                    {createdBookingResult.status}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs bg-white p-3 border border-[#E5E8ED]">
+                  <div>
+                    <span className="text-[10px] text-[#718096] block uppercase font-mono">Customer</span>
+                    <span className="font-bold text-[#153650]">{createdBookingResult.customerName}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[#718096] block uppercase font-mono">Linked Enquiry</span>
+                    <span className="font-mono font-bold text-[#24689B]">
+                      {createdBookingResult.leadReference || 'Manual (Unlinked)'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[#718096] block uppercase font-mono">Service</span>
+                    <span className="font-bold text-[#153650]">{createdBookingResult.serviceType}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[#718096] block uppercase font-mono">Total Amount</span>
+                    <span className="font-mono font-bold text-[#153650]">
+                      ₹{Number(createdBookingResult.totalAmountInr || 0).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[#718096] block uppercase font-mono">Initial Paid</span>
+                    <span className="font-mono font-bold text-[#166534]">
+                      ₹{Number(createdBookingResult.paidAmountInr || 0).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[#718096] block uppercase font-mono">Balance Due</span>
+                    <span className="font-mono font-bold text-[#B45309]">
+                      ₹{Number(createdBookingResult.balanceAmountInr || 0).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreatedBookingResult(null);
+                      setSuccessMessage(null);
+                      setBookingTotal('');
+                      setBookingPaid('');
+                      setBookingNotes('');
+                    }}
+                    className="h-9 px-3.5 text-xs font-semibold border border-[#E5E8ED] bg-white text-[#153650] hover:bg-[#F8FAFC]"
+                  >
+                    Create Another
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetId = createdBookingResult.id;
+                      onClose();
+                      router.push(`/admin/bookings/${targetId}`);
+                    }}
+                    className="h-9 px-4 text-xs font-bold bg-[#153650] hover:bg-[#24689B] text-white inline-flex items-center gap-1.5"
+                  >
+                    <BookmarkCheck size={14} className="text-[#E9B95E]" />
+                    <span>Open Booking →</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
             <form onSubmit={handleBookingSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Step 1: Search Existing Customer */}
+              <div className="p-3 bg-[#F8FAFC] border border-[#E5E8ED] space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#24689B]">
+                    Step 1 — Search Existing Customer (Name, Mobile or Email)
+                  </span>
+                  {selectedBookingCustomer && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedBookingCustomer(null);
+                        setCustomerEnquiries([]);
+                        setSelectedBookingEnquiryId('MANUAL');
+                      }}
+                      className="text-[10px] font-bold text-[#D54747] underline"
+                    >
+                      Clear Customer
+                    </button>
+                  )}
+                </div>
+                <CustomerQuickSearch
+                  selectedCustomer={selectedBookingCustomer}
+                  onSelect={handleSelectBookingCustomer}
+                  placeholder="Search customer by name, phone, or email..."
+                />
+              </div>
+
+              {/* Step 2: Select Customer's Enquiry */}
+              {selectedBookingCustomer && (
+                <div className="p-3 bg-[#FFFFFF] border border-[#E5E8ED] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#24689B]">
+                      Step 2 — Select Linked CRM Enquiry ({customerEnquiries.length} found)
+                    </span>
+                    {loadingEnquiries && <Loader2 size={13} className="animate-spin text-[#24689B]" />}
+                  </div>
+
+                  {!loadingEnquiries && customerEnquiries.length === 0 ? (
+                    <div className="text-[11px] text-[#718096] bg-[#F8FAFC] p-2 border border-[#E5E8ED]">
+                      No existing enquiries found for {selectedBookingCustomer.fullName}. Proceeding as a manual booking (not linked to an enquiry).
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5 max-h-44 overflow-y-auto crm-scrollbar">
+                      {customerEnquiries.map((enq) => {
+                        const isSel = selectedBookingEnquiryId === enq.id;
+                        return (
+                          <button
+                            key={enq.id}
+                            type="button"
+                            onClick={() => handleSelectBookingEnquiry(enq.id)}
+                            className={`w-full text-left p-2 border text-xs transition-colors ${
+                              isSel
+                                ? 'bg-[#EFF6FF] border-[#24689B] ring-1 ring-[#24689B]'
+                                : 'bg-[#F8FAFC] border-[#E5E8ED] hover:border-[#CBD5E1]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono font-bold text-[#153650]">{enq.referenceId}</span>
+                              <span className="text-[10px] font-mono px-1.5 py-0.5 bg-white border border-[#E5E8ED] text-[#153650]">
+                                {enq.serviceType} • {enq.stage}
+                              </span>
+                            </div>
+                            <div className="text-[11px] font-semibold text-[#172B45] mt-0.5">
+                              {enq.routeOrDestination}
+                            </div>
+                            <div className="text-[10px] text-[#718096] flex flex-wrap gap-2 mt-0.5">
+                              <span>Travel: {enq.travelStartDate || 'Flexible'}</span>
+                              <span>• {enq.passengerCount} Pax</span>
+                              <span>• Staff: {enq.assignedUserName}</span>
+                              <span>• {new Date(enq.createdAt).toLocaleDateString('en-GB')}</span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={() => handleSelectBookingEnquiry('MANUAL')}
+                        className={`w-full text-left p-2 border text-[11px] font-semibold ${
+                          selectedBookingEnquiryId === 'MANUAL'
+                            ? 'bg-[#FFFBEB] border-[#D97706] text-[#92400E]'
+                            : 'bg-white border-[#E5E8ED] text-[#718096]'
+                        }`}
+                      >
+                        + Create Manual Booking (Not linked to an enquiry)
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Step 3: Populated Customer & Travel Details */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-[#153650] mb-1">
                     Customer Full Name *
@@ -1546,9 +1824,21 @@ export default function QuickActionModal({
                     className="w-full h-9 px-3 text-xs bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none focus:outline-none focus:border-[#24689B]"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#153650] mb-1">
+                    Email (Optional)
+                  </label>
+                  <input
+                    type="email"
+                    value={bookingEmail}
+                    onChange={(e) => setBookingEmail(e.target.value)}
+                    placeholder="customer@example.com"
+                    className="w-full h-9 px-3 text-xs bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none focus:outline-none focus:border-[#24689B]"
+                  />
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-[#153650] mb-1">
                     Primary Service
@@ -1564,6 +1854,59 @@ export default function QuickActionModal({
                     <option value="VISA">Visa Process</option>
                   </select>
                 </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-[#153650] mb-1">
+                    Route / Destination
+                  </label>
+                  <input
+                    type="text"
+                    value={bookingRoute}
+                    onChange={(e) => setBookingRoute(e.target.value)}
+                    placeholder="e.g. Ahmedabad (AMD) → London (LHR)"
+                    className="w-full h-9 px-3 text-xs bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none focus:outline-none focus:border-[#24689B]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#153650] mb-1">
+                    Passengers
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={bookingPaxCount}
+                    onChange={(e) => setBookingPaxCount(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                    className="w-full h-9 px-3 text-xs bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none focus:outline-none focus:border-[#24689B]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[#153650] mb-1">
+                    Travel Start Date
+                  </label>
+                  <input
+                    type="date"
+                    value={bookingStartDate}
+                    onChange={(e) => setBookingStartDate(e.target.value)}
+                    className="w-full h-9 px-3 text-xs bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none focus:outline-none focus:border-[#24689B]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#153650] mb-1">
+                    Travel End Date
+                  </label>
+                  <input
+                    type="date"
+                    value={bookingEndDate}
+                    onChange={(e) => setBookingEndDate(e.target.value)}
+                    className="w-full h-9 px-3 text-xs bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none focus:outline-none focus:border-[#24689B]"
+                  />
+                </div>
+              </div>
+
+              {/* Step 4: Financials */}
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-[#153650] mb-1">
                     Total Amount (₹) *
@@ -1571,6 +1914,7 @@ export default function QuickActionModal({
                   <input
                     type="number"
                     required
+                    min="1"
                     value={bookingTotal}
                     onChange={(e) => setBookingTotal(e.target.value)}
                     placeholder="e.g. 85000"
@@ -1583,23 +1927,47 @@ export default function QuickActionModal({
                   </label>
                   <input
                     type="number"
+                    min="0"
                     value={bookingPaid}
                     onChange={(e) => setBookingPaid(e.target.value)}
                     placeholder="e.g. 25000"
                     className="w-full h-9 px-3 text-xs bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none focus:outline-none focus:border-[#24689B]"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#153650] mb-1">
+                    Remaining Balance (₹)
+                  </label>
+                  <div className="h-9 px-3 flex items-center text-xs font-mono font-bold bg-[#F8FAFC] border border-[#E5E8ED] text-[#153650]">
+                    ₹{Math.max(0, (parseFloat(bookingTotal || '0') || 0) - (parseFloat(bookingPaid || '0') || 0)).toLocaleString('en-IN')}
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#153650] mb-1">
+                    Payment Method
+                  </label>
+                  <select
+                    value={bookingPaymentMethod}
+                    onChange={(e) => setBookingPaymentMethod(e.target.value as any)}
+                    className="w-full h-9 px-2 text-xs bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none focus:outline-none focus:border-[#24689B]"
+                  >
+                    <option value="UPI">UPI</option>
+                    <option value="BANK_TRANSFER">Bank Transfer / NEFT</option>
+                    <option value="CARD">Card</option>
+                    <option value="CASH">Cash</option>
+                  </select>
+                </div>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-[#153650] mb-1">
-                  Travel Dates / Details
+                  Internal Booking Notes / PNR
                 </label>
                 <input
                   type="text"
-                  value={bookingDates}
-                  onChange={(e) => setBookingDates(e.target.value)}
-                  placeholder="e.g. 15 Dec 2026 - 22 Dec 2026 (Kerala 7D/6N)"
+                  value={bookingNotes}
+                  onChange={(e) => setBookingNotes(e.target.value)}
+                  placeholder="e.g. 25 DEC AUH-AMD PNR: NE2HHG"
                   className="w-full h-9 px-3 text-xs bg-[#FFFFFF] border border-[#E5E8ED] text-[#172B45] rounded-none focus:outline-none focus:border-[#24689B]"
                 />
               </div>
@@ -1622,6 +1990,7 @@ export default function QuickActionModal({
                 </button>
               </div>
             </form>
+            )
           )}
 
           {/* TAB 3: SCHEDULE FOLLOW-UP */}
