@@ -769,13 +769,6 @@ export class GoogleSheetsSyncEngine {
       const spreadsheetId = config.spreadsheetId || NEW_GOOGLE_SHEET_ID;
       const auth = this.getAuthClient();
 
-      if (!auth || !spreadsheetId) {
-        return { success: false, error: 'Google Sheets credentials or spreadsheetId not configured' };
-      }
-
-      const sheets = google.sheets({ version: 'v4', auth });
-      const targetTab = await this.resolveTargetLeadTab(sheets, spreadsheetId);
-
       const submittedAtFormatted = data.submittedAt
         ? new Date(data.submittedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
         : new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
@@ -797,13 +790,31 @@ export class GoogleSheetsSyncEngine {
         data.notes || '',
       ];
 
-      await this.upsertGoogleSheetsRow(
-        sheets,
+      let synced = false;
+      if (auth && spreadsheetId) {
+        const sheets = google.sheets({ version: 'v4', auth });
+        const targetTab = await this.resolveTargetLeadTab(sheets, spreadsheetId);
+        await this.upsertGoogleSheetsRow(
+          sheets,
+          spreadsheetId,
+          targetTab,
+          data.referenceId,
+          rowValues
+        );
+        synced = true;
+      }
+
+      const webhookOk = await this.sendWebhookRequest({
+        action: 'UPSERT_ROW',
         spreadsheetId,
-        targetTab,
-        data.referenceId,
-        rowValues
-      );
+        tabName: 'ALL_LEADS',
+        primaryKey: data.referenceId,
+        rowValues,
+      });
+
+      if (!synced && !webhookOk) {
+        return { success: false, error: 'Google Sheets credentials (GOOGLE_SERVICE_ACCOUNT_EMAIL / GOOGLE_PRIVATE_KEY or GOOGLE_SHEETS_WEBHOOK_URL) not configured' };
+      }
 
       return { success: true };
     } catch (err: any) {

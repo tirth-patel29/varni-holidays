@@ -54,10 +54,14 @@ const STORE_PATH = path.join(STORE_DIR, 'crm_store.json');
 
 // Initial seed data adhering strictly to the SRS and Phase 0/1 verified rules
 function generateInitialState(): CrmDatabaseState {
-  const defaultSpreadsheetId = process.env.GOOGLE_SHEETS_SPREADSHEET_ID || '1tgaAWXlJ6QEw-RTrF02N7h_vhr1bTNwb68-WxOA1N0U';
+  const envId = process.env.GOOGLE_SHEETS_SPREADSHEET_ID;
+  const defaultSpreadsheetId =
+    envId && envId !== '1fVwhzsYrZ5c8xmLSobxTXP8M1JNeqL5-ZSbnq3gZY3A'
+      ? envId
+      : '1tgaAWXlJ6QEw-RTrF02N7h_vhr1bTNwb68-WxOA1N0U';
   const sheetsConfig: GoogleSheetsConfig = {
     spreadsheetId: defaultSpreadsheetId,
-    spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/' + defaultSpreadsheetId + '/edit',
+    spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/' + defaultSpreadsheetId + '/edit?gid=0#gid=0',
     clientEmail: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || 'varni-sheets-sync@varni-holidays-crm.iam.gserviceaccount.com',
     hasPrivateKey: !!process.env.GOOGLE_PRIVATE_KEY,
     status: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL && process.env.GOOGLE_PRIVATE_KEY ? 'CONNECTED' : 'DISCONNECTED',
@@ -598,7 +602,19 @@ class CrmRepository {
   }
 
   public getGoogleSheetsConfig(): GoogleSheetsConfig {
-    return this.state.sheetsConfig;
+    const cfg = this.state.sheetsConfig;
+    const envId = process.env.GOOGLE_SHEETS_SPREADSHEET_ID;
+    const activeId =
+      envId && envId !== '1fVwhzsYrZ5c8xmLSobxTXP8M1JNeqL5-ZSbnq3gZY3A'
+        ? envId
+        : cfg?.spreadsheetId && cfg.spreadsheetId !== '1fVwhzsYrZ5c8xmLSobxTXP8M1JNeqL5-ZSbnq3gZY3A'
+        ? cfg.spreadsheetId
+        : '1tgaAWXlJ6QEw-RTrF02N7h_vhr1bTNwb68-WxOA1N0U';
+    return {
+      ...cfg,
+      spreadsheetId: activeId,
+      spreadsheetUrl: `https://docs.google.com/spreadsheets/d/${activeId}/edit?gid=0#gid=0`,
+    };
   }
 
   public updateGoogleSheetsConfig(updates: Partial<GoogleSheetsConfig>): GoogleSheetsConfig {
