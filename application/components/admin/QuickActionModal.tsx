@@ -538,9 +538,15 @@ export default function QuickActionModal({
           specialRequests: enquiryNotes.trim() || undefined,
         });
       } else {
-        if (!enquiryDest.trim()) {
+        if (!enquiryDest.trim() || enquiryDest.trim().length < 2) {
           setLoading(false);
-          setErrorMessage('Destination Country is required for Visa Assistance enquiries.');
+          setErrorMessage('Destination Country is required (at least 2 characters) for Visa Assistance enquiries.');
+          return;
+        }
+        const parsedApplicants = Math.max(1, parseInt(enquiryPax, 10) || 1);
+        if (parsedApplicants > 20) {
+          setLoading(false);
+          setErrorMessage('Applicant / Passenger Count cannot exceed 20 for a single Visa Assistance enquiry.');
           return;
         }
         res = await submitVisaEnquiry({
@@ -549,10 +555,10 @@ export default function QuickActionModal({
           phoneCountryCode: enquiryPhoneCode || '+91',
           phoneNumber: enquiryPhone.trim(),
           destinationCountry: enquiryDest.trim(),
-          visaType: 'TOURIST',
-          preferredTravelDate: enquiryDate || undefined,
-          applicantsCount: parseInt(enquiryPax) || 1,
-          specialNotes: enquiryNotes.trim() || undefined,
+          visaCategory: 'TOURIST',
+          plannedTravelDate: enquiryDate || undefined,
+          applicantCount: parsedApplicants,
+          specialCircumstances: enquiryNotes.trim() || undefined,
         });
       }
       if (!res?.success) {

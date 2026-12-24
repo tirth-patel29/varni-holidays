@@ -10,7 +10,8 @@ import {
 } from '@/lib/crm/types';
 import { VISA_EMAIL_TEMPLATES, renderVisaEmail } from '@/lib/visa/templates';
 import { sendCustomerEmail } from '@/lib/integrations/email-service';
-import { requirePermission } from '@/lib/auth/rbac';
+import { prisma } from '@/lib/prisma';
+import { getSessionUser, hasPermission, requirePermission } from '@/lib/auth/rbac';
 
 // Secure Document Vault Root
 const isServerless = Boolean(
@@ -421,5 +422,353 @@ export async function searchCustomersForVisaAction(query: string) {
     return { success: true, customers };
   } catch (err: any) {
     return { success: false, customers: [] };
+  }
+}
+
+export type VisaWorkspaceLifecycleStatus =
+  | 'ENQUIRY'
+  | 'IN_PROGRESS'
+  | 'SUBMITTED'
+  | 'APPROVED'
+  | 'REJECTED';
+
+export interface VisaWorkspaceRow {
+  id: string;
+  leadId: string | null;
+  visaApplicationId: string | null;
+  referenceId: string;
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  customerEmail: string;
+  destinationCountry: string;
+  visaCategory: string;
+  visaType: string;
+  travelDate: string | null;
+  applicantCount: number;
+  specialNotes: string;
+  visaStatus: VisaWorkspaceLifecycleStatus;
+  leadStage: string;
+  createdAt: string;
+}
+
+function mapDbVisaStatusToLifecycle(
+  appStatus?: string | null,
+  leadStage?: string | null
+): VisaWorkspaceLifecycleStatus {
+  if (appStatus) {
+    switch (appStatus) {
+      case 'INQUIRY_RECEIVED':
+        return 'ENQUIRY';
+      case 'DOCUMENTS_RECEIVED':
+      case 'DOCUMENTS_UNDER_REVIEW':
+      case 'UNDER_PROCESSING':
+      case 'ADDITIONAL_INFORMATION_REQUIRED':
+        return 'IN_PROGRESS';
+      case 'FILE_SUBMITTED':
+        return 'SUBMITTED';
+      case 'VISA_APPROVED':
+      case 'COMPLETED':
+        return 'APPROVED';
+      case 'VISA_REJECTED':
+        return 'REJECTED';
+    }
+  }
+  switch ((leadStage || 'NEW').toUpperCase()) {
+    case 'WON':
+      return 'APPROVED';
+    case 'LOST':
+      return 'REJECTED';
+    case 'QUOTED':
+    case 'PROPOSAL_SENT':
+      return 'SUBMITTED';
+    case 'CONTACTED':
+    case 'QUALIFIED':
+    case 'NEGOTIATION':
+      return 'IN_PROGRESS';
+    default:
+      return 'ENQUIRY';
+  }
+}
+
+function mapLifecycleToDbStatuses(status: VisaWorkspaceLifecycleStatus): {
+  appStatus:
+    | 'INQUIRY_RECEIVED'
+    | 'UNDER_PROCESSING'
+    | 'FILE_SUBMITTED'
+    | 'VISA_APPROVED'
+    | 'VISA_REJECTED';
+  leadStage: 'NEW' | 'CONTACTED' | 'QUOTED' | 'WON' | 'LOST';
+} {
+  switch (status) {
+    case 'ENQUIRY':
+      return { appStatus: 'INQUIRY_RECEIVED', leadStage: 'NEW' };
+    case 'IN_PROGRESS':
+      return { appStatus: 'UNDER_PROCESSING', leadStage: 'CONTACTED' };
+    case 'SUBMITTED':
+      return { appStatus: 'FILE_SUBMITTED', leadStage: 'QUOTED' };
+    case 'APPROVED':
+      return { appStatus: 'VISA_APPROVED', leadStage: 'WON' };
+    case 'REJECTED':
+      return { appStatus: 'VISA_REJECTED', leadStage: 'LOST' };
+  }
+}
+
+const VALID_VISA_TRANSITIONS: Record<
+  VisaWorkspaceLifecycleStatus,
+  VisaWorkspaceLifecycleStatus[]
+> = {
+  ENQUIRY: ['ENQUIRY', 'IN_PROGRESS', 'SUBMITTED', 'REJECTED'],
+  IN_PROGRESS: ['IN_PROGRESS', 'ENQUIRY', 'SUBMITTED', 'APPROVED', 'REJECTED'],
+  SUBMITTED: ['SUBMITTED', 'IN_PROGRESS', 'APPROVED', 'REJECTED'],
+  APPROVED: ['APPROVED'],
+  REJECTED: ['REJECTED', 'IN_PROGRESS'],
+};
+
+/**
+ * Fetches all Visa Assistance enquiries (Lead serviceType=VISA) and VisaApplication records from PostgreSQL.
+ */
+export async function getVisaApplicationsWorkspaceAction(): Promise<{
+  success: boolean;
+  items: VisaWorkspaceRow[];
+  error?: string;
+}> {
+  try {
+    const user = await getSessionUser();
+    if (!user) {
+      return { success: false, items: [], error: 'Unauthorized' };
+    }
+    const canView =
+      user.role === 'SUPER_ADMIN' ||
+      hasPermission(user.permissions, 'visa.view') ||
+      hasPermission(user.permissions, 'leads.view') ||
+      hasPermission(user.permissions, 'bookings.view');
+    if (!canView) {
+      return { success: false, items: [], error: 'Forbidden' };
+    }
+
+    const [visaLeads, standaloneApps] = await Promise.all([
+      prisma.lead.findMany({
+        where: {
+          serviceType: 'VISA',
+          isDeleted: false,
+        },
+        include: {
+          customer: {
+            select: {
+              id: true,
+              fullName: true,
+              phoneCountryCode: true,
+              phoneNumber: true,
+              email: true,
+            },
+          },
+          visaDetail: true,
+          visaApplications: {
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.visaApplication.findMany({
+        where: { leadId: null },
+        include: {
+          customer: {
+            select: {
+              id: true,
+              fullName: true,
+              phoneCountryCode: true,
+              phoneNumber: true,
+              email: true,
+            },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+
+    const rows: VisaWorkspaceRow[] = [];
+
+    for (const lead of visaLeads) {
+      const linkedApp = lead.visaApplications[0] || null;
+      const vd = lead.visaDetail;
+      const phone =
+        lead.contactPhone ||
+        `${lead.customer?.phoneCountryCode || '+91'} ${lead.customer?.phoneNumber || ''}`.trim();
+
+      rows.push({
+        id: linkedApp?.id || lead.id,
+        leadId: lead.id,
+        visaApplicationId: linkedApp?.id || null,
+        referenceId: lead.referenceId,
+        customerId: lead.customerId,
+        customerName: lead.contactName || lead.customer?.fullName || 'Traveler',
+        customerPhone: phone || 'N/A',
+        customerEmail: lead.contactEmail || lead.customer?.email || '',
+        destinationCountry:
+          vd?.destinationCountry || linkedApp?.destinationCountry || lead.destination || 'International',
+        visaCategory: String(vd?.visaCategory || linkedApp?.visaCategory || 'TOURIST'),
+        visaType: vd?.visaType || linkedApp?.visaType || 'Tourist Visa',
+        travelDate:
+          vd?.plannedTravelDate?.toISOString() ||
+          linkedApp?.travelPlannedDate?.toISOString() ||
+          lead.travelStartDate?.toISOString() ||
+          null,
+        applicantCount: vd?.applicantCount || linkedApp?.applicantCount || lead.passengerCount || 1,
+        specialNotes: vd?.specialCircumstances || lead.description || '',
+        visaStatus: mapDbVisaStatusToLifecycle(linkedApp?.status, lead.stage),
+        leadStage: lead.stage,
+        createdAt: lead.createdAt.toISOString(),
+      });
+    }
+
+    for (const app of standaloneApps) {
+      const phone = `${app.customer?.phoneCountryCode || '+91'} ${app.customer?.phoneNumber || ''}`.trim();
+      rows.push({
+        id: app.id,
+        leadId: null,
+        visaApplicationId: app.id,
+        referenceId: app.applicationReference,
+        customerId: app.customerId,
+        customerName: app.customer?.fullName || 'Traveler',
+        customerPhone: phone || 'N/A',
+        customerEmail: app.customer?.email || '',
+        destinationCountry: app.destinationCountry,
+        visaCategory: String(app.visaCategory || 'TOURIST'),
+        visaType: app.visaType || 'Tourist Visa',
+        travelDate: app.travelPlannedDate?.toISOString() || null,
+        applicantCount: app.applicantCount || 1,
+        specialNotes: app.internalNotes || '',
+        visaStatus: mapDbVisaStatusToLifecycle(app.status, null),
+        leadStage: 'NEW',
+        createdAt: app.createdAt.toISOString(),
+      });
+    }
+
+    return { success: true, items: rows };
+  } catch (err: any) {
+    console.error('[getVisaApplicationsWorkspaceAction Error]:', err);
+    return { success: false, items: [], error: err?.message || 'Failed to load visa applications.' };
+  }
+}
+
+/**
+ * Updates Visa Application lifecycle status in PostgreSQL (VisaApplication + Lead.stage + VisaStatusHistory + LeadActivity).
+ */
+export async function updateVisaEnquiryStatusAction(input: {
+  leadId?: string | null;
+  visaApplicationId?: string | null;
+  newStatus: VisaWorkspaceLifecycleStatus;
+}) {
+  try {
+    const actor = await getSessionUser();
+    if (!actor) return { success: false, error: 'Unauthorized' };
+    const canManage =
+      actor.role === 'SUPER_ADMIN' ||
+      hasPermission(actor.permissions, 'visa.manage') ||
+      hasPermission(actor.permissions, 'leads.edit');
+    if (!canManage) {
+      return { success: false, error: 'Forbidden: Missing visa.manage or leads.edit permission.' };
+    }
+
+    const { newStatus } = input;
+    const mapped = mapLifecycleToDbStatuses(newStatus);
+
+    const result = await prisma.$transaction(async (tx) => {
+      let existingApp = input.visaApplicationId
+        ? await tx.visaApplication.findUnique({ where: { id: input.visaApplicationId } })
+        : null;
+
+      const lead = input.leadId
+        ? await tx.lead.findUnique({
+            where: { id: input.leadId },
+            include: { visaDetail: true, visaApplications: { take: 1, orderBy: { createdAt: 'desc' } } },
+          })
+        : null;
+
+      if (!existingApp && lead?.visaApplications?.[0]) {
+        existingApp = lead.visaApplications[0];
+      }
+
+      if (!existingApp && !lead) {
+        throw new Error('Visa enquiry or application record not found.');
+      }
+
+      const currentStatus = mapDbVisaStatusToLifecycle(existingApp?.status, lead?.stage);
+      const allowed = VALID_VISA_TRANSITIONS[currentStatus] || [];
+      if (!allowed.includes(newStatus)) {
+        throw new Error(
+          `Invalid status transition from "${currentStatus}" to "${newStatus}". Please move through In Progress / Submitted first.`
+        );
+      }
+
+      const now = new Date();
+      const previousDbStatus = existingApp?.status ?? null;
+      if (!existingApp && lead) {
+        const ref = `VH-VIS-${lead.referenceId.replace(/^VIS-/i, '')}`;
+        existingApp = await tx.visaApplication.create({
+          data: {
+            applicationReference: ref,
+            leadId: lead.id,
+            customerId: lead.customerId,
+            assignedUserId: lead.assignedUserId || actor.id,
+            destinationCountry: lead.visaDetail?.destinationCountry || lead.destination || 'International',
+            visaType: lead.visaDetail?.visaType || 'Tourist Visa',
+            visaCategory: lead.visaDetail?.visaCategory || 'TOURIST',
+            applicantCount: lead.visaDetail?.applicantCount || lead.passengerCount || 1,
+            travelPlannedDate: lead.visaDetail?.plannedTravelDate || lead.travelStartDate || null,
+            stayDurationDays: lead.visaDetail?.stayDurationDays || null,
+            status: mapped.appStatus,
+            submissionDate: newStatus === 'SUBMITTED' ? now : null,
+            decisionDate: newStatus === 'APPROVED' || newStatus === 'REJECTED' ? now : null,
+          },
+        });
+      } else if (existingApp) {
+        existingApp = await tx.visaApplication.update({
+          where: { id: existingApp.id },
+          data: {
+            status: mapped.appStatus,
+            ...(newStatus === 'SUBMITTED' && !existingApp.submissionDate ? { submissionDate: now } : {}),
+            ...(newStatus === 'APPROVED' || newStatus === 'REJECTED' ? { decisionDate: now } : {}),
+          },
+        });
+      }
+
+      if (existingApp) {
+        await tx.visaStatusHistory.create({
+          data: {
+            visaApplicationId: existingApp.id,
+            fromStatus: previousDbStatus,
+            toStatus: mapped.appStatus,
+            changedByUserId: actor.id,
+            notes: `Status updated from ${currentStatus} to ${newStatus} by ${actor.fullName}.`,
+          },
+        });
+      }
+
+      if (lead) {
+        await tx.lead.update({
+          where: { id: lead.id },
+          data: { stage: mapped.leadStage },
+        });
+        await tx.leadActivity.create({
+          data: {
+            leadId: lead.id,
+            userId: actor.id,
+            activityType: 'STAGE_CHANGE',
+            summary: `Visa Status updated to ${newStatus}`,
+            details: `${actor.fullName} changed Visa status from ${currentStatus} to ${newStatus} (Lead stage synced to ${mapped.leadStage}).`,
+          },
+        });
+      }
+
+      return { visaApplicationId: existingApp?.id || null, status: newStatus };
+    });
+
+    return { success: true, ...result };
+  } catch (err: any) {
+    console.error('[updateVisaEnquiryStatusAction Error]:', err);
+    return { success: false, error: err?.message || 'Failed to update visa status.' };
   }
 }
