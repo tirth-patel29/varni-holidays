@@ -83,34 +83,12 @@ async function main() {
       ],
       featured: true,
       startingPrice: 59999,
-      images: {
-        create: [
-          {
-            imageUrl: '/images/packages/bali/bali-tanah-lot.jpg',
-            caption: 'Pura Tanah Lot Sunset Temple, Bali (Wikimedia Commons)',
-            sortOrder: 1,
-            isHero: true,
-          },
-          {
-            imageUrl: '/images/packages/bali/bali-tegalalang-ubud.jpg',
-            caption: 'Tegalalang Rice Terraces, Ubud, Bali (Wikimedia Commons)',
-            sortOrder: 2,
-            isHero: false,
-          },
-          {
-            imageUrl: '/images/packages/bali/bali-nusa-penida.jpg',
-            caption: 'Kelingking Beach Coastline, Nusa Penida, Bali (Wikimedia Commons)',
-            sortOrder: 3,
-            isHero: false,
-          },
-          {
-            imageUrl: '/images/packages/bali/bali-uluwatu-temple.jpg',
-            caption: 'Uluwatu Cliffside Temple, Bali (Wikimedia Commons)',
-            sortOrder: 4,
-            isHero: false,
-          },
-        ],
-      },
+      galleryImages: [
+        '/images/packages/bali/bali-tanah-lot.jpg',
+        '/images/packages/bali/bali-tegalalang-ubud.jpg',
+        '/images/packages/bali/bali-nusa-penida.jpg',
+        '/images/packages/bali/bali-uluwatu-temple.jpg',
+      ],
       variants: {
         create: [
           {
