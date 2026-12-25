@@ -1032,36 +1032,40 @@ export default function AdminCustomerProfilePage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E5E8ED]">
-                      {flightHolds.map((h: any) => (
+                      {flightHolds.map((h: any) => {
+                        const depDate = h.departureDate ? new Date(h.departureDate) : null;
+                        const depLabel = depDate && !Number.isNaN(depDate.getTime()) ? depDate.toLocaleDateString('en-IN') : 'Flexible';
+                        const holdStatus = (h.status || 'HELD').toString();
+                        return (
                         <tr key={h.id} className="hover:bg-[#F8FAFC]">
                           <td className="py-3 px-3 font-mono font-bold text-[#153650]">
-                            {h.pnr}
+                            {h.pnr || 'Pending PNR'}
                           </td>
                           <td className="py-3 px-3">
-                            <span className="font-semibold">{h.airlineName || h.airlineCode}</span>
-                            <span className="text-[11px] text-[#718096] ml-1.5 font-mono">({h.flightNumber})</span>
+                            <span className="font-semibold">{h.airlineName || h.airlineCode || 'Airline'}</span>
+                            <span className="text-[11px] text-[#718096] ml-1.5 font-mono">({h.flightNumber || '—'})</span>
                           </td>
                           <td className="py-3 px-3 font-mono">
-                            {h.originCity} → {h.destinationCity}
+                            {h.originCity || '—'} → {h.destinationCity || '—'}
                           </td>
                           <td className="py-3 px-3 font-mono text-[#667085]">
-                            {new Date(h.departureDate).toLocaleDateString()} {h.departureTime || ''}
+                            {depLabel} {h.departureTime || ''}
                           </td>
                           <td className="py-3 px-3">
                             <span
                               className={`px-2 py-0.5 text-[10px] font-bold uppercase rounded-none ${
-                                h.status === 'ISSUED'
+                                holdStatus === 'ISSUED'
                                   ? 'bg-[#DEF7EC] text-[#03543F] border border-[#BCF0DA]'
-                                  : h.status === 'HELD'
+                                  : holdStatus === 'HELD'
                                   ? 'bg-[#FEF08A] text-[#854D0E] border border-[#FDE047]'
                                   : 'bg-[#F3F4F6] text-[#6B7280]'
                               }`}
                             >
-                              {h.status}
+                              {holdStatus.replace(/_/g, ' ')}
                             </span>
                           </td>
                           <td className="py-3 px-3 font-mono font-semibold">
-                            {h.issuanceAmountInr ? `₹${Number(h.issuanceAmountInr).toLocaleString()}` : '—'}
+                            {h.issuanceAmountInr ? `₹${Number(h.issuanceAmountInr).toLocaleString('en-IN')}` : '—'}
                           </td>
                           <td className="py-3 px-3 text-right">
                             {h.ticketPdfUrl ? (
@@ -1079,7 +1083,8 @@ export default function AdminCustomerProfilePage() {
                             )}
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                       {flightHolds.length === 0 && (
                         <tr>
                           <td colSpan={7} className="py-8 text-center text-[#718096]">
@@ -1137,7 +1142,7 @@ export default function AdminCustomerProfilePage() {
                             <span className="font-semibold text-[#153650] block">{details.routeOrDestination}</span>
                             {l.flightDetail && (
                               <span className="text-[10px] text-[#718096]">
-                                {l.flightDetail.tripType.replace('_', ' ')} • {l.flightDetail.cabinClass}
+                                {(l.flightDetail.tripType || 'ONE_WAY').replace(/_/g, ' ')} • {l.flightDetail.cabinClass || 'ECONOMY'}
                               </span>
                             )}
                           </td>
@@ -1611,7 +1616,7 @@ export default function AdminCustomerProfilePage() {
                             <p className="text-xs mb-2">No WhatsApp chats recorded yet for this client.</p>
                             {customer.phoneNumber && (
                               <a
-                                href={`https://wa.me/${customer.phoneNumber.replace(/[^0-9]/g, '')}`}
+                                href={`https://wa.me/${(customer.phoneNumber || '').replace(/[^0-9]/g, '')}`}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#168653] hover:bg-[#126b42] text-[#FFFFFF] text-xs font-bold rounded-none"
@@ -1658,23 +1663,31 @@ export default function AdminCustomerProfilePage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E5E8ED]">
-                      {bookings.map((b: any) => (
+                      {bookings.map((b: any) => {
+                        const resolvedSvc = b.serviceType || b.lead?.serviceType || b.quotation?.quotationType || 'GENERAL';
+                        const resolvedStatus = b.status || 'DRAFT';
+                        const resolvedTotal = Number(b.totalAmount ?? b.totalAmountInr ?? 0);
+                        const resolvedPaid = Number(b.paidAmount ?? b.paidAmountInr ?? 0);
+                        const resolvedDates =
+                          b.travelDates ||
+                          (b.travelStartDate ? new Date(b.travelStartDate).toLocaleDateString('en-IN') : 'Upcoming');
+                        return (
                         <tr key={b.id} className="hover:bg-[#F8FAFC]">
                           <td className="py-3 px-3 font-mono font-bold text-[#153650]">
                             {b.bookingReference || b.id}
                           </td>
                           <td className="py-3 px-3">
-                            <StatusBadge status={b.serviceType} type="service" size="sm" />
+                            <StatusBadge status={resolvedSvc} type="service" size="sm" />
                           </td>
-                          <td className="py-3 px-3 text-[#667085]">{b.travelDates || 'Upcoming'}</td>
+                          <td className="py-3 px-3 text-[#667085]">{resolvedDates}</td>
                           <td className="py-3 px-3 font-mono font-semibold">
-                            ₹{Number(b.totalAmount || 0).toLocaleString()}
+                            ₹{resolvedTotal.toLocaleString('en-IN')}
                           </td>
                           <td className="py-3 px-3 font-mono font-semibold text-[#168653]">
-                            ₹{Number(b.paidAmount || 0).toLocaleString()}
+                            ₹{resolvedPaid.toLocaleString('en-IN')}
                           </td>
                           <td className="py-3 px-3">
-                            <StatusBadge status={b.status} type="booking" size="sm" />
+                            <StatusBadge status={resolvedStatus} type="booking" size="sm" />
                           </td>
                           <td className="py-3 px-3 text-right">
                             <Link href={`/admin/bookings/${b.id}`} className="text-[#24689B] font-bold hover:underline">
@@ -1682,7 +1695,8 @@ export default function AdminCustomerProfilePage() {
                             </Link>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                       {bookings.length === 0 && (
                         <tr>
                           <td colSpan={7} className="py-8 text-center text-[#718096]">

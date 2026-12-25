@@ -35,8 +35,8 @@ export default function LeadTableView({ leads, onRefresh }: LeadTableViewProps) 
   };
 
   const handleWhatsApp = async (lead: LeadWithCustomer) => {
-    const rawDigits = lead.customer.phoneNumber.replace(/\D/g, '');
-    const cleanPhone = `${lead.customer.phoneCountryCode.replace('+', '')}${rawDigits}`;
+    const rawDigits = (lead.customer?.phoneNumber || '').replace(/\D/g, '');
+    const cleanPhone = `${(lead.customer?.phoneCountryCode || '+91').replace('+', '')}${rawDigits}`;
     await recordWhatsAppClickAction(lead.id, `${lead.customer.phoneCountryCode} ${lead.customer.phoneNumber}`, currentUser.id);
     window.open(`https://wa.me/${cleanPhone}?text=Hello%20${encodeURIComponent(lead.customer.fullName)}%2C%20regarding%20your%20Varni%20Holidays%20enquiry%20${lead.referenceId}`, '_blank');
     onRefresh();

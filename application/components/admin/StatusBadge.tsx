@@ -7,7 +7,8 @@ interface StatusBadgeProps {
 }
 
 export default function StatusBadge({ status, type = 'lead', size = 'sm' }: StatusBadgeProps) {
-  const norm = (status || '').toUpperCase().replace(/[\s-]/g, '_');
+  const safeStatus = (status || 'UNKNOWN').toString().trim() || 'UNKNOWN';
+  const norm = safeStatus.toUpperCase().replace(/[\s-]/g, '_');
 
   let colorClasses = 'bg-[#F4F6F9] text-[#172B45] border-[#E5E8ED]';
 
@@ -46,7 +47,7 @@ export default function StatusBadge({ status, type = 'lead', size = 'sm' }: Stat
       className={`inline-flex items-center gap-1 font-mono uppercase tracking-wider font-semibold border rounded-none select-none ${padding} ${colorClasses}`}
     >
       <span className="w-1.5 h-1.5 rounded-none bg-current opacity-70 shrink-0" />
-      <span>{status.replace(/_/g, ' ')}</span>
+      <span>{safeStatus.replace(/_/g, ' ')}</span>
     </span>
   );
 }

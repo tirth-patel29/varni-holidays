@@ -61,8 +61,8 @@ export default function PipelineKanban({ leads, onRefresh }: PipelineKanbanProps
 
   // Strictly compliant WhatsApp Click-to-Chat trigger
   const handleWhatsAppClick = async (lead: LeadWithCustomer) => {
-    const rawDigits = lead.customer.phoneNumber.replace(/\D/g, '');
-    const cleanPhone = `${lead.customer.phoneCountryCode.replace('+', '')}${rawDigits}`;
+    const rawDigits = (lead.customer?.phoneNumber || '').replace(/\D/g, '');
+    const cleanPhone = `${(lead.customer?.phoneCountryCode || '+91').replace('+', '')}${rawDigits}`;
     
     // Log click event first: strictly marked CLICK_TO_CHAT_TRIGGERED
     await recordWhatsAppClickAction(lead.id, `${lead.customer.phoneCountryCode} ${lead.customer.phoneNumber}`, currentUser.id);

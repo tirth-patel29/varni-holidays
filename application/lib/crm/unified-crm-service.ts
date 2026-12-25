@@ -255,6 +255,9 @@ export async function getCustomer360Profile(customerId: string) {
         where: { isDeleted: false },
         include: {
           managedBy: { select: { id: true, fullName: true } },
+          lead: { select: { id: true, referenceId: true, serviceType: true, origin: true, destination: true } },
+          quotation: { select: { id: true, quotationReference: true, quotationType: true, destination: true } },
+          package: { select: { id: true, title: true, destination: true } },
           payments: true,
         },
         orderBy: { createdAt: 'desc' },
@@ -536,7 +539,20 @@ export async function getCustomer360Profile(customerId: string) {
     customer,
     flightHolds: uniqueHolds,
     leads: customer.leads,
-    bookings: customer.bookings,
+    bookings: (customer.bookings || []).map((b: any) => {
+      const startStr = b.travelStartDate ? new Date(b.travelStartDate).toLocaleDateString('en-IN') : '';
+      const endStr = b.travelEndDate ? new Date(b.travelEndDate).toLocaleDateString('en-IN') : '';
+      return {
+        ...b,
+        serviceType: b.lead?.serviceType || b.quotation?.quotationType || (b.packageId ? 'PACKAGE' : 'GENERAL'),
+        totalAmount: Number(b.totalAmountInr || 0),
+        paidAmount: Number(b.paidAmountInr || 0),
+        travelDates:
+          startStr && endStr && startStr !== endStr
+            ? `${startStr} – ${endStr}`
+            : startStr || 'Upcoming',
+      };
+    }),
     quotations: allQuotations,
     followUps: allCustomerFollowUps,
     staffTasks: customer.staffTasks || [],
