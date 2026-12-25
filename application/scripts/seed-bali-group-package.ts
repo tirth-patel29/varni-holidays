@@ -82,9 +82,7 @@ async function main() {
         'Complimentary floating breakfast applies specifically at the villa.',
       ],
       featured: true,
-      hasMeals: true,
-      hasTransfers: true,
-      hotelCategory: '4-Star & Private Pool Villa',
+      startingPrice: 59999,
       images: {
         create: [
           {
@@ -181,13 +179,13 @@ async function main() {
         create: [
           { departureCity: 'Ahmedabad (AMD)', departureDate: new Date('2027-01-11'), returnDate: new Date('2027-01-17'), status: 'AVAILABLE', pricePerPerson: 75599 },
           { departureCity: 'Ahmedabad (AMD)', departureDate: new Date('2027-01-16'), returnDate: new Date('2027-01-22'), status: 'AVAILABLE', pricePerPerson: 75599 },
-          { departureCity: new Date('2027-01-24') ? 'Ahmedabad (AMD)' : 'Ahmedabad (AMD)', departureDate: new Date('2027-01-24'), returnDate: new Date('2027-01-30'), status: 'AVAILABLE', pricePerPerson: 75599 },
+          { departureCity: 'Ahmedabad (AMD)', departureDate: new Date('2027-01-24'), returnDate: new Date('2027-01-30'), status: 'AVAILABLE', pricePerPerson: 75599 },
           { departureCity: 'Ahmedabad (AMD)', departureDate: new Date('2027-02-24'), returnDate: new Date('2027-03-02'), status: 'AVAILABLE', pricePerPerson: 78300 },
           { departureCity: 'Ahmedabad (AMD)', departureDate: new Date('2027-03-17'), returnDate: new Date('2027-03-23'), status: 'AVAILABLE', pricePerPerson: 59999 },
           { departureCity: 'Ahmedabad (AMD)', departureDate: new Date('2027-03-22'), returnDate: new Date('2027-03-29'), status: 'AVAILABLE', pricePerPerson: 70799 },
         ],
       },
-      itineraryDays: {
+      itineraries: {
         create: [
           { dayNumber: 1, title: 'Arrival in Bali — Garland Welcome & Kuta Transfer', description: 'Arrive in Bali from Ahmedabad (AMD). Garland welcome & private transfer to Kuta hotel.', meals: 'As per flight', stayDestination: 'Kuta, Bali' },
           { dayNumber: 2, title: 'Water Sports, The Wheel Bali & Uluwatu Temple', description: 'Full-day Water Sports (Jet Ski, Banana Boat), The Wheel Bali (1 Spin) & Uluwatu Temple tour (PVT).', meals: 'Breakfast', stayDestination: 'Kuta, Bali' },

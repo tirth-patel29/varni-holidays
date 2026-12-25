@@ -190,8 +190,8 @@ export default function QuickActionModal({
   const [airportNotice, setAirportNotice] = useState<string | null>(null);
   const [flightDepartDate, setFlightDepartDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [flightReturnDate, setFlightReturnDate] = useState('');
-  const [flightDepFlex, setFlightDepFlex] = useState<-1 | 0 | 1>(0);
-  const [flightRetFlex, setFlightRetFlex] = useState<-1 | 0 | 1>(0);
+  const [flightDepFlex, setFlightDepFlex] = useState<number>(0);
+  const [flightRetFlex, setFlightRetFlex] = useState<number>(0);
   const [extraSegments, setExtraSegments] = useState<Array<{ originAirport: string; destinationAirport: string; departureDate: string }>>([]);
   const [flightAdults, setFlightAdults] = useState(1);
   const [flightAdultsOtherMode, setFlightAdultsOtherMode] = useState(false);
@@ -1287,28 +1287,21 @@ export default function QuickActionModal({
                         }}
                         className="w-full h-9 px-2 text-xs bg-white border border-[#E5E8ED] rounded-none"
                       />
-                      <div className="mt-1.5 inline-flex items-center border border-[#E5E8ED] bg-white">
-                        <button
-                          type="button"
-                          onClick={() => setFlightDepFlex((v) => (v > -1 ? ((v - 1) as -1 | 0 | 1) : -1))}
-                          disabled={flightDepFlex <= -1}
-                          aria-label="Decrease departure flexibility"
-                          className="w-7 h-7 text-xs font-bold text-[#153650] hover:bg-[#F8FAFC] disabled:opacity-40"
-                        >
-                          -
-                        </button>
-                        <span className="px-2.5 text-[11px] font-mono font-semibold text-[#153650]">
-                          {flightDepFlex > 0 ? `+${flightDepFlex}` : flightDepFlex} {Math.abs(flightDepFlex) === 1 ? 'day' : 'days'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setFlightDepFlex((v) => (v < 1 ? ((v + 1) as -1 | 0 | 1) : 1))}
-                          disabled={flightDepFlex >= 1}
-                          aria-label="Increase departure flexibility"
-                          className="w-7 h-7 text-xs font-bold text-[#153650] hover:bg-[#F8FAFC] disabled:opacity-40"
-                        >
-                          +
-                        </button>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                        {[0, 1, 2, 3, 4].map((d) => (
+                          <button
+                            key={d}
+                            type="button"
+                            onClick={() => setFlightDepFlex(d)}
+                            className={`px-2 py-1 text-[11px] font-mono font-semibold border transition-colors ${
+                              flightDepFlex === d
+                                ? 'bg-[#153650] text-white border-[#153650]'
+                                : 'bg-white text-[#153650] border-[#E5E8ED] hover:bg-[#F8FAFC]'
+                            }`}
+                          >
+                            {d === 0 ? 'Exact' : `+${d}d`}
+                          </button>
+                        ))}
                       </div>
                     </div>
                     {flightTripType === 'ROUND_TRIP' && (
@@ -1326,28 +1319,21 @@ export default function QuickActionModal({
                           }}
                           className="w-full h-9 px-2 text-xs bg-white border border-[#E5E8ED] rounded-none"
                         />
-                        <div className="mt-1.5 inline-flex items-center border border-[#E5E8ED] bg-white">
-                          <button
-                            type="button"
-                            onClick={() => setFlightRetFlex((v) => (v > -1 ? ((v - 1) as -1 | 0 | 1) : -1))}
-                            disabled={flightRetFlex <= -1}
-                            aria-label="Decrease return flexibility"
-                            className="w-7 h-7 text-xs font-bold text-[#153650] hover:bg-[#F8FAFC] disabled:opacity-40"
-                          >
-                            -
-                          </button>
-                          <span className="px-2.5 text-[11px] font-mono font-semibold text-[#153650]">
-                            {flightRetFlex > 0 ? `+${flightRetFlex}` : flightRetFlex} {Math.abs(flightRetFlex) === 1 ? 'day' : 'days'}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setFlightRetFlex((v) => (v < 1 ? ((v + 1) as -1 | 0 | 1) : 1))}
-                            disabled={flightRetFlex >= 1}
-                            aria-label="Increase return flexibility"
-                            className="w-7 h-7 text-xs font-bold text-[#153650] hover:bg-[#F8FAFC] disabled:opacity-40"
-                          >
-                            +
-                          </button>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                          {[0, 1, 2, 3, 4].map((d) => (
+                            <button
+                              key={d}
+                              type="button"
+                              onClick={() => setFlightRetFlex(d)}
+                              className={`px-2 py-1 text-[11px] font-mono font-semibold border transition-colors ${
+                                flightRetFlex === d
+                                  ? 'bg-[#153650] text-white border-[#153650]'
+                                  : 'bg-white text-[#153650] border-[#E5E8ED] hover:bg-[#F8FAFC]'
+                              }`}
+                            >
+                              {d === 0 ? 'Exact' : `+${d}d`}
+                            </button>
+                          ))}
                         </div>
                       </div>
                     )}
