@@ -168,6 +168,7 @@ export default function FlightQuotationBuilder({
   ): FlightQuotationOption[] => {
     return options.map((opt) => {
       const calc = calculateFlightOptionPricing({
+        pricingBasis: opt.pricing.pricingBasis || 'PER_PASSENGER',
         baseFarePerPax: opt.pricing.baseFarePerPax,
         adultFarePerPax: opt.pricing.adultFarePerPax,
         childFarePerPax: opt.pricing.childFarePerPax,
@@ -184,6 +185,7 @@ export default function FlightQuotationBuilder({
       return {
         ...opt,
         pricing: {
+          pricingBasis: calc.pricingBasis,
           baseFarePerPax: calc.baseFarePerPax,
           adultFarePerPax: calc.adultFarePerPax,
           childFarePerPax: calc.childFarePerPax,
@@ -343,13 +345,18 @@ export default function FlightQuotationBuilder({
     const nextSegments = extracted.segments.length > 0 ? extracted.segments : baseOpt.segments;
     // Ignore Base Fare completely per client spec; map extracted Total Fare directly into total payable
     const hasTotalFare = typeof extracted.totalFare === 'number' && extracted.totalFare > 0;
+    const totalPax = Math.max(1, value.adultsCount + value.childrenCount + value.infantsCount);
+    const nextPricingBasis: 'PER_PASSENGER' | 'TOTAL_GROUP' = hasTotalFare
+      ? totalPax > 1
+        ? 'TOTAL_GROUP'
+        : 'PER_PASSENGER'
+      : baseOpt.pricing.pricingBasis || 'PER_PASSENGER';
     const nextAdultFare = hasTotalFare
-      ? value.childrenCount === 0 && value.infantsCount === 0
-        ? Math.round(extracted.totalFare! / Math.max(1, value.adultsCount))
-        : extracted.totalFare!
+      ? extracted.totalFare!
       : baseOpt.pricing.adultFarePerPax ?? baseOpt.pricing.baseFarePerPax;
 
     const calc = calculateFlightOptionPricing({
+      pricingBasis: nextPricingBasis,
       baseFarePerPax: hasTotalFare ? nextAdultFare : baseOpt.pricing.baseFarePerPax,
       adultFarePerPax: nextAdultFare,
       childFarePerPax: hasTotalFare ? 0 : baseOpt.pricing.childFarePerPax ?? 0,
@@ -512,6 +519,7 @@ export default function FlightQuotationBuilder({
     if (!activeOption) return;
     const merged = { ...activeOption.pricing, ...patch };
     const calc = calculateFlightOptionPricing({
+      pricingBasis: merged.pricingBasis || 'PER_PASSENGER',
       baseFarePerPax: merged.baseFarePerPax,
       adultFarePerPax: merged.adultFarePerPax,
       childFarePerPax: merged.childFarePerPax,
@@ -528,6 +536,7 @@ export default function FlightQuotationBuilder({
     updateActiveOption((opt) => ({
       ...opt,
       pricing: {
+        pricingBasis: calc.pricingBasis,
         baseFarePerPax: calc.baseFarePerPax,
         adultFarePerPax: calc.adultFarePerPax,
         childFarePerPax: calc.childFarePerPax,
@@ -1384,20 +1393,48 @@ export default function FlightQuotationBuilder({
 
             {/* Manual Pricing Section for Active Option */}
             <div className="bg-[#F8FAFC] border border-[#CBD5E1] p-4 space-y-4">
-              <div className="flex items-center justify-between border-b border-[#E5E8ED] pb-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E8ED] pb-2">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-[#153650]">
-                  Manual Fare & Pricing — {activeOption.optionLabel}
+                  Manual Fare &amp; Pricing — {activeOption.optionLabel}
                 </h4>
-                <span className="text-xs font-mono font-bold text-[#002037]">
-                  Total: {currency} {activeOption.pricing.totalAmountInr.toLocaleString('en-IN')}
-                </span>
+                <div className="flex items-center gap-3">
+                  <div className="inline-flex border border-[#CBD5E1] bg-white">
+                    <button
+                      type="button"
+                      onClick={() => handlePricingChange({ pricingBasis: 'PER_PASSENGER' })}
+                      className={`px-2.5 py-1 text-[10px] font-bold uppercase transition-colors ${
+                        (activeOption.pricing.pricingBasis || 'PER_PASSENGER') === 'PER_PASSENGER'
+                          ? 'bg-[#153650] text-white'
+                          : 'text-[#718096] hover:text-[#153650]'
+                      }`}
+                    >
+                      Per Passenger (× Pax)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePricingChange({ pricingBasis: 'TOTAL_GROUP' })}
+                      className={`px-2.5 py-1 text-[10px] font-bold uppercase transition-colors ${
+                        activeOption.pricing.pricingBasis === 'TOTAL_GROUP'
+                          ? 'bg-[#153650] text-white'
+                          : 'text-[#718096] hover:text-[#153650]'
+                      }`}
+                    >
+                      Total Group Fare
+                    </button>
+                  </div>
+                  <span className="text-xs font-mono font-bold text-[#002037]">
+                    Total: {currency} {activeOption.pricing.totalAmountInr.toLocaleString('en-IN')}
+                  </span>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 {value.adultsCount > 0 && (
                   <div>
                     <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
-                      Adult Fare / Pax ({currency}) × {value.adultsCount}
+                      {activeOption.pricing.pricingBasis === 'TOTAL_GROUP'
+                        ? `Adult Group Fare (${value.adultsCount} Adults, ${currency})`
+                        : `Adult Fare / Pax (${currency}) × ${value.adultsCount}`}
                     </label>
                     <input
                       type="number"
@@ -1416,7 +1453,9 @@ export default function FlightQuotationBuilder({
                 {value.childrenCount > 0 && (
                   <div>
                     <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
-                      Child Fare / Pax ({currency}) × {value.childrenCount}
+                      {activeOption.pricing.pricingBasis === 'TOTAL_GROUP'
+                        ? `Child Group Fare (${value.childrenCount} Children, ${currency})`
+                        : `Child Fare / Pax (${currency}) × ${value.childrenCount}`}
                     </label>
                     <input
                       type="number"
@@ -1434,7 +1473,9 @@ export default function FlightQuotationBuilder({
                 {value.infantsCount > 0 && (
                   <div>
                     <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
-                      Infant Fare / Pax ({currency}) × {value.infantsCount}
+                      {activeOption.pricing.pricingBasis === 'TOTAL_GROUP'
+                        ? `Infant Group Fare (${value.infantsCount} Infants, ${currency})`
+                        : `Infant Fare / Pax (${currency}) × ${value.infantsCount}`}
                     </label>
                     <input
                       type="number"

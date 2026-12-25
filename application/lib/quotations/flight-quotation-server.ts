@@ -62,6 +62,7 @@ export function normalizeFlightQuotationDetails(
 
   const normalizedOptions: FlightQuotationOption[] = (raw.options || []).map((opt, idx) => {
     const calc = calculateFlightOptionPricing({
+      pricingBasis: opt.pricing?.pricingBasis === 'TOTAL_GROUP' ? 'TOTAL_GROUP' : 'PER_PASSENGER',
       baseFarePerPax: opt.pricing?.baseFarePerPax || 0,
       adultFarePerPax: opt.pricing?.adultFarePerPax,
       childFarePerPax: opt.pricing?.childFarePerPax,
@@ -145,6 +146,7 @@ export function normalizeFlightQuotationDetails(
       ocrUncertainFields: Array.isArray(opt.ocrUncertainFields) ? opt.ocrUncertainFields : undefined,
       segments,
       pricing: {
+        pricingBasis: calc.pricingBasis,
         baseFarePerPax: calc.baseFarePerPax,
         adultFarePerPax: calc.adultFarePerPax,
         childFarePerPax: calc.childFarePerPax,

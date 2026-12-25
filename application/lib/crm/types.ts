@@ -260,6 +260,7 @@ export interface FlightQuotationSegment {
 }
 
 export interface FlightQuotationPricing {
+  pricingBasis?: 'PER_PASSENGER' | 'TOTAL_GROUP';
   baseFarePerPax: number;
   adultFarePerPax?: number;
   childFarePerPax?: number;

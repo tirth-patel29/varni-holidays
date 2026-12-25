@@ -1079,22 +1079,45 @@ function renderFlightTemplate(doc: jsPDF, data: QuotationPdfData, startY: number
       y = drawJourneyCard(doc, y, margin, 'Multi-City Journey', undefined, multiSegs);
     }
 
-    // Passenger-wise / Tax / Discount breakdown if children, infants, taxes, or discount > 0
+    // Always render itemized passenger-wise / tax / charges / discount / total fare breakdown
     const p = opt.pricing;
-    if ((p.childrenCount || 0) > 0 || (p.infantsCount || 0) > 0 || (p.taxesAndFees || 0) > 0 || (p.discountInr || 0) > 0) {
+    if (p) {
       y = ensureSpace(doc, y, 25);
       const breakdownRows: any[] = [];
       const adults = Math.max(1, p.adultsCount || 1);
+      const isGroupBasis = p.pricingBasis === 'TOTAL_GROUP';
       const aUnit = p.adultFarePerPax ?? p.baseFarePerPax ?? 0;
-      breakdownRows.push([`Adult Fare (${adults} x ${formatCurrency(aUnit, currency)})`, formatCurrency(adults * aUnit, currency)]);
+      const aTotal = p.adultFareTotal ?? (isGroupBasis ? aUnit : adults * aUnit);
+
+      breakdownRows.push([
+        isGroupBasis
+          ? `Adult Fare (${adults} Adult${adults > 1 ? 's' : ''} - Group Total)`
+          : `Adult Fare (${adults} x ${formatCurrency(aUnit, currency)})`,
+        formatCurrency(aTotal, currency),
+      ]);
+
       if ((p.childrenCount || 0) > 0) {
         const cUnit = p.childFarePerPax ?? p.baseFarePerPax ?? 0;
-        breakdownRows.push([`Child Fare (${p.childrenCount} x ${formatCurrency(cUnit, currency)})`, formatCurrency(p.childrenCount * cUnit, currency)]);
+        const cTotal = p.childFareTotal ?? (isGroupBasis ? cUnit : p.childrenCount * cUnit);
+        breakdownRows.push([
+          isGroupBasis
+            ? `Child Fare (${p.childrenCount} Child${p.childrenCount > 1 ? 'ren' : ''} - Group Total)`
+            : `Child Fare (${p.childrenCount} x ${formatCurrency(cUnit, currency)})`,
+          formatCurrency(cTotal, currency),
+        ]);
       }
+
       if ((p.infantsCount || 0) > 0) {
         const iUnit = p.infantFarePerPax ?? p.baseFarePerPax ?? 0;
-        breakdownRows.push([`Infant Fare (${p.infantsCount} x ${formatCurrency(iUnit, currency)})`, formatCurrency(p.infantsCount * iUnit, currency)]);
+        const iTotal = p.infantFareTotal ?? (isGroupBasis ? iUnit : p.infantsCount * iUnit);
+        breakdownRows.push([
+          isGroupBasis
+            ? `Infant Fare (${p.infantsCount} Infant${p.infantsCount > 1 ? 's' : ''} - Group Total)`
+            : `Infant Fare (${p.infantsCount} x ${formatCurrency(iUnit, currency)})`,
+          formatCurrency(iTotal, currency),
+        ]);
       }
+
       if ((p.taxesAndFees || 0) > 0) {
         breakdownRows.push(['Airline Taxes & Airport Fees', formatCurrency(p.taxesAndFees, currency)]);
       }
@@ -1104,6 +1127,7 @@ function renderFlightTemplate(doc: jsPDF, data: QuotationPdfData, startY: number
       if ((p.discountInr || 0) > 0) {
         breakdownRows.push(['Discount', `- ${formatCurrency(p.discountInr, currency)}`]);
       }
+      breakdownRows.push(['Total Payable', formatCurrency(p.totalAmountInr, currency)]);
 
       autoTable(doc, {
         startY: y,
@@ -1113,6 +1137,13 @@ function renderFlightTemplate(doc: jsPDF, data: QuotationPdfData, startY: number
         theme: 'grid',
         headStyles: { fillColor: PALETTE.skySoft, textColor: PALETTE.navy, fontSize: 7.5, fontStyle: 'bold' },
         bodyStyles: { fontSize: 7.3, textColor: PALETTE.charcoal, cellPadding: 2 },
+        didParseCell: (hookData: any) => {
+          if (hookData.section === 'body' && hookData.row.index === breakdownRows.length - 1) {
+            hookData.cell.styles.fontStyle = 'bold';
+            hookData.cell.styles.fillColor = PALETTE.skySoft;
+            hookData.cell.styles.textColor = PALETTE.navy;
+          }
+        },
         columnStyles: {
           1: { halign: 'right', fontStyle: 'bold', cellWidth: 42 },
         },

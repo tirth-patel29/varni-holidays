@@ -172,6 +172,7 @@ export function calculateQuotationPricing(input: QuotationPricingInput): Quotati
 }
 
 export interface FlightOptionPricingInput {
+  pricingBasis?: 'PER_PASSENGER' | 'TOTAL_GROUP';
   baseFarePerPax?: number;
   adultFarePerPax?: number;
   childFarePerPax?: number;
@@ -187,6 +188,7 @@ export interface FlightOptionPricingInput {
 }
 
 export interface FlightOptionPricingResult {
+  pricingBasis: 'PER_PASSENGER' | 'TOTAL_GROUP';
   baseFarePerPax: number;
   adultFarePerPax: number;
   childFarePerPax: number;
@@ -243,9 +245,21 @@ export function calculateFlightOptionPricing(input: FlightOptionPricingInput): F
         : fallbackBase
       : 0;
 
-  const adultFareTotal = Math.round(adultsCount * adultFarePerPax * 100) / 100;
-  const childFareTotal = Math.round(childrenCount * childFarePerPax * 100) / 100;
-  const infantFareTotal = Math.round(infantsCount * infantFarePerPax * 100) / 100;
+  const pricingBasis: 'PER_PASSENGER' | 'TOTAL_GROUP' =
+    input.pricingBasis === 'TOTAL_GROUP' ? 'TOTAL_GROUP' : 'PER_PASSENGER';
+
+  const adultFareTotal =
+    pricingBasis === 'TOTAL_GROUP'
+      ? Math.round(adultFarePerPax * 100) / 100
+      : Math.round(adultsCount * adultFarePerPax * 100) / 100;
+  const childFareTotal =
+    pricingBasis === 'TOTAL_GROUP'
+      ? Math.round((childrenCount > 0 ? childFarePerPax : 0) * 100) / 100
+      : Math.round(childrenCount * childFarePerPax * 100) / 100;
+  const infantFareTotal =
+    pricingBasis === 'TOTAL_GROUP'
+      ? Math.round((infantsCount > 0 ? infantFarePerPax : 0) * 100) / 100
+      : Math.round(infantsCount * infantFarePerPax * 100) / 100;
   const passengerFareSubtotalInr = Math.round((adultFareTotal + childFareTotal + infantFareTotal) * 100) / 100;
 
   const taxesAndFees = Math.max(0, Number(input.taxesAndFees) || 0);
@@ -264,6 +278,7 @@ export function calculateFlightOptionPricing(input: FlightOptionPricingInput): F
   const totalAmountInr = Math.max(0, Math.round((grossBeforeDiscount - discountInr) * 100) / 100);
 
   return {
+    pricingBasis,
     baseFarePerPax: adultFarePerPax,
     adultFarePerPax,
     childFarePerPax,

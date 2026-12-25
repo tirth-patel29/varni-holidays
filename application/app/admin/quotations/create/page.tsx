@@ -1679,7 +1679,90 @@ function CreateQuotationContent() {
               </div>
             </div>
 
-            {quotationType !== 'FLIGHT' && (
+            {quotationType === 'FLIGHT' ? (() => {
+              const recOpt =
+                flightDetails.options.find(
+                  (o) => o.isRecommended || o.id === flightDetails.recommendedOptionId
+                ) || flightDetails.options[0];
+              const p = recOpt?.pricing;
+              const cur = flightDetails.currency || 'INR';
+              if (!p) return null;
+              const isGroup = p.pricingBasis === 'TOTAL_GROUP';
+              const aUnit = p.adultFarePerPax ?? p.baseFarePerPax ?? 0;
+              const aTot = p.adultFareTotal ?? (isGroup ? aUnit : flightDetails.adultsCount * aUnit);
+              const cUnit = p.childFarePerPax ?? p.baseFarePerPax ?? 0;
+              const cTot = p.childFareTotal ?? (isGroup ? cUnit : flightDetails.childrenCount * cUnit);
+              const iUnit = p.infantFarePerPax ?? p.baseFarePerPax ?? 0;
+              const iTot = p.infantFareTotal ?? (isGroup ? iUnit : flightDetails.infantsCount * iUnit);
+              return (
+                <div className="border-t border-[#E5E8ED] pt-3 space-y-1.5 text-xs tabular-nums">
+                  <div className="flex justify-between">
+                    <span className="text-[#718096]">
+                      {isGroup
+                        ? `Adults (${flightDetails.adultsCount} Group)`
+                        : `Adults (${flightDetails.adultsCount} × ${cur} ${aUnit.toLocaleString('en-IN')})`}
+                    </span>
+                    <span className="font-mono font-semibold text-[#153650]">
+                      {cur} {aTot.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  {flightDetails.childrenCount > 0 && (
+                    <div className="flex justify-between">
+                      <span className="text-[#718096]">
+                        {isGroup
+                          ? `Children (${flightDetails.childrenCount} Group)`
+                          : `Children (${flightDetails.childrenCount} × ${cur} ${cUnit.toLocaleString('en-IN')})`}
+                      </span>
+                      <span className="font-mono font-semibold text-[#153650]">
+                        {cur} {cTot.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  )}
+                  {flightDetails.infantsCount > 0 && (
+                    <div className="flex justify-between">
+                      <span className="text-[#718096]">
+                        {isGroup
+                          ? `Infants (${flightDetails.infantsCount} Group)`
+                          : `Infants (${flightDetails.infantsCount} × ${cur} ${iUnit.toLocaleString('en-IN')})`}
+                      </span>
+                      <span className="font-mono font-semibold text-[#153650]">
+                        {cur} {iTot.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  )}
+                  {p.taxesAndFees > 0 && (
+                    <div className="flex justify-between">
+                      <span className="text-[#718096]">Taxes &amp; Fees</span>
+                      <span className="font-mono font-semibold text-[#153650]">
+                        {cur} {p.taxesAndFees.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  )}
+                  {p.additionalCharges > 0 && (
+                    <div className="flex justify-between">
+                      <span className="text-[#718096]">Additional Charges</span>
+                      <span className="font-mono font-semibold text-[#153650]">
+                        {cur} {p.additionalCharges.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  )}
+                  {p.discountInr > 0 && (
+                    <div className="flex justify-between">
+                      <span className="text-[#718096]">Discount</span>
+                      <span className="font-mono font-semibold text-[#D54747]">
+                        - {cur} {p.discountInr.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex justify-between items-baseline border-t border-[#E5E8ED] pt-2.5">
+                    <span className="font-bold text-[#002037]">Recommended Total</span>
+                    <span className="font-mono font-extrabold text-[#168653] text-lg">
+                      {cur} {p.totalAmountInr.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                </div>
+              );
+            })() : (
               <div className="border-t border-[#E5E8ED] pt-3 space-y-2 text-xs tabular-nums">
                 <div className="flex justify-between">
                   <span className="text-[#718096]">Gross Subtotal</span>
