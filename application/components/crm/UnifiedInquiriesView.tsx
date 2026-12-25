@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useCrm } from '@/components/crm/CrmContext';
 import { getUnifiedInquiriesAction, assignLeadAction } from '@/app/actions/crm-unified';
+import { resolveLeadDisplayDetails } from '@/lib/crm/lead-display';
 import {
   Search,
   RefreshCw,
@@ -53,11 +54,13 @@ const STAGE_STYLES: Record<string, string> = {
 };
 
 function resolveRouteOrDestination(item: any): string {
-  if (item.flightDetail?.segments?.length) {
-    const segs = item.flightDetail.segments;
-    return `${segs[0].originAirport} → ${segs[segs.length - 1].destinationAirport}`;
+  if (item.serviceType === 'FLIGHT') {
+    const resolved = resolveLeadDisplayDetails(item);
+    if (resolved.routeOrDestination) return resolved.routeOrDestination;
   }
-  if (item.origin && item.destination) return `${item.origin} → ${item.destination}`;
+  if (item.origin && item.destination && item.origin !== item.destination) {
+    return `${item.origin} → ${item.destination}`;
+  }
   if (item.destination) return item.destination;
   if (item.packageDetail?.package?.title) return item.packageDetail.package.title;
   if (item.visaDetail?.destinationCountry) return item.visaDetail.destinationCountry;
