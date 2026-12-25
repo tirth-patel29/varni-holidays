@@ -24,6 +24,7 @@ import { submitPackageEnquiry } from '@/app/actions/enquiries';
 import CountryPhoneInput from '@/components/CountryPhoneInput';
 import EnquirySuccessModal from '@/components/EnquirySuccessModal';
 import type { PackageCardItem } from '@/lib/packages/public-catalogue';
+import { calculatePublicPackagePriceEstimate } from '@/lib/packages/public-pricing';
 import PackageCard, { formatInrPrice } from './PackageCard';
 
 interface PersonalPackageDetailViewProps {
@@ -89,6 +90,31 @@ export default function PersonalPackageDetailView({
   const [errorMessage, setErrorMessage] = useState('');
   const [successReference, setSuccessReference] = useState('');
 
+  const priceEstimate = useMemo(
+    () =>
+      calculatePublicPackagePriceEstimate({
+        adultsCount,
+        childrenCount,
+        infantsCount,
+        occupancyType: 'DOUBLE_SHARING',
+        unitAdultPrice: displayPrice !== null && displayPrice !== undefined ? Number(displayPrice) : null,
+        singleOccupancyPrice:
+          activeVariant?.singleSupplement && displayPrice
+            ? Number(displayPrice) + Number(activeVariant.singleSupplement)
+            : null,
+        childPrice:
+          activeVariant?.childPrice !== null && activeVariant?.childPrice !== undefined
+            ? Number(activeVariant.childPrice)
+            : null,
+        infantPrice:
+          activeVariant?.infantPrice !== null && activeVariant?.infantPrice !== undefined
+            ? Number(activeVariant.infantPrice)
+            : null,
+        pricingMode: activeVariant?.pricingMode || null,
+      }),
+    [adultsCount, childrenCount, infantsCount, displayPrice, activeVariant]
+  );
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
@@ -107,7 +133,7 @@ export default function PersonalPackageDetailView({
         variantId: activeVariant?.id || undefined,
         variantName: activeVariant?.name || undefined,
         preferredHotelCategory: preferredHotelCategory || undefined,
-        selectedUnitPrice: displayPrice ?? undefined,
+        selectedUnitPrice: priceEstimate.effectiveAdultUnitPrice ?? displayPrice ?? undefined,
         enquirySource: 'PERSONAL_TOUR',
         duration: `${pkg.durationNights}N/${pkg.durationDays}D`,
         preferredTravelDate: preferredTravelDate || undefined,
@@ -115,7 +141,7 @@ export default function PersonalPackageDetailView({
         childrenWithBedCount: childrenCount,
         childrenNoBedCount: 0,
         infantsCount,
-        roomsCount: Math.max(1, Math.ceil(adultsCount / 2)),
+        roomsCount: priceEstimate.roomsNeeded,
         specialRequests: specialRequests || undefined,
       });
 
@@ -158,6 +184,53 @@ export default function PersonalPackageDetailView({
         <p className="text-[11px] text-[#64748B] mt-1">
           Flexible dates • Private transfers & customizable stays
         </p>
+        {priceEstimate.hasPrice && priceEstimate.estimatedTotal !== null && (
+          <div className="mt-3 p-2.5 rounded-xl bg-[#F8FAFC] border border-[#E5E8ED] space-y-1.5 text-[11px]">
+            <div className="flex items-center justify-between text-[#475569]">
+              <span>
+                Adults ({priceEstimate.adultsCount} ×{' '}
+                {formatInrPrice(priceEstimate.effectiveAdultUnitPrice, pkg.currency)})
+              </span>
+              <span className="font-bold text-[#153650]">
+                {formatInrPrice(priceEstimate.adultsSubtotal, pkg.currency)}
+              </span>
+            </div>
+            {priceEstimate.childrenCount > 0 && (
+              <div className="flex items-center justify-between text-[#475569]">
+                <span>Children ({priceEstimate.childrenCount})</span>
+                <span className="font-semibold text-[#153650]">
+                  {priceEstimate.childRateDefined
+                    ? formatInrPrice(priceEstimate.childrenSubtotal, pkg.currency)
+                    : 'Rate on confirmation'}
+                </span>
+              </div>
+            )}
+            {priceEstimate.infantsCount > 0 && (
+              <div className="flex items-center justify-between text-[#475569]">
+                <span>Infants ({priceEstimate.infantsCount})</span>
+                <span className="font-semibold text-[#153650]">
+                  {priceEstimate.infantRateDefined
+                    ? formatInrPrice(priceEstimate.infantsSubtotal, pkg.currency)
+                    : 'Rate on confirmation'}
+                </span>
+              </div>
+            )}
+            {priceEstimate.roomingNote && (
+              <div className="text-[10px] text-[#64748B]">
+                Rooming: {priceEstimate.roomingNote}
+              </div>
+            )}
+            <div className="pt-1.5 border-t border-[#E5E8ED] flex items-baseline justify-between">
+              <span className="font-bold text-[#153650]">Estimated Total</span>
+              <span className="text-base font-extrabold text-[#168653]">
+                {formatInrPrice(priceEstimate.estimatedTotal, pkg.currency)}
+              </span>
+            </div>
+            <div className="text-[10px] text-[#64748B]">
+              Estimate only — final total subject to rooming, child/infant &amp; availability confirmation.
+            </div>
+          </div>
+        )}
       </div>
 
       {variants.length > 0 && (

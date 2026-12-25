@@ -14,6 +14,7 @@ import {
 } from "@/lib/validation/schemas";
 import { calculateKeralaPrice } from "@/lib/pricing/kerala";
 import { findPackageBySlug } from "@/lib/quotations/catalogue";
+import { calculatePublicPackagePriceEstimate } from "@/lib/packages/public-pricing";
 import { sendEnquiryConfirmationEmail, EnquiryConfirmationParams } from "@/lib/integrations/email-service";
 import { googleSheetsSync } from "@/lib/integrations/google-sheets";
 import { createOrUpdateInboxConversationForLead } from "@/lib/crm/unified-crm-service";
@@ -604,8 +605,8 @@ export async function handlePackageEnquiry(
     const dbPkgLookup = await prisma.package.findUnique({
       where: { slug: data.packageSlug },
       include: {
-        variants: { where: { isActive: true }, select: { id: true, name: true, hotelCategory: true, adultPrice: true, startingPrice: true, twinSharingPrice: true, groupPrice: true } },
-        departures: { where: { isActive: true }, select: { id: true, label: true, departureDate: true, priceOverride: true } },
+        variants: { where: { isActive: true }, select: { id: true, name: true, pricingMode: true, hotelCategory: true, adultPrice: true, childPrice: true, infantPrice: true, singleSupplement: true, startingPrice: true, twinSharingPrice: true, groupPrice: true } },
+        departures: { where: { isActive: true }, select: { id: true, label: true, departureDate: true, priceOverride: true, singleOccupancyPrice: true } },
       },
     });
 
@@ -659,11 +660,27 @@ export async function handlePackageEnquiry(
       : null;
 
     const effectiveUnitPrice = data.selectedUnitPrice ?? variantUnitPrice ?? pricingResult.unitPricePerAdult;
-    const effectiveTotalEstimate = data.selectedUnitPrice
-      ? data.selectedUnitPrice * Math.max(1, data.adultsCount)
-      : variantUnitPrice
-      ? variantUnitPrice * Math.max(1, data.adultsCount)
-      : pricingResult.totalEstimate;
+    const publicEst =
+      data.selectedUnitPrice || variantUnitPrice
+        ? calculatePublicPackagePriceEstimate({
+            adultsCount: data.adultsCount,
+            childrenCount: data.childrenWithBedCount + data.childrenNoBedCount,
+            infantsCount: data.infantsCount,
+            occupancyType: data.occupancyType || null,
+            unitAdultPrice: data.selectedUnitPrice ?? variantUnitPrice ?? null,
+            singleOccupancyPrice: matchedDeparture?.singleOccupancyPrice
+              ? Number(matchedDeparture.singleOccupancyPrice)
+              : null,
+            childPrice: matchedVariant?.childPrice ? Number(matchedVariant.childPrice) : null,
+            infantPrice: matchedVariant?.infantPrice ? Number(matchedVariant.infantPrice) : null,
+            pricingMode: matchedVariant?.pricingMode || null,
+          })
+        : null;
+
+    const effectiveTotalEstimate =
+      publicEst && publicEst.estimatedTotal !== null
+        ? publicEst.estimatedTotal
+        : pricingResult.totalEstimate;
 
     const pkgPax = data.adultsCount + data.childrenWithBedCount + data.childrenNoBedCount + data.infantsCount;
     const variantLabel = matchedVariant?.name || data.variantName || data.hotelTier;
