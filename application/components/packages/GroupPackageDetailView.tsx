@@ -537,8 +537,16 @@ export default function GroupPackageDetailView({
     </div>
   );
 
+  const isBali =
+    (pkg.slug || '').toLowerCase().includes('bali') ||
+    (pkg.destination || '').toLowerCase().includes('bali');
+
   return (
-    <div className="min-h-screen bg-[#FAFBFD] pt-24 sm:pt-28 pb-28 lg:pb-16">
+    <div
+      className={`min-h-screen pt-24 sm:pt-28 pb-28 lg:pb-16 ${
+        isBali ? 'bg-gradient-to-b from-[#F0FDFA] via-[#FAFBFD] to-[#FFFBEB]/40' : 'bg-[#FAFBFD]'
+      }`}
+    >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Breadcrumb */}
         <nav className="text-xs text-[#64748B] flex items-center gap-2 mb-4 flex-wrap">
@@ -554,10 +562,18 @@ export default function GroupPackageDetailView({
         {/* 6.1 Hero Section */}
         <div className="mb-8">
           <div className="flex flex-wrap items-center gap-2 mb-3">
-            <span className="px-3 py-1 rounded-full bg-[#153650] text-white text-[11px] font-bold">
-              Group Tour
+            <span
+              className={`px-3 py-1 rounded-full text-white text-[11px] font-bold ${
+                isBali ? 'bg-[#0F766E]' : 'bg-[#153650]'
+              }`}
+            >
+              {isBali ? 'Bali Tropical Group Series' : 'Group Tour'}
             </span>
-            <span className="px-3 py-1 rounded-full bg-[#24689B]/10 text-[#24689B] text-[11px] font-bold">
+            <span
+              className={`px-3 py-1 rounded-full text-[11px] font-bold ${
+                isBali ? 'bg-[#0EA5E9]/10 text-[#0369A1]' : 'bg-[#24689B]/10 text-[#24689B]'
+              }`}
+            >
               {pkg.category}
             </span>
             {pkg.offerLabel && (

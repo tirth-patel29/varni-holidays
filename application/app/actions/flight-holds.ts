@@ -342,6 +342,7 @@ export async function getFlightHoldDetailAction(id: string) {
 // 4. CREATE FLIGHT HOLD
 // ==========================================
 export interface CreateFlightHoldInput {
+  idempotencyKey?: string;
   pnr: string;
   passengerName?: string;
   passengerPhone: string; // Mandatory Passenger / Guest Contact Number
@@ -358,9 +359,26 @@ export interface CreateFlightHoldInput {
   customerId?: string;
 }
 
+const flightHoldIdempotencyCache = new Map<
+  string,
+  { createdAt: number; flightHold: any }
+>();
+
 export async function createFlightHoldAction(input: CreateFlightHoldInput) {
   try {
     const staff = await getStaffUser();
+
+    const cleanIdemKey = input.idempotencyKey?.trim();
+    if (cleanIdemKey) {
+      const cached = flightHoldIdempotencyCache.get(cleanIdemKey);
+      if (cached && Date.now() - cached.createdAt < 5 * 60_000) {
+        return {
+          success: true,
+          flightHold: cached.flightHold,
+          deduplicated: true,
+        };
+      }
+    }
 
     // 1. Validation
     const cleanPNR = input.pnr?.trim().toUpperCase();
@@ -409,6 +427,23 @@ export async function createFlightHoldAction(input: CreateFlightHoldInput) {
     const travelDateParsed = new Date(input.travelDate);
     const holdDateParsed = input.holdDateTime ? new Date(input.holdDateTime) : now;
 
+    // Duplicate-request guard: prevent creating duplicate active ON_HOLD PNR within 60s
+    const sixtySecondsAgo = new Date(Date.now() - 60_000);
+    const existingRecentHold = await prisma.flightHoldPNR.findFirst({
+      where: {
+        pnr: cleanPNR,
+        passengerPhone: cleanPhone,
+        status: 'ON_HOLD',
+        createdAt: { gte: sixtySecondsAgo },
+      },
+    });
+    if (existingRecentHold) {
+      if (cleanIdemKey) {
+        flightHoldIdempotencyCache.set(cleanIdemKey, { createdAt: Date.now(), flightHold: existingRecentHold });
+      }
+      return { success: true, flightHold: existingRecentHold, deduplicated: true };
+    }
+
     // Check for existing customer to reuse relationship & avoid duplicate records
     let linkedCustomerId = input.customerId || null;
     if (!linkedCustomerId) {
@@ -451,6 +486,10 @@ export async function createFlightHoldAction(input: CreateFlightHoldInput) {
         status: 'ON_HOLD',
       },
     });
+
+    if (cleanIdemKey) {
+      flightHoldIdempotencyCache.set(cleanIdemKey, { createdAt: Date.now(), flightHold });
+    }
 
     // 3. Log Action History
     await prisma.flightHoldActionHistory.create({

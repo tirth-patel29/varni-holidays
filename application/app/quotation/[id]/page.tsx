@@ -380,6 +380,26 @@ export default function PublicQuotationViewPage() {
                       <span className="text-[11px] italic text-slate-500">{opt.pricing.fareRemarks}</span>
                     )}
                   </div>
+                  {(opt.generalPolicies?.trim() || opt.cancellationReschedulingDetails?.trim()) && (
+                    <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                      {opt.generalPolicies?.trim() && (
+                        <div>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 block mb-0.5">
+                            General Policies
+                          </span>
+                          <p className="text-slate-700 whitespace-pre-line">{opt.generalPolicies.trim()}</p>
+                        </div>
+                      )}
+                      {opt.cancellationReschedulingDetails?.trim() && (
+                        <div>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 block mb-0.5">
+                            Cancellation &amp; Rescheduling Details
+                          </span>
+                          <p className="text-slate-700 whitespace-pre-line">{opt.cancellationReschedulingDetails.trim()}</p>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}

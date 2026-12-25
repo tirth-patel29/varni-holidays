@@ -5,6 +5,7 @@ import { sendCustomerWhatsApp } from '@/lib/integrations/whatsapp-service';
 import { googleSheetsSync } from '@/lib/integrations/google-sheets';
 import { crmRepo } from './store';
 import { createLeadWithUniqueReference } from './reference-generator';
+import { notifyVisaSpecialistOnNewEnquiry } from '@/lib/whatsapp/visa-specialist-notify';
 import crypto from 'crypto';
 
 export interface UserContext {
@@ -739,6 +740,22 @@ export async function createLeadRecord(input: CreateLeadInput, staffUser: UserCo
       details: `Created by ${staffUser.fullName}. Initial stage: ${lead.stage}, Priority: ${lead.priorityLevel}.`,
     },
   });
+
+  if (normalizedService === 'VISA') {
+    await notifyVisaSpecialistOnNewEnquiry({
+      leadId: lead.id,
+      referenceId: lead.referenceId,
+      customerName: lead.customer?.fullName || input.customerName || 'Traveler',
+      customerPhone: lead.customer?.phoneNumber || input.customerPhone || null,
+      customerEmail: lead.customer?.email || input.customerEmail || null,
+      destinationCountry: lead.destination || input.destination || null,
+      visaType: lead.title || null,
+      travelDate: lead.travelStartDate ? lead.travelStartDate.toISOString().split('T')[0] : 'Flexible',
+      travellersText: `${lead.passengerCount || 1} Applicant${(lead.passengerCount || 1) === 1 ? '' : 's'}`,
+      requirements: lead.description || null,
+      source: input.source || 'WEBSITE',
+    }).catch(() => {});
+  }
 
   // Create follow up if requested
   if (parsedFollowUp && !isNaN(parsedFollowUp.getTime())) {

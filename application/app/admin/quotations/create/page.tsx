@@ -13,6 +13,7 @@ import {
   getPackageCatalogueAction,
   getPackageCatalogueItemAction,
   getHotelCatalogueAction,
+  saveManualHotelAction,
 } from '@/app/actions/quotations';
 import { calculateQuotationPricing, QuotationPricingInput } from '@/lib/quotations/pricing';
 import type { FlightQuotationDetails } from '@/lib/crm/types';
@@ -165,10 +166,16 @@ function CreateQuotationContent() {
   const [newExclusion, setNewExclusion] = useState('');
 
   // Step 4: Editable Pricing Engine
+  const [pricingBasis, setPricingBasis] = useState<'PER_PERSON' | 'TOTAL_GROUP'>('TOTAL_GROUP');
   const [basePrice, setBasePrice] = useState<number>(24500);
   const [adultsCount, setAdultsCount] = useState<number>(2);
   const [childrenCount, setChildrenCount] = useState<number>(0);
+  const [childPricePerPax, setChildPricePerPax] = useState<number>(0);
+  const [infantsCount, setInfantsCount] = useState<number>(0);
+  const [infantPricePerPax, setInfantPricePerPax] = useState<number>(0);
   const [roomsCount, setRoomsCount] = useState<number>(1);
+  const [savingHotel, setSavingHotel] = useState(false);
+  const [hotelSaveNotice, setHotelSaveNotice] = useState<string | null>(null);
   const [transportCharges, setTransportCharges] = useState<number>(0);
   const [extraCharges, setExtraCharges] = useState<number>(0);
   const [additionalServices, setAdditionalServices] = useState<
@@ -296,9 +303,13 @@ function CreateQuotationContent() {
 
   // Real-time Pricing Preview
   const pricingPreview = calculateQuotationPricing({
+    pricingBasis,
     basePriceInr: basePrice,
     adultsCount,
     childrenCount,
+    childPricePerPaxInr: childPricePerPax,
+    infantsCount,
+    infantPricePerPaxInr: infantPricePerPax,
     roomsCount,
     transportChargesInr: transportCharges,
     additionalServices,
@@ -405,6 +416,7 @@ function CreateQuotationContent() {
     if (pkg.durationDays) setDurationDays(pkg.durationDays);
     if (typeof pkg.defaultPriceInr === 'number' && pkg.defaultPriceInr > 0) {
       setBasePrice(pkg.defaultPriceInr);
+      setPricingBasis('PER_PERSON');
     }
     if (pkg.hotelCategory) setHotelCategory(pkg.hotelCategory);
     if (pkg.mealPlan) setMealPlan(pkg.mealPlan);
@@ -619,9 +631,13 @@ function CreateQuotationContent() {
         sourceHotelId: selectedHotelId || undefined,
 
         pricing: {
+          pricingBasis,
           basePriceInr: basePrice,
           adultsCount,
           childrenCount,
+          childPricePerPaxInr: childPricePerPax,
+          infantsCount,
+          infantPricePerPaxInr: infantPricePerPax,
           roomsCount,
           transportChargesInr: transportCharges,
           additionalServices,
@@ -1063,18 +1079,20 @@ function CreateQuotationContent() {
                     )}
                   </>
                 ) : (
-                  <select
-                    value={selectedHotelId}
-                    onChange={(e) => handleSelectHotel(e.target.value)}
-                    className="w-full h-8 px-2 text-xs bg-[#F8FAFC] border border-[#CBD5E1] text-[#153650] font-semibold rounded-none"
-                  >
-                    <option value="">-- Choose Catalogue Hotel --</option>
-                    {hotels.map((h) => (
-                      <option key={h.id} value={h.id}>
-                        {h.name}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="space-y-1.5">
+                    <select
+                      value={selectedHotelId}
+                      onChange={(e) => handleSelectHotel(e.target.value)}
+                      className="w-full h-8 px-2 text-xs bg-[#F8FAFC] border border-[#CBD5E1] text-[#153650] font-semibold rounded-none"
+                    >
+                      <option value="">-- Choose Catalogue Hotel or Enter Manually Below --</option>
+                      {hotels.map((h) => (
+                        <option key={h.id} value={h.id}>
+                          {h.name} ({h.location})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 )}
               </div>
             </div>
@@ -1174,6 +1192,75 @@ function CreateQuotationContent() {
                 </div>
               )}
             </div>
+
+            {/* Manual Hotel Details & Catalogue Persistence (for Hotel Quotations) */}
+            {quotationType === 'HOTEL' && (
+              <div className="p-3.5 bg-[#F8FAFC] border border-[#CBD5E1] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#153650]">
+                    Hotel / Resort Details (Editable &amp; Synced to Catalogue)
+                  </span>
+                  <button
+                    type="button"
+                    disabled={savingHotel || !hotelName.trim() || !hotelLocation.trim()}
+                    onClick={async () => {
+                      setSavingHotel(true);
+                      setHotelSaveNotice(null);
+                      const res = await saveManualHotelAction({
+                        id: selectedHotelId || undefined,
+                        name: hotelName,
+                        location: hotelLocation,
+                        roomType,
+                        basePricePerNightInr: basePrice,
+                        checkInTime,
+                        checkOutTime,
+                        perks: hotelPerks,
+                      });
+                      setSavingHotel(false);
+                      if (res.success && res.hotel) {
+                        setHotels(res.hotels || []);
+                        setSelectedHotelId(res.hotel.id);
+                        setHotelSaveNotice(`Saved "${res.hotel.name} (${res.hotel.location})" to catalogue.`);
+                      } else {
+                        setHotelSaveNotice(res.error || 'Failed to save hotel.');
+                      }
+                    }}
+                    className="px-3 py-1 bg-[#153650] hover:bg-[#24689B] text-white text-[11px] font-bold rounded-none disabled:opacity-50"
+                  >
+                    {savingHotel ? 'Saving...' : selectedHotelId ? 'Update Hotel in Catalogue' : 'Save New Hotel to Catalogue'}
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
+                      Hotel / Resort Name *
+                    </label>
+                    <input
+                      type="text"
+                      value={hotelName}
+                      onChange={(e) => setHotelName(e.target.value)}
+                      placeholder="e.g. Royal Tulip Springhill Resort"
+                      className="w-full h-8 px-2.5 text-xs bg-white border border-[#CBD5E1] text-[#172B45]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
+                      Hotel City / Location *
+                    </label>
+                    <input
+                      type="text"
+                      value={hotelLocation}
+                      onChange={(e) => setHotelLocation(e.target.value)}
+                      placeholder="e.g. Jimbaran, Bali"
+                      className="w-full h-8 px-2.5 text-xs bg-white border border-[#CBD5E1] text-[#172B45]"
+                    />
+                  </div>
+                </div>
+                {hotelSaveNotice && (
+                  <p className="text-[11px] font-semibold text-[#168653]">{hotelSaveNotice}</p>
+                )}
+              </div>
+            )}
 
             {/* Package Specifications (Hotel, Meal Plan, Transport, Variant) */}
             {quotationType === 'PACKAGE' && (
@@ -1337,17 +1424,45 @@ function CreateQuotationContent() {
           {/* STEP 4: EDITABLE PRICING ENGINE */}
           {/* ========================================= */}
           <div className="bg-[#FFFFFF] border border-[#E5E8ED] p-5 shadow-xs space-y-4">
-            <div className="border-b border-[#E5E8ED] pb-2">
-              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#718096] block">
-                STEP 4 • EDITABLE PRICING ENGINE
-              </span>
-              <h3 className="text-sm font-bold text-[#153650]">Live Financial Breakdown & GST Configuration</h3>
+            <div className="border-b border-[#E5E8ED] pb-2 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#718096] block">
+                  STEP 4 • EDITABLE PRICING ENGINE
+                </span>
+                <h3 className="text-sm font-bold text-[#153650]">Live Financial Breakdown &amp; GST Configuration</h3>
+              </div>
+              <div className="inline-flex border border-[#CBD5E1] bg-[#F8FAFC]">
+                <button
+                  type="button"
+                  onClick={() => setPricingBasis('PER_PERSON')}
+                  className={`px-2.5 py-1 text-[10px] font-bold uppercase transition-colors ${
+                    pricingBasis === 'PER_PERSON'
+                      ? 'bg-[#153650] text-white'
+                      : 'text-[#718096] hover:text-[#153650]'
+                  }`}
+                >
+                  Per Person (× Pax)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPricingBasis('TOTAL_GROUP')}
+                  className={`px-2.5 py-1 text-[10px] font-bold uppercase transition-colors ${
+                    pricingBasis === 'TOTAL_GROUP'
+                      ? 'bg-[#153650] text-white'
+                      : 'text-[#718096] hover:text-[#153650]'
+                  }`}
+                >
+                  Total Group Price
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
               <div>
                 <label className="block text-[11px] font-bold uppercase tracking-wider text-[#718096] mb-1">
-                  Base Package / Room Price (INR) *
+                  {pricingBasis === 'PER_PERSON'
+                    ? `Adult Fare / Person (INR) × ${adultsCount} *`
+                    : 'Total Group / Room Price (INR) *'}
                 </label>
                 <input
                   type="number"
@@ -1380,10 +1495,53 @@ function CreateQuotationContent() {
                   type="number"
                   min={0}
                   value={childrenCount}
-                  onChange={(e) => setChildrenCount(Number(e.target.value))}
+                  onChange={(e) => setChildrenCount(Math.max(0, Number(e.target.value) || 0))}
                   className="w-full h-9 px-3 text-xs bg-[#F8FAFC] border border-[#CBD5E1] text-[#172B45] font-mono rounded-none"
                 />
               </div>
+
+              {pricingBasis === 'PER_PERSON' && childrenCount > 0 && (
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-[#718096] mb-1">
+                    Child Fare / Person (INR)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={childPricePerPax}
+                    onChange={(e) => setChildPricePerPax(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-full h-9 px-3 text-xs bg-[#F8FAFC] border border-[#CBD5E1] text-[#172B45] font-mono rounded-none"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-[#718096] mb-1">
+                  Infants Count
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={infantsCount}
+                  onChange={(e) => setInfantsCount(Math.max(0, Number(e.target.value) || 0))}
+                  className="w-full h-9 px-3 text-xs bg-[#F8FAFC] border border-[#CBD5E1] text-[#172B45] font-mono rounded-none"
+                />
+              </div>
+
+              {pricingBasis === 'PER_PERSON' && infantsCount > 0 && (
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-[#718096] mb-1">
+                    Infant Fare / Person (INR)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={infantPricePerPax}
+                    onChange={(e) => setInfantPricePerPax(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-full h-9 px-3 text-xs bg-[#F8FAFC] border border-[#CBD5E1] text-[#172B45] font-mono rounded-none"
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="block text-[11px] font-bold uppercase tracking-wider text-[#718096] mb-1">

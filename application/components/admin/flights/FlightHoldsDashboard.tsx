@@ -99,6 +99,9 @@ export default function FlightHoldsDashboard({
   >(null);
 
   // Form states - Create Hold
+  const [isSubmittingHold, setIsSubmittingHold] = useState(false);
+  const submittingHoldRef = React.useRef(false);
+  const holdIdempotencyKeyRef = React.useRef<string>('');
   const [createForm, setCreateForm] = useState({
     pnr: '',
     passengerName: '',
@@ -281,9 +284,18 @@ export default function FlightHoldsDashboard({
   // Submit Create Hold
   const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingHoldRef.current || isSubmittingHold) return;
     setFormError(null);
 
+    submittingHoldRef.current = true;
+    setIsSubmittingHold(true);
     try {
+      if (!holdIdempotencyKeyRef.current) {
+        holdIdempotencyKeyRef.current =
+          typeof crypto !== 'undefined' && crypto.randomUUID
+            ? crypto.randomUUID()
+            : `hold-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      }
       // Validate Contact Phone Number
       const phoneValidation = validatePhoneNumber(createPhone.dialCode, createPhone.nationalNumber);
       if (!phoneValidation.isValid) {
@@ -323,6 +335,7 @@ export default function FlightHoldsDashboard({
       }
 
       const payload: CreateFlightHoldInput = {
+        idempotencyKey: holdIdempotencyKeyRef.current,
         pnr: createForm.pnr,
         passengerName: createForm.passengerName,
         passengerPhone: fullContactNumber,
@@ -343,6 +356,7 @@ export default function FlightHoldsDashboard({
         return;
       }
 
+      holdIdempotencyKeyRef.current = '';
       setIsCreateOpen(false);
       setCreateForm({
         pnr: '',
@@ -361,6 +375,9 @@ export default function FlightHoldsDashboard({
       loadData();
     } catch (err: any) {
       setFormError(err.message || 'An unexpected error occurred');
+    } finally {
+      submittingHoldRef.current = false;
+      setIsSubmittingHold(false);
     }
   };
 
@@ -1495,9 +1512,10 @@ export default function FlightHoldsDashboard({
               </button>
               <button
                 type="submit"
-                className="h-10 px-6 text-sm font-bold rounded-md bg-[#153650] hover:bg-[#0E2537] text-white shadow-sm transition-colors cursor-pointer"
+                disabled={isSubmittingHold}
+                className="h-10 px-6 text-sm font-bold rounded-md bg-[#153650] hover:bg-[#0E2537] text-white shadow-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Create Flight Hold
+                {isSubmittingHold ? 'Submitting...' : 'Create Flight Hold'}
               </button>
             </div>
           </form>

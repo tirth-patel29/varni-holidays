@@ -112,12 +112,68 @@ function parseMrzDate(yyMMdd: string, isExpiry: boolean): string {
   return `${yyyy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
 }
 
+function resolveAmbiguousDigits(raw: string, expectedCheckDigit: number): { value: string; verified: boolean } {
+  const clean = raw.toUpperCase();
+  if (/^\d+$/.test(clean) && computeMrzCheckDigit(clean) === expectedCheckDigit) {
+    return { value: clean, verified: true };
+  }
+  const map: Record<string, string> = {
+    O: '0',
+    Q: '0',
+    D: '0',
+    I: '1',
+    L: '1',
+    Z: '2',
+    S: '5',
+    G: '6',
+    B: '8',
+  };
+  const candidate = clean
+    .split('')
+    .map((ch) => map[ch] ?? ch)
+    .join('');
+  if (/^\d+$/.test(candidate) && computeMrzCheckDigit(candidate) === expectedCheckDigit) {
+    return { value: candidate, verified: true };
+  }
+  return { value: clean, verified: false };
+}
+
+function resolvePassportNumberWithCheckDigit(
+  raw9: string,
+  checkChar: string
+): { passportNumber: string; verified: boolean } {
+  const expected = /^\d$/.test(checkChar) ? parseInt(checkChar, 10) : -1;
+  const trimmed = raw9.replace(/</g, '').trim();
+  if (expected < 0) {
+    return { passportNumber: trimmed, verified: false };
+  }
+  if (computeMrzCheckDigit(raw9) === expected) {
+    return { passportNumber: trimmed, verified: true };
+  }
+  // Try targeted single-pass ambiguity fixes only if they satisfy the check digit
+  const ambigMap: Record<string, string> = { O: '0', Q: '0', I: '1', B: '8', S: '5', Z: '2' };
+  const chars = raw9.split('');
+  for (let idx = 0; idx < chars.length; idx++) {
+    const repl = ambigMap[chars[idx]];
+    if (!repl) continue;
+    const trial = [...chars];
+    trial[idx] = repl;
+    const trialStr = trial.join('');
+    if (computeMrzCheckDigit(trialStr) === expected) {
+      return { passportNumber: trialStr.replace(/</g, '').trim(), verified: true };
+    }
+  }
+  return { passportNumber: trimmed, verified: false };
+}
+
 export function parsePassportOcrText(rawText: string): {
   fields: PassportOcrFields;
   mrzDetected: boolean;
+  lowConfidenceFields: Array<keyof PassportOcrFields>;
 } {
   const fields: PassportOcrFields = { ...EMPTY_FIELDS };
   let mrzDetected = false;
+  const lowConfidenceSet = new Set<keyof PassportOcrFields>();
 
   const normalizedLines = rawText
     .replace(/\r/g, '\n')
@@ -125,15 +181,16 @@ export function parsePassportOcrText(rawText: string): {
     .map((l) => l.trim())
     .filter(Boolean);
 
-  // 1. Parse ICAO 9303 TD3 MRZ (2 lines)
+  // 1. Parse ICAO 9303 TD3 (44-char) or TD2 (36-char) MRZ (2 lines)
   const mrzCandidates = normalizedLines
     .map((l) => l.replace(/\s+/g, '').toUpperCase().replace(/[^A-Z0-9<]/g, ''))
-    .filter((l) => l.length >= 28 && (l.includes('<') || /^P[A-Z<]/.test(l)));
+    .filter((l) => l.length >= 28 && (l.includes('<') || /^[PF][A-Z<]/.test(l)));
 
   for (let i = 0; i < mrzCandidates.length - 1; i++) {
     const l1 = mrzCandidates[i];
     const l2 = mrzCandidates[i + 1];
-    if (l1.startsWith('P') && l1.includes('<') && l2.length >= 28) {
+    const looksLikePassportL1 = (l1.startsWith('P') || l1.includes('<<')) && l1.includes('<');
+    if (looksLikePassportL1 && l2.length >= 28) {
       mrzDetected = true;
       const issuing = l1.slice(2, 5).replace(/</g, '');
       if (/^[A-Z]{3}$/.test(issuing)) fields.issuingCountry = issuing;
@@ -146,23 +203,27 @@ export function parsePassportOcrText(rawText: string): {
       if (given) fields.firstName = given;
       fields.fullName = [given, surname].filter(Boolean).join(' ').trim();
 
-      const rawPassport = l2.slice(0, 9).replace(/</g, '').trim();
+      const rawPassport9 = l2.slice(0, 9);
       const passportCheck = l2.slice(9, 10);
-      if (
-        rawPassport.length >= 5 &&
-        (!/^\d$/.test(passportCheck) || computeMrzCheckDigit(l2.slice(0, 9)) === parseInt(passportCheck, 10))
-      ) {
-        fields.passportNumber = rawPassport;
-      } else if (/^[A-Z0-9]{6,9}$/.test(rawPassport)) {
-        fields.passportNumber = rawPassport;
+      const ppRes = resolvePassportNumberWithCheckDigit(rawPassport9, passportCheck);
+      if (ppRes.passportNumber.length >= 5 && /^[A-Z0-9]{5,9}$/.test(ppRes.passportNumber)) {
+        fields.passportNumber = ppRes.passportNumber;
+        if (!ppRes.verified) lowConfidenceSet.add('passportNumber');
       }
 
       const nat = l2.slice(10, 13).replace(/</g, '');
       if (/^[A-Z]{3}$/.test(nat)) fields.nationality = nat;
 
       const dobRaw = l2.slice(13, 19);
-      const dob = parseMrzDate(dobRaw, false);
-      if (dob) fields.dateOfBirth = dob;
+      const dobCheck = l2.slice(19, 20);
+      const dobExpected = /^\d$/.test(dobCheck) ? parseInt(dobCheck, 10) : -1;
+      const dobResolved =
+        dobExpected >= 0 ? resolveAmbiguousDigits(dobRaw, dobExpected) : { value: dobRaw, verified: false };
+      const dob = parseMrzDate(dobResolved.value, false);
+      if (dob) {
+        fields.dateOfBirth = dob;
+        if (!dobResolved.verified) lowConfidenceSet.add('dateOfBirth');
+      }
 
       const sex = l2.slice(20, 21);
       if (sex === 'M') fields.gender = 'Male';
@@ -170,8 +231,15 @@ export function parsePassportOcrText(rawText: string): {
       else if (sex === 'X' || sex === '<') fields.gender = 'Other';
 
       const expRaw = l2.slice(21, 27);
-      const exp = parseMrzDate(expRaw, true);
-      if (exp) fields.expiryDate = exp;
+      const expCheck = l2.slice(27, 28);
+      const expExpected = /^\d$/.test(expCheck) ? parseInt(expCheck, 10) : -1;
+      const expResolved =
+        expExpected >= 0 ? resolveAmbiguousDigits(expRaw, expExpected) : { value: expRaw, verified: false };
+      const exp = parseMrzDate(expResolved.value, true);
+      if (exp) {
+        fields.expiryDate = exp;
+        if (!expResolved.verified) lowConfidenceSet.add('expiryDate');
+      }
       break;
     }
   }
@@ -197,24 +265,33 @@ export function parsePassportOcrText(rawText: string): {
 
   if (!fields.passportNumber) {
     const ppMatch = fullUpper.match(/(?:PASSPORT\s*(?:NO|NUMBER)\.?)\s*[:\-]?\s*([A-Z0-9]{6,12})/);
-    if (ppMatch) fields.passportNumber = ppMatch[1];
+    if (ppMatch) {
+      fields.passportNumber = ppMatch[1];
+      lowConfidenceSet.add('passportNumber');
+    }
   }
 
   if (!fields.dateOfBirth) {
     const dobMatch = fullUpper.match(
       /(?:DATE\s*OF\s*BIRTH|DOB)[^\n\r\d]{0,20}(\d{2}[\/\-]\d{2}[\/\-]\d{4}|\d{4}[\/\-]\d{2}[\/\-]\d{2})/
     );
-    if (dobMatch) fields.dateOfBirth = normalizeDateToken(dobMatch[1]);
+    if (dobMatch) {
+      fields.dateOfBirth = normalizeDateToken(dobMatch[1]);
+      if (fields.dateOfBirth) lowConfidenceSet.add('dateOfBirth');
+    }
   }
 
   if (!fields.expiryDate) {
     const expMatch = fullUpper.match(
       /(?:DATE\s*OF\s*EXPIRY|EXPIRY\s*DATE|VALID\s*UNTIL)[^\n\r\d]{0,20}(\d{2}[\/\-]\d{2}[\/\-]\d{4}|\d{4}[\/\-]\d{2}[\/\-]\d{2})/
     );
-    if (expMatch) fields.expiryDate = normalizeDateToken(expMatch[1]);
+    if (expMatch) {
+      fields.expiryDate = normalizeDateToken(expMatch[1]);
+      if (fields.expiryDate) lowConfidenceSet.add('expiryDate');
+    }
   }
 
-  return { fields, mrzDetected };
+  return { fields, mrzDetected, lowConfidenceFields: Array.from(lowConfidenceSet) };
 }
 
 export function validatePassportFile(file: File): { valid: boolean; kind: 'image' | 'pdf' | null; error?: string } {
@@ -271,6 +348,97 @@ async function renderPdfPagesToDataUrls(file: File, maxPages = 2): Promise<strin
   return urls;
 }
 
+async function preprocessImageForOcr(
+  src: string,
+  rotationDeg: 0 | 90 | 180 | 270 = 0,
+  bottomStripOnly = false
+): Promise<string> {
+  if (typeof document === 'undefined') return src;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const swap = rotationDeg === 90 || rotationDeg === 270;
+        const rawW = swap ? img.naturalHeight || img.height : img.naturalWidth || img.width;
+        const rawH = swap ? img.naturalWidth || img.width : img.naturalHeight || img.height;
+        const scale = rawW > 0 && rawW < 1600 ? Math.min(2.5, 1600 / rawW) : 1;
+        const targetW = Math.max(1, Math.round(rawW * scale));
+        const targetH = Math.max(1, Math.round(rawH * scale));
+
+        const fullCanvas = document.createElement('canvas');
+        fullCanvas.width = targetW;
+        fullCanvas.height = targetH;
+        const ctx = fullCanvas.getContext('2d');
+        if (!ctx) {
+          resolve(src);
+          return;
+        }
+        ctx.save();
+        ctx.translate(targetW / 2, targetH / 2);
+        ctx.rotate((rotationDeg * Math.PI) / 180);
+        const drawW = (img.naturalWidth || img.width) * scale;
+        const drawH = (img.naturalHeight || img.height) * scale;
+        ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+        ctx.restore();
+
+        // Crop bottom 38% for dedicated MRZ pass if requested
+        let workCanvas = fullCanvas;
+        if (bottomStripOnly) {
+          const stripY = Math.floor(targetH * 0.62);
+          const stripH = Math.max(1, targetH - stripY);
+          const stripCanvas = document.createElement('canvas');
+          stripCanvas.width = targetW;
+          stripCanvas.height = stripH;
+          const sctx = stripCanvas.getContext('2d');
+          if (sctx) {
+            sctx.drawImage(fullCanvas, 0, stripY, targetW, stripH, 0, 0, targetW, stripH);
+            workCanvas = stripCanvas;
+          }
+        }
+
+        // Grayscale + contrast stretch (2%..98% clip) for faded/older scans
+        const wctx = workCanvas.getContext('2d');
+        if (wctx) {
+          const imgData = wctx.getImageData(0, 0, workCanvas.width, workCanvas.height);
+          const d = imgData.data;
+          let minL = 255;
+          let maxL = 0;
+          const lum = new Uint8Array(d.length / 4);
+          for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+            const g = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+            lum[p] = g;
+            if (g < minL) minL = g;
+            if (g > maxL) maxL = g;
+          }
+          const span = Math.max(20, maxL - minL);
+          for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+            let v = Math.round(((lum[p] - minL) / span) * 255);
+            v = Math.max(0, Math.min(255, v));
+            d[i] = v;
+            d[i + 1] = v;
+            d[i + 2] = v;
+          }
+          wctx.putImageData(imgData, 0, 0);
+        }
+
+        const out = workCanvas.toDataURL('image/png');
+        fullCanvas.width = 0;
+        fullCanvas.height = 0;
+        if (workCanvas !== fullCanvas) {
+          workCanvas.width = 0;
+          workCanvas.height = 0;
+        }
+        resolve(out);
+      } catch {
+        resolve(src);
+      }
+    };
+    img.onerror = () => resolve(src);
+    img.src = src;
+  });
+}
+
 export async function extractPassportFromDocument(
   file: File,
   onProgress?: (progressPct: number, statusText: string) => void
@@ -310,24 +478,61 @@ export async function extractPassportFromDocument(
     }
 
     let combinedText = '';
-    let bestResult: { fields: PassportOcrFields; mrzDetected: boolean } = {
+    let bestResult: {
+      fields: PassportOcrFields;
+      mrzDetected: boolean;
+      lowConfidenceFields: Array<keyof PassportOcrFields>;
+    } = {
       fields: { ...EMPTY_FIELDS },
       mrzDetected: false,
+      lowConfidenceFields: [],
     };
 
     for (let i = 0; i < imagesToScan.length; i++) {
-      onProgress?.(20 + i * 35, `Scanning passport page ${i + 1} with Tesseract OCR...`);
-      const ocr = await Tesseract.recognize(imagesToScan[i], 'eng', {
+      onProgress?.(20 + i * 35, `Enhancing & scanning passport page ${i + 1}...`);
+      const enhancedFull = await preprocessImageForOcr(imagesToScan[i], 0, false);
+      const ocr = await Tesseract.recognize(enhancedFull, 'eng', {
         logger: (m: any) => {
           if (m?.status === 'recognizing text' && typeof m.progress === 'number') {
-            const pct = Math.min(95, Math.round(25 + (i * 35 + m.progress * 35)));
+            const pct = Math.min(85, Math.round(25 + (i * 30 + m.progress * 30)));
             onProgress?.(pct, 'Reading passport MRZ & details...');
           }
         },
       });
       const text = ocr?.data?.text || '';
       combinedText += '\n' + text;
-      const parsed = parsePassportOcrText(combinedText);
+      let parsed = parsePassportOcrText(combinedText);
+
+      // Dedicated MRZ strip pass with strict MRZ character whitelist if MRZ missing or uncertain
+      if (!parsed.mrzDetected || parsed.lowConfidenceFields.length > 0) {
+        onProgress?.(88, 'Running high-contrast MRZ strip pass...');
+        const mrzStrip = await preprocessImageForOcr(imagesToScan[i], 0, true);
+        const mrzOcr = await Tesseract.recognize(mrzStrip, 'eng', {
+          tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<',
+        } as any);
+        combinedText += '\n' + (mrzOcr?.data?.text || '');
+        parsed = parsePassportOcrText(combinedText);
+      }
+
+      // Orientation fallback (90 / 180 / 270) if still no MRZ detected
+      if (!parsed.mrzDetected) {
+        for (const deg of [90, 180, 270] as const) {
+          onProgress?.(92, `Checking ${deg}° rotated orientation...`);
+          const rotStrip = await preprocessImageForOcr(imagesToScan[i], deg, true);
+          const rotOcr = await Tesseract.recognize(rotStrip, 'eng', {
+            tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<',
+          } as any);
+          const rotParsed = parsePassportOcrText(rotOcr?.data?.text || '');
+          if (rotParsed.mrzDetected) {
+            const rotFull = await preprocessImageForOcr(imagesToScan[i], deg, false);
+            const fullRotOcr = await Tesseract.recognize(rotFull, 'eng');
+            combinedText += '\n' + (rotOcr?.data?.text || '') + '\n' + (fullRotOcr?.data?.text || '');
+            parsed = parsePassportOcrText(combinedText);
+            break;
+          }
+        }
+      }
+
       bestResult = parsed;
       if (parsed.mrzDetected && parsed.fields.passportNumber && parsed.fields.fullName) {
         break;
@@ -336,9 +541,13 @@ export async function extractPassportFromDocument(
 
     onProgress?.(100, 'Extraction complete');
 
-    const uncertainFields = (Object.keys(EMPTY_FIELDS) as Array<keyof PassportOcrFields>).filter(
-      (k) => !bestResult.fields[k] || String(bestResult.fields[k]).trim() === ''
-    );
+    const uncertainSet = new Set<keyof PassportOcrFields>(bestResult.lowConfidenceFields || []);
+    for (const k of Object.keys(EMPTY_FIELDS) as Array<keyof PassportOcrFields>) {
+      if (!bestResult.fields[k] || String(bestResult.fields[k]).trim() === '') {
+        uncertainSet.add(k);
+      }
+    }
+    const uncertainFields = Array.from(uncertainSet);
 
     const hasAnyUsefulData = Boolean(
       bestResult.fields.passportNumber ||

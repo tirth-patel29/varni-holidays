@@ -13,6 +13,7 @@ import { sendCustomerEmail } from '@/lib/integrations/email-service';
 import { prisma } from '@/lib/prisma';
 import { getSessionUser, hasPermission, requirePermission } from '@/lib/auth/rbac';
 import { PipelineStage, VisaApplicationStatus, VisaCategory } from '@prisma/client';
+import { notifyVisaSpecialistOnNewEnquiry } from '@/lib/whatsapp/visa-specialist-notify';
 
 // Secure Document Vault Root
 const isServerless = Boolean(
@@ -811,6 +812,22 @@ export async function createVisaApplicationAction(
 
       return app;
     });
+
+    if (created?.leadId) {
+      await notifyVisaSpecialistOnNewEnquiry({
+        leadId: created.leadId,
+        referenceId: created.lead?.referenceId || created.applicationReference,
+        customerName: created.customer?.fullName || payload.customerName || 'Traveler',
+        customerPhone: created.customer?.phoneNumber || payload.customerPhone || null,
+        customerEmail: created.customer?.email || payload.customerEmail || null,
+        destinationCountry: created.destinationCountry,
+        visaType: [created.visaCategory, created.visaType].filter(Boolean).join(' - '),
+        travelDate: created.travelPlannedDate ? created.travelPlannedDate.toISOString().split('T')[0] : 'Flexible',
+        travellersText: `${created.applicantCount || 1} Applicant${(created.applicantCount || 1) === 1 ? '' : 's'}`,
+        requirements: created.specialInstructions || created.internalNotes || null,
+        source: 'ADMIN_VISA_DOSSIER',
+      }).catch(() => {});
+    }
 
     return {
       success: true,

@@ -11,6 +11,7 @@ import { prisma } from '@/lib/prisma';
 import { parseWhatsAppPhoneIdentity } from './webhook-handler';
 import { WhatsAppSessionData } from './types';
 import { googleSheetsSync } from '@/lib/integrations/google-sheets';
+import { notifyVisaSpecialistOnNewEnquiry } from './visa-specialist-notify';
 
 export interface PersistWhatsAppEnquiryInput {
   phone: string;
@@ -272,6 +273,21 @@ export async function persistWhatsAppBotEnquiryToDb(input: PersistWhatsAppEnquir
       } catch (e: any) {
         console.warn('[WhatsApp CRM Sync] Visa detail skipped:', e?.message);
       }
+    }
+
+    if (input.serviceType === 'VISA') {
+      await notifyVisaSpecialistOnNewEnquiry({
+        leadId: leadRecord.id,
+        referenceId: leadRecord.referenceId,
+        customerName: input.customerName || customer.fullName || 'Traveler',
+        customerPhone: input.phone,
+        customerEmail: input.customerEmail || customer.email || null,
+        destinationCountry: input.visaDetail?.destinationCountry || input.destination || null,
+        visaType: input.visaDetail?.visaCategory || 'TOURIST',
+        travellersText: `${input.visaDetail?.applicantCount || input.passengerCount || 1} Applicant${(input.visaDetail?.applicantCount || input.passengerCount || 1) === 1 ? '' : 's'}`,
+        requirements: input.description || null,
+        source: 'WHATSAPP_BOT',
+      }).catch(() => {});
     }
 
     if (input.packageDetail) {

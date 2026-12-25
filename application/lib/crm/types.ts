@@ -297,6 +297,9 @@ export interface FlightQuotationOption {
   returnDuration?: string;
   internalRemarks?: string;
   customerRemarks?: string;
+  generalPolicies?: string;
+  cancellationReschedulingDetails?: string;
+  internalStaffNotes?: string;
   ocrSourceFileName?: string;
   ocrUncertainFields?: string[];
   segments: FlightQuotationSegment[];

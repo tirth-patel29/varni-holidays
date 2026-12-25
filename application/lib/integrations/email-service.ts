@@ -574,10 +574,11 @@ export function buildQuotationProposalEmailHtml(params: {
   totalAmountInr: number;
   validUntil: string;
   customMessage?: string;
+  remarks?: string;
   proposalUrl: string;
   isFlight?: boolean;
 }): string {
-  const { customerName, quotationNumber, title, destination, totalAmountInr, validUntil, customMessage, proposalUrl, isFlight } = params;
+  const { customerName, quotationNumber, title, destination, totalAmountInr, validUntil, customMessage, remarks, proposalUrl, isFlight } = params;
   const contactPhone = isFlight ? COMPANY_CONTACT.flightPhone.display : COMPANY_CONTACT.phone.display;
   const contactWhatsapp = isFlight ? COMPANY_CONTACT.flightWhatsapp.display : COMPANY_CONTACT.whatsapp.display;
 
@@ -621,6 +622,12 @@ export function buildQuotationProposalEmailHtml(params: {
             <p style="font-size: 13.5px; color: #35475C; line-height: 1.6; margin: 0 0 18px 0;">
               Thank you for choosing <strong>Varni Holidays</strong>. We are delighted to present your tailor-made travel proposal for <strong>${escapeHtml(title)}</strong>. An official itemized PDF document has been attached to this email for your review and records.
             </p>`}
+
+            ${remarks && remarks.trim() ? `
+            <div style="font-size: 13px; color: #15365C; line-height: 1.6; margin: 0 0 18px 0; background-color: #FFFBEB; padding: 12px 16px; border: 1px solid #FDE68A; border-radius: 6px;">
+              <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: #92400E; margin-bottom: 4px;">Additional Remarks</div>
+              <div>${escapeHtml(remarks.trim()).replace(/\n/g, '<br/>')}</div>
+            </div>` : ''}
 
             <!-- Proposal Highlights Card -->
             <table cellpadding="0" cellspacing="0" style="width: 100%; background-color: #F1EEE5; border: 1px solid #E8E3D8; border-radius: 8px; margin: 20px 0;">

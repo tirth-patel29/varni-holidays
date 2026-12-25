@@ -17,6 +17,7 @@ import { findPackageBySlug } from "@/lib/quotations/catalogue";
 import { sendEnquiryConfirmationEmail, EnquiryConfirmationParams } from "@/lib/integrations/email-service";
 import { googleSheetsSync } from "@/lib/integrations/google-sheets";
 import { createOrUpdateInboxConversationForLead } from "@/lib/crm/unified-crm-service";
+import { notifyVisaSpecialistOnNewEnquiry } from "@/lib/whatsapp/visa-specialist-notify";
 
 export interface EnquirySubmissionResult {
   success: boolean;
@@ -1008,6 +1009,20 @@ export async function handleVisaEnquiry(
         "VISA"
       );
     }
+
+    await notifyVisaSpecialistOnNewEnquiry({
+      leadId: result.lead.id,
+      referenceId,
+      customerName: data.fullName,
+      customerPhone: phoneValidation.normalized,
+      customerEmail: data.email || null,
+      destinationCountry: effectiveCountry,
+      visaType: [data.visaCategory, data.visaType].filter(Boolean).join(" - "),
+      travelDate: data.plannedTravelDate || "Flexible",
+      travellersText: `${data.applicantCount} Applicant${data.applicantCount === 1 ? "" : "s"}`,
+      requirements: data.specialCircumstances || data.travelPurpose || null,
+      source: "WEBSITE_VISA_PAGE",
+    }).catch(() => {});
 
     console.info(`[EnquiryMonitor] ENQUIRY_SAVED service=VISA ref=${referenceId} durationMs=${Date.now() - startedAt}`);
     return {

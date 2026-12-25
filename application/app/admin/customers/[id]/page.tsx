@@ -113,6 +113,9 @@ export default function AdminCustomerProfilePage() {
   const [msgSubject, setMsgSubject] = useState('');
   const [msgContent, setMsgContent] = useState('');
   const [sendingMsg, setSendingMsg] = useState(false);
+
+  // In-dossier Inspect Detail modal
+  const [inspectedLead, setInspectedLead] = useState<any | null>(null);
   const [msgStatus, setMsgStatus] = useState<string | null>(null);
 
   const loadData = async () => {
@@ -696,9 +699,13 @@ export default function AdminCustomerProfilePage() {
                         return (
                           <div key={l.id} className="p-3.5 bg-[#F8FAFC] border border-[#E5E8ED] space-y-1.5 text-xs">
                             <div className="flex items-center justify-between gap-2">
-                              <Link href={`/admin/leads/${l.id}`} className="font-mono font-bold text-[#24689B] hover:underline">
+                              <button
+                                type="button"
+                                onClick={() => setInspectedLead(l)}
+                                className="font-mono font-bold text-[#24689B] hover:underline text-left"
+                              >
                                 {l.referenceId}
-                              </Link>
+                              </button>
                               <div className="flex items-center gap-1.5">
                                 <StatusBadge status={l.serviceType} type="service" size="sm" />
                                 <StatusBadge status={l.stage} type="lead" size="sm" />
@@ -1189,9 +1196,13 @@ export default function AdminCustomerProfilePage() {
                                 <Plus size={11} />
                                 <span>Draft Quote</span>
                               </Link>
-                              <Link href={`/admin/leads/${l.id}`} className="text-[#24689B] font-bold hover:underline">
-                                Inspect Deal →
-                              </Link>
+                              <button
+                                type="button"
+                                onClick={() => setInspectedLead(l)}
+                                className="text-[#24689B] font-bold hover:underline"
+                              >
+                                Inspect Detail
+                              </button>
                             </div>
                           </td>
                         </tr>
@@ -1966,6 +1977,194 @@ export default function AdminCustomerProfilePage() {
           </div>
         </div>
       )}
+
+      {/* IN-DOSSIER ENQUIRY & CUSTOMER INSPECT DETAIL MODAL */}
+      {inspectedLead && (() => {
+        const d = resolveLeadDisplayDetails(inspectedLead);
+        const relatedQuotes = quotations.filter((q: any) => q.leadId === inspectedLead.id);
+        const relatedBookings = bookings.filter((b: any) => b.leadId === inspectedLead.id);
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#153650]/50 backdrop-blur-xs">
+            <div className="bg-[#FFFFFF] border border-[#E5E8ED] w-full max-w-2xl shadow-2xl rounded-none flex flex-col overflow-hidden max-h-[90vh]">
+              <div className="h-12 px-4 border-b border-[#E5E8ED] flex items-center justify-between bg-[#F8FAFC]">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold uppercase text-[#153650] font-mono">
+                    Enquiry Detail • {inspectedLead.referenceId}
+                  </span>
+                  <StatusBadge status={inspectedLead.serviceType} type="service" size="sm" />
+                  <StatusBadge status={inspectedLead.stage} type="lead" size="sm" />
+                </div>
+                <button type="button" onClick={() => setInspectedLead(null)} className="text-[#718096] hover:text-[#153650]">
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs">
+                {/* Customer & Contact Snapshot */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#F8FAFC] border border-[#E5E8ED] p-3">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-[#718096] block">Canonical Customer</span>
+                    <span className="font-bold text-[#153650] text-sm block">{customer.fullName}</span>
+                    <span className="text-[11px] font-mono text-[#4B5563] block">{customer.phoneCountryCode || '+91'} {customer.phoneNumber}</span>
+                    <span className="text-[11px] text-[#718096] block">{customer.email || 'No email on profile'}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-[#718096] block">Enquiry Contact Snapshot</span>
+                    <span className="font-bold text-[#153650] text-sm block">{inspectedLead.contactName || customer.fullName}</span>
+                    <span className="text-[11px] font-mono text-[#4B5563] block">{inspectedLead.contactPhone || customer.phoneNumber}</span>
+                    <span className="text-[11px] text-[#718096] block">{inspectedLead.contactEmail || customer.email || 'No email on enquiry'}</span>
+                  </div>
+                </div>
+
+                {/* Route, Dates & Assignment */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border border-[#E5E8ED] p-3">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-[#718096] block">Route / Package / Service</span>
+                    <span className="font-bold text-[#153650]">{d.routeOrDestination}</span>
+                    {(d.origin || d.destination) && (
+                      <span className="text-[10px] text-[#718096] block mt-0.5">
+                        {[d.origin, d.destination].filter(Boolean).join(' → ')}
+                      </span>
+                    )}
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-[#718096] block">Travel Dates</span>
+                    <span className="font-mono font-semibold text-[#153650]">{d.formattedDateRange}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-[#718096] block">Assigned Employee</span>
+                    <span className="font-semibold text-[#153650]">{inspectedLead.assignedTo?.fullName || 'Unassigned'}</span>
+                  </div>
+                </div>
+
+                {/* Structured Passenger Breakdown */}
+                <div className="border border-[#E5E8ED] p-3 bg-[#FAFBFD]">
+                  <span className="text-[10px] font-bold uppercase text-[#718096] block mb-2">
+                    Passenger Breakdown
+                  </span>
+                  {d.hasPassengerBreakdown ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                      <div className="bg-white border border-[#E5E8ED] p-2">
+                        <span className="text-[10px] text-[#718096] block">Adults</span>
+                        <span className="text-sm font-bold text-[#153650] font-mono">{d.adultsCount ?? 0}</span>
+                      </div>
+                      <div className="bg-white border border-[#E5E8ED] p-2">
+                        <span className="text-[10px] text-[#718096] block">Children</span>
+                        <span className="text-sm font-bold text-[#153650] font-mono">{d.childrenCount ?? 0}</span>
+                      </div>
+                      <div className="bg-white border border-[#E5E8ED] p-2">
+                        <span className="text-[10px] text-[#718096] block">Infants</span>
+                        <span className="text-sm font-bold text-[#153650] font-mono">{d.infantsCount ?? 0}</span>
+                      </div>
+                      <div className="bg-[#153650] text-white p-2">
+                        <span className="text-[10px] text-slate-300 block">Total Travellers</span>
+                        <span className="text-sm font-bold font-mono">{d.totalPassengers}</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between bg-white border border-[#E5E8ED] p-2.5">
+                      <span className="text-[#4B5563]">Total Travellers (category breakdown not collected for this service)</span>
+                      <span className="font-bold font-mono text-[#153650]">{d.totalPassengers}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Requirements & Preferences */}
+                {(d.specialRemarks || d.mealPreference || d.wheelchairAssistance || inspectedLead.description) && (
+                  <div className="border border-[#E5E8ED] p-3 space-y-1.5">
+                    <span className="text-[10px] font-bold uppercase text-[#718096] block">
+                      Requirements &amp; Remarks
+                    </span>
+                    {(d.mealPreference || d.wheelchairAssistance) && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {d.mealPreference && (
+                          <span className="px-2 py-0.5 bg-[#FEF3C7] text-[#92400E] text-[10px] font-semibold">
+                            Meal: {d.mealPreference}
+                          </span>
+                        )}
+                        {d.wheelchairAssistance && (
+                          <span className="px-2 py-0.5 bg-[#FEF2F2] text-[#DC2626] text-[10px] font-semibold">
+                            Assistance: {d.wheelchairAssistance}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    <p className="text-xs text-[#172B45] whitespace-pre-line">
+                      {d.specialRemarks || inspectedLead.description}
+                    </p>
+                  </div>
+                )}
+
+                {/* Linked Quotations & Bookings */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="border border-[#E5E8ED] p-3">
+                    <span className="text-[10px] font-bold uppercase text-[#718096] block mb-1.5">
+                      Related Quotations ({relatedQuotes.length})
+                    </span>
+                    {relatedQuotes.length > 0 ? (
+                      <ul className="space-y-1">
+                        {relatedQuotes.map((q: any) => (
+                          <li key={q.id} className="flex items-center justify-between text-[11px]">
+                            <Link href={`/admin/quotations/${q.id}`} className="font-mono font-bold text-[#24689B] hover:underline">
+                              {q.quotationNumber}
+                            </Link>
+                            <span className="font-mono text-[#153650]">₹{Number(q.totalAmountInr || 0).toLocaleString('en-IN')}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <span className="text-[11px] text-[#718096]">No quotations linked yet.</span>
+                    )}
+                  </div>
+                  <div className="border border-[#E5E8ED] p-3">
+                    <span className="text-[10px] font-bold uppercase text-[#718096] block mb-1.5">
+                      Related Bookings ({relatedBookings.length})
+                    </span>
+                    {relatedBookings.length > 0 ? (
+                      <ul className="space-y-1">
+                        {relatedBookings.map((b: any) => (
+                          <li key={b.id} className="flex items-center justify-between text-[11px]">
+                            <Link href={`/admin/bookings/${b.id}`} className="font-mono font-bold text-[#24689B] hover:underline">
+                              {b.bookingReference || b.id}
+                            </Link>
+                            <span className="font-mono text-[#153650]">₹{Number(b.totalAmountInr || b.totalAmount || 0).toLocaleString('en-IN')}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <span className="text-[11px] text-[#718096]">No bookings linked yet.</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-4 py-3 border-t border-[#E5E8ED] bg-[#F8FAFC] flex items-center justify-between">
+                <Link
+                  href={`/admin/leads/${inspectedLead.id}`}
+                  className="text-xs font-bold text-[#24689B] hover:underline inline-flex items-center gap-1"
+                >
+                  Open Pipeline View <ExternalLink size={12} />
+                </Link>
+                <div className="flex items-center gap-2">
+                  <Link
+                    href={`/admin/quotations/create?customerId=${customer.id}&leadId=${inspectedLead.id}&customerName=${encodeURIComponent(inspectedLead.contactName || customer.fullName)}&customerPhone=${encodeURIComponent(inspectedLead.contactPhone || customer.phoneNumber)}`}
+                    className="px-3 py-1.5 bg-[#168653] text-white text-xs font-bold"
+                  >
+                    + Draft Quote
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setInspectedLead(null)}
+                    className="px-3 py-1.5 bg-white border border-[#E5E8ED] text-[#153650] text-xs font-bold"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

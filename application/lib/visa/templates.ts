@@ -846,23 +846,33 @@ export function buildVisaContext(
 /**
  * Render email template with variable replacement for both HTML and Plain Text
  */
+function escapeVisaHtml(str: string): string {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
 export function renderVisaEmail(
   templateCode: string,
   context: Partial<VisaTemplateContext> = {},
   customAdditionalMessage?: string
 ): { subject: string; html: string; text: string; template: VisaEmailTemplateDefinition } {
   const template = VISA_EMAIL_TEMPLATES[templateCode] || VISA_EMAIL_TEMPLATES.INQUIRY_RECEIVED;
+  const trimmedRemark = (customAdditionalMessage || '').trim();
   const mergedContext = buildVisaContext({
     ...context,
-    additional_message: customAdditionalMessage
-      ? `<div style="background-color: #F8FAFC; border: 1px solid #E5E8ED; padding: 14px 16px; margin: 18px 0; font-size: 13px; color: #153650;"><strong>Special Note from Counselor:</strong><br />${customAdditionalMessage.replace(/\n/g, '<br />')}</div>`
+    additional_message: trimmedRemark
+      ? `<div style="background-color: #FFFBEB; border: 1px solid #FDE68A; padding: 14px 16px; margin: 18px 0; font-size: 13px; color: #153650;"><strong>Additional Remarks:</strong><br />${escapeVisaHtml(trimmedRemark).replace(/\n/g, '<br />')}</div>`
       : '',
   });
 
   const plainMergedContext = buildVisaContext({
     ...context,
-    additional_message: customAdditionalMessage
-      ? `Special Note from Counselor:\n${customAdditionalMessage}\n`
+    additional_message: trimmedRemark
+      ? `Additional Remarks:\n${trimmedRemark}\n`
       : '',
   });
 

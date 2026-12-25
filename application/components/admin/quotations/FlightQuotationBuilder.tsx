@@ -72,7 +72,7 @@ export function createDefaultSegment(order = 1): FlightQuotationSegment {
     arrivalTime: '',
     cabinClass: 'ECONOMY',
     checkInBaggage: '',
-    cabinBaggage: '',
+    cabinBaggage: '7 kg',
     stops: 0,
     transitInfo: '',
     remarks: '',
@@ -105,6 +105,11 @@ export function createDefaultFlightOption(
     optionLabel: `Option ${index + 1}`,
     isRecommended,
     airlineSummary: '',
+    customerRemarks: '',
+    internalRemarks: '',
+    generalPolicies: '',
+    cancellationReschedulingDetails: '',
+    internalStaffNotes: '',
     segments: [createDefaultSegment(1)],
     pricing: {
       baseFarePerPax: pricing.baseFarePerPax,
@@ -342,7 +347,10 @@ export default function FlightQuotationBuilder({
     baseOpt: FlightQuotationOption,
     idxForLabel: number
   ): FlightQuotationOption => {
-    const nextSegments = extracted.segments.length > 0 ? extracted.segments : baseOpt.segments;
+    const nextSegments = (extracted.segments.length > 0 ? extracted.segments : baseOpt.segments).map((seg) => ({
+      ...seg,
+      cabinBaggage: seg.cabinBaggage?.trim() || '7 kg',
+    }));
     // Ignore Base Fare completely per client spec; map extracted Total Fare directly into total payable
     const hasTotalFare = typeof extracted.totalFare === 'number' && extracted.totalFare > 0;
     const totalPax = Math.max(1, value.adultsCount + value.childrenCount + value.infantsCount);
@@ -1325,15 +1333,15 @@ export default function FlightQuotationBuilder({
 
                       <div>
                         <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
-                          Cabin Baggage
+                          Cabin Baggage (Default 7 kg)
                         </label>
                         <input
                           type="text"
-                          value={seg.cabinBaggage}
+                          value={seg.cabinBaggage || '7 kg'}
                           onChange={(e) =>
                             handleUpdateSegment(sIdx, { cabinBaggage: e.target.value })
                           }
-                          placeholder="e.g. 7 Kg"
+                          placeholder="7 kg"
                           className="w-full h-8 px-2.5 text-xs border border-[#CBD5E1] text-[#172B45]"
                         />
                       </div>
@@ -1712,6 +1720,60 @@ export default function FlightQuotationBuilder({
                     placeholder="Not shown to customer"
                     className="w-full h-8 px-2.5 text-xs bg-white border border-[#CBD5E1] text-[#172B45]"
                   />
+                </div>
+              </div>
+
+              {/* Option-Specific Booking & Cancellation Policies */}
+              <div className="pt-3 border-t border-[#E5E8ED] space-y-3">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-[#153650]">
+                  {activeOption.optionLabel || `Option ${safeIdx + 1}`} • Option-Specific Policies
+                </span>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
+                      General Policies
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={activeOption.generalPolicies || ''}
+                      onChange={(e) =>
+                        updateActiveOption((opt) => ({ ...opt, generalPolicies: e.target.value }))
+                      }
+                      placeholder="General terms & conditions for this option (shown to customer)..."
+                      className="w-full p-2 text-xs bg-white border border-[#CBD5E1] text-[#172B45]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-[#718096] mb-1">
+                      Cancellation &amp; Rescheduling Details
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={activeOption.cancellationReschedulingDetails || ''}
+                      onChange={(e) =>
+                        updateActiveOption((opt) => ({
+                          ...opt,
+                          cancellationReschedulingDetails: e.target.value,
+                        }))
+                      }
+                      placeholder="Airline/supplier cancellation, refund & date-change terms for this option..."
+                      className="w-full p-2 text-xs bg-white border border-[#CBD5E1] text-[#172B45]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-[#92400E] mb-1">
+                      Internal Staff Notes (Private)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={activeOption.internalStaffNotes || ''}
+                      onChange={(e) =>
+                        updateActiveOption((opt) => ({ ...opt, internalStaffNotes: e.target.value }))
+                      }
+                      placeholder="Private staff-only notes (NEVER shown in PDFs, emails, or customer links)..."
+                      className="w-full p-2 text-xs bg-[#FFFBEB] border border-[#FDE68A] text-[#172B45]"
+                    />
+                  </div>
                 </div>
               </div>
             </div>

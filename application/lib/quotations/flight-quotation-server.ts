@@ -109,7 +109,7 @@ export function normalizeFlightQuotationDetails(
         arrivalTime: seg.arrivalTime || '',
         cabinClass: seg.cabinClass || 'ECONOMY',
         checkInBaggage: (seg.checkInBaggage || '').trim(),
-        cabinBaggage: (seg.cabinBaggage || '').trim(),
+        cabinBaggage: (seg.cabinBaggage || '7 kg').trim() || '7 kg',
         duration: (seg.duration || '').trim() || undefined,
         stops: Math.max(0, Math.floor(Number(seg.stops) || 0)),
         layoverAirport: (seg.layoverAirport || '').trim() || undefined,

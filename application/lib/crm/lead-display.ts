@@ -18,6 +18,10 @@ export interface ResolvedLeadDisplay {
   returnDate: string | null;
   formattedDateRange: string;
   totalPassengers: number;
+  adultsCount: number | null;
+  childrenCount: number | null;
+  infantsCount: number | null;
+  hasPassengerBreakdown: boolean;
   paxBreakdown: string;
   specialRemarks: string | null;
   flightSegments: Array<{
@@ -96,6 +100,10 @@ export function resolveLeadDisplayDetails(lead: any): ResolvedLeadDisplay {
   let departureDate: string | null = toIsoDateOnly(lead?.travelStartDate);
   let returnDate: string | null = toIsoDateOnly(lead?.travelEndDate);
   let totalPassengers = Number(lead?.passengerCount || lead?.passengersCount || 0) || 0;
+  let adultsCount: number | null = null;
+  let childrenCount: number | null = null;
+  let infantsCount: number | null = null;
+  let hasPassengerBreakdown = false;
   let paxBreakdown = '';
   let specialRemarks: string | null = null;
   let routeOrDestination = lead?.title || 'General Enquiry';
@@ -160,10 +168,11 @@ export function resolveLeadDisplayDetails(lead: any): ResolvedLeadDisplay {
     const flightPax = adults + children + infants;
     if (flightPax > 0) {
       totalPassengers = flightPax;
-      const parts = [`${adults} Adult${adults === 1 ? '' : 's'}`];
-      if (children > 0) parts.push(`${children} Child${children === 1 ? '' : 'ren'}`);
-      if (infants > 0) parts.push(`${infants} Infant${infants === 1 ? '' : 's'}`);
-      paxBreakdown = parts.join(', ');
+      adultsCount = adults;
+      childrenCount = children;
+      infantsCount = infants;
+      hasPassengerBreakdown = true;
+      paxBreakdown = `Adults: ${adults}, Children: ${children}, Infants: ${infants} (Total: ${flightPax})`;
     }
 
     specialRemarks = fd?.specialRequirements?.trim() || null;
@@ -190,10 +199,11 @@ export function resolveLeadDisplayDetails(lead: any): ResolvedLeadDisplay {
     const pkgPax = adults + children + infants;
     if (pkgPax > 0) {
       totalPassengers = pkgPax;
-      const parts = [`${adults} Adult${adults === 1 ? '' : 's'}`];
-      if (children > 0) parts.push(`${children} Child${children === 1 ? '' : 'ren'}`);
-      if (infants > 0) parts.push(`${infants} Infant${infants === 1 ? '' : 's'}`);
-      paxBreakdown = parts.join(', ');
+      adultsCount = adults;
+      childrenCount = children;
+      infantsCount = infants;
+      hasPassengerBreakdown = true;
+      paxBreakdown = `Adults: ${adults}, Children: ${children}, Infants: ${infants} (Total: ${pkgPax})`;
     }
     specialRemarks = pd?.specialRequests?.trim() || null;
   } else if (serviceType === 'VISA') {
@@ -221,10 +231,11 @@ export function resolveLeadDisplayDetails(lead: any): ResolvedLeadDisplay {
     const holPax = adults + children + infants;
     if (holPax > 0) {
       totalPassengers = holPax;
-      const parts = [`${adults} Adult${adults === 1 ? '' : 's'}`];
-      if (children > 0) parts.push(`${children} Child${children === 1 ? '' : 'ren'}`);
-      if (infants > 0) parts.push(`${infants} Infant${infants === 1 ? '' : 's'}`);
-      paxBreakdown = parts.join(', ');
+      adultsCount = adults;
+      childrenCount = children;
+      infantsCount = infants;
+      hasPassengerBreakdown = true;
+      paxBreakdown = `Adults: ${adults}, Children: ${children}, Infants: ${infants} (Total: ${holPax})`;
     }
     specialRemarks = cd?.specialRequirements?.trim() || null;
   } else if (serviceType === 'TRAVEL_INSURANCE') {
@@ -266,6 +277,10 @@ export function resolveLeadDisplayDetails(lead: any): ResolvedLeadDisplay {
     returnDate,
     formattedDateRange,
     totalPassengers,
+    adultsCount,
+    childrenCount,
+    infantsCount,
+    hasPassengerBreakdown,
     paxBreakdown,
     specialRemarks,
     flightSegments,

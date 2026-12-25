@@ -20,7 +20,9 @@ import {
   Shield,
   Upload,
   Trash2,
+  RotateCcw,
 } from 'lucide-react';
+import { FLIGHT_MEAL_OPTIONS } from '@/lib/config/flight-options';
 import { useCrm } from '@/components/crm/CrmContext';
 import { createFollowUpAction as createUnifiedFollowUpAction } from '@/app/actions/crm-unified';
 import {
@@ -188,11 +190,16 @@ export default function QuickActionModal({
   const [airportNotice, setAirportNotice] = useState<string | null>(null);
   const [flightDepartDate, setFlightDepartDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [flightReturnDate, setFlightReturnDate] = useState('');
+  const [flightDepFlex, setFlightDepFlex] = useState<-1 | 0 | 1>(0);
+  const [flightRetFlex, setFlightRetFlex] = useState<-1 | 0 | 1>(0);
   const [extraSegments, setExtraSegments] = useState<Array<{ originAirport: string; destinationAirport: string; departureDate: string }>>([]);
   const [flightAdults, setFlightAdults] = useState(1);
+  const [flightAdultsOtherMode, setFlightAdultsOtherMode] = useState(false);
   const [flightChildren, setFlightChildren] = useState(0);
   const [flightInfants, setFlightInfants] = useState(0);
-  const [flightMeal, setFlightMeal] = useState('');
+  const [flightMeal, setFlightMeal] = useState('NO_PREFERENCE');
+  const submittingRef = useRef(false);
+  const enquiryIdemKeyRef = useRef<string>('');
   const [flightWheelchair, setFlightWheelchair] = useState(false);
   const [showPassengerDetails, setShowPassengerDetails] = useState(true);
   const [showAdvancedItinerary, setShowAdvancedItinerary] = useState(false);
@@ -264,8 +271,121 @@ export default function QuickActionModal({
 
   const resetForm = () => {
     setLoading(false);
+    submittingRef.current = false;
     setSuccessMessage(null);
     setErrorMessage(null);
+  };
+
+  const clearEnquiryForm = (skipConfirm = false) => {
+    const hasUnsaved =
+      !successMessage &&
+      Boolean(
+        enquiryName.trim() ||
+          enquiryPhone.trim() ||
+          enquiryEmail.trim() ||
+          enquiryDest.trim() ||
+          enquiryNotes.trim() ||
+          flightDest.trim()
+      );
+    if (!skipConfirm && hasUnsaved) {
+      if (!window.confirm('Clear all entered enquiry fields? Previously saved records will not be affected.')) {
+        return;
+      }
+    }
+    setSelectedEnquiryCustomer(null);
+    setEnquiryName('');
+    setEnquiryPhoneCode('+91');
+    setEnquiryPhone('');
+    setEnquiryEmail('');
+    setEnquiryDest('');
+    setEnquiryDate('');
+    setEnquiryPax('2');
+    setEnquiryNotes('');
+    setFlightTripType('ONE_WAY');
+    setFlightCabin('ECONOMY');
+    setFlightOrigin('AMD');
+    setFlightDest('');
+    setAirportNotice(null);
+    setDateNotice(null);
+    setFlightDepartDate(new Date().toISOString().split('T')[0]);
+    setFlightReturnDate('');
+    setFlightDepFlex(0);
+    setFlightRetFlex(0);
+    setExtraSegments([]);
+    setFlightAdults(1);
+    setFlightAdultsOtherMode(false);
+    setFlightChildren(0);
+    setFlightInfants(0);
+    setFlightMeal('NO_PREFERENCE');
+    setFlightWheelchair(false);
+    setPassportUploads({});
+    setFlightPassengers([
+      {
+        title: 'Mr',
+        gender: 'Male',
+        firstName: '',
+        lastName: '',
+        dateOfBirth: '',
+        passportNumber: '',
+        passportExpiry: '',
+        passportIssueDate: '',
+        placeOfIssue: '',
+        nationality: '',
+        issuingCountry: 'India',
+        panNumber: '',
+        mealPreference: '',
+        frequentFlyerAirline: '',
+        frequentFlyerNumber: '',
+        specialAssistance: '',
+        wheelchairRequired: false,
+      },
+    ]);
+    enquiryIdemKeyRef.current = '';
+    setErrorMessage(null);
+    setSuccessMessage(null);
+  };
+
+  const clearBookingForm = () => {
+    if (!createdBookingResult && (bookingCustomerName.trim() || bookingPhone.trim() || bookingTotal.trim())) {
+      if (!window.confirm('Clear all entered booking fields?')) return;
+    }
+    setSelectedBookingCustomer(null);
+    setCustomerEnquiries([]);
+    setSelectedBookingEnquiryId('MANUAL');
+    setBookingCustomerName('');
+    setBookingPhone('');
+    setBookingEmail('');
+    setBookingService('PACKAGE');
+    setBookingRoute('');
+    setBookingStartDate('');
+    setBookingEndDate('');
+    setBookingPaxCount(1);
+    setBookingTotal('');
+    setBookingPaid('');
+    setBookingPaymentMethod('UPI');
+    setBookingNotes('');
+    setBookingDates('');
+    setCreatedBookingResult(null);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+  };
+
+  const clearFollowupForm = () => {
+    setFollowUpLeadId('');
+    setFollowUpCustomerName('');
+    setFollowUpDate('');
+    setFollowUpNotes('');
+    setErrorMessage(null);
+    setSuccessMessage(null);
+  };
+
+  const clearPaymentForm = () => {
+    setPaymentBookingId('');
+    setPaymentAmount('');
+    setPaymentMethod('BANK_TRANSFER');
+    setPaymentRef('');
+    setErrorMessage(null);
+    setSuccessMessage(null);
   };
 
   const handleSelectEnquiryCustomer = (cust: QuickSearchCustomer | null) => {
@@ -434,6 +554,7 @@ export default function QuickActionModal({
   // Submit Quick Enquiry
   const handleEnquirySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current || loading) return;
     if (!enquiryName.trim() || enquiryName.trim().length < 2) {
       focusInvalidField(enquiryNameRef, 'Customer Full Name is required (at least 2 characters).');
       return;
@@ -446,11 +567,24 @@ export default function QuickActionModal({
       focusInvalidField(enquiryEmailRef, 'A valid Customer Email Address is required.');
       return;
     }
+    submittingRef.current = true;
     setLoading(true);
     setErrorMessage(null);
+    if (!enquiryIdemKeyRef.current) {
+      enquiryIdemKeyRef.current =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `enq-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    }
     try {
       let res: any;
       if (enquiryService === 'FLIGHT') {
+        if (!Number.isInteger(flightAdults) || flightAdults < 1 || flightAdults > 99) {
+          setLoading(false);
+          submittingRef.current = false;
+          setErrorMessage('Adult passenger count must be a whole number between 1 and 99.');
+          return;
+        }
         if (!flightOrigin.trim() || flightOrigin.trim().length < 2) {
           setLoading(false);
           setErrorMessage('Origin Airport / City is required.');
@@ -510,7 +644,9 @@ export default function QuickActionModal({
           },
           ...(flightTripType === 'MULTI_CITY' ? extraSegments.filter((s) => s.originAirport && s.destinationAirport && s.departureDate) : []),
         ];
+        const selectedMealObj = FLIGHT_MEAL_OPTIONS.find((m) => m.code === flightMeal);
         res = await createAdminFlightEnquiryAction({
+          idempotencyKey: enquiryIdemKeyRef.current,
           selectedCustomerId: selectedEnquiryCustomer?.id || null,
           fullName: enquiryName.trim(),
           email: enquiryEmail.trim() || undefined,
@@ -523,7 +659,11 @@ export default function QuickActionModal({
           infantsCount: flightInfants,
           segments,
           returnDate: flightTripType === 'ROUND_TRIP' ? flightReturnDate : undefined,
-          mealPreference: flightMeal.trim() || undefined,
+          departureFlexibilityDays: flightDepFlex,
+          returnFlexibilityDays: flightTripType === 'ROUND_TRIP' ? flightRetFlex : 0,
+          mealPreference: flightMeal && flightMeal !== 'NO_PREFERENCE' ? flightMeal : undefined,
+          mealPreferenceDescription:
+            selectedMealObj && selectedMealObj.code !== 'NO_PREFERENCE' ? selectedMealObj.label : undefined,
           wheelchairRequired: flightWheelchair,
           specialRequirements: enquiryNotes.trim() || undefined,
           passengers: flightPassengers.filter((p) => p.firstName.trim() || p.lastName.trim() || p.passportNumber?.trim() || p.panNumber?.trim()),
@@ -580,18 +720,21 @@ export default function QuickActionModal({
         setErrorMessage(res?.error || 'Failed to record enquiry.');
         return;
       }
+      enquiryIdemKeyRef.current = '';
       setSuccessMessage(
         res.emailDispatched
           ? `Enquiry recorded (${res.referenceId || 'Saved'})! Confirmation email sent to customer.`
           : `Enquiry recorded (${res.referenceId || 'Saved'})!`
       );
       setTimeout(() => {
+        clearEnquiryForm(true);
         onClose();
         router.refresh();
       }, 1200);
     } catch (err: any) {
       setErrorMessage(err.message || 'Failed to submit enquiry.');
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
@@ -599,10 +742,12 @@ export default function QuickActionModal({
   // Submit Quick Follow-up
   const handleFollowUpSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current || loading) return;
     if (!followUpDate || !followUpNotes) {
       setErrorMessage('Follow-up date and reminder notes are required.');
       return;
     }
+    submittingRef.current = true;
     setLoading(true);
     setErrorMessage(null);
     try {
@@ -618,12 +763,14 @@ export default function QuickActionModal({
       }
       setSuccessMessage('Follow-up scheduled successfully!');
       setTimeout(() => {
+        clearFollowupForm();
         onClose();
         router.refresh();
       }, 1200);
     } catch (err: any) {
       setErrorMessage(err.message || 'Failed to schedule follow-up.');
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
@@ -631,10 +778,12 @@ export default function QuickActionModal({
   // Submit Quick Payment
   const handlePaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current || loading) return;
     if (!paymentBookingId || !paymentAmount) {
       setErrorMessage('Booking Reference and Payment Amount are required.');
       return;
     }
+    submittingRef.current = true;
     setLoading(true);
     setErrorMessage(null);
     try {
@@ -647,12 +796,14 @@ export default function QuickActionModal({
       });
       setSuccessMessage('Payment logged successfully in financial ledger!');
       setTimeout(() => {
+        clearPaymentForm();
         onClose();
         router.refresh();
       }, 1200);
     } catch (err: any) {
       setErrorMessage(err.message || 'Failed to record payment.');
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
@@ -711,6 +862,7 @@ export default function QuickActionModal({
   // Submit Quick Booking
   const handleBookingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current || loading) return;
     setErrorMessage(null);
     setSuccessMessage(null);
 
@@ -734,6 +886,7 @@ export default function QuickActionModal({
       return;
     }
 
+    submittingRef.current = true;
     setLoading(true);
     try {
       const validService: 'FLIGHT' | 'PACKAGE' | 'VISA' | 'HOTEL' | 'GENERAL' =
@@ -781,6 +934,7 @@ export default function QuickActionModal({
     } catch (err: any) {
       setErrorMessage(err.message || 'Failed to create booking.');
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
@@ -1018,14 +1172,41 @@ export default function QuickActionModal({
                     </div>
                     <div>
                       <label className="block text-[11px] font-bold text-[#153650] mb-1">Adults</label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={20}
-                        value={flightAdults}
-                        onChange={(e) => setFlightAdults(Number(e.target.value) || 1)}
+                      <select
+                        value={flightAdultsOtherMode || flightAdults > 9 ? 'OTHER' : String(flightAdults)}
+                        onChange={(e) => {
+                          if (e.target.value === 'OTHER') {
+                            setFlightAdultsOtherMode(true);
+                            if (flightAdults <= 9) setFlightAdults(10);
+                          } else {
+                            setFlightAdultsOtherMode(false);
+                            setFlightAdults(Number(e.target.value) || 1);
+                          }
+                        }}
                         className="w-full h-9 px-2 text-xs bg-white border border-[#E5E8ED] rounded-none"
-                      />
+                      >
+                        {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
+                          <option key={n} value={String(n)}>
+                            {n} {n === 1 ? 'Adult' : 'Adults'}
+                          </option>
+                        ))}
+                        <option value="OTHER">Other / 9+</option>
+                      </select>
+                      {(flightAdultsOtherMode || flightAdults > 9) && (
+                        <input
+                          type="number"
+                          min={10}
+                          max={99}
+                          step={1}
+                          value={flightAdults}
+                          onChange={(e) => {
+                            const parsed = Math.floor(Number(e.target.value));
+                            setFlightAdults(Number.isFinite(parsed) && parsed > 0 ? parsed : 10);
+                          }}
+                          placeholder="Enter total adults (10–99)"
+                          className="mt-1.5 w-full h-8 px-2 text-xs font-mono bg-white border border-[#24689B] rounded-none"
+                        />
+                      )}
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
                       <div>
@@ -1106,6 +1287,29 @@ export default function QuickActionModal({
                         }}
                         className="w-full h-9 px-2 text-xs bg-white border border-[#E5E8ED] rounded-none"
                       />
+                      <div className="mt-1.5 inline-flex items-center border border-[#E5E8ED] bg-white">
+                        <button
+                          type="button"
+                          onClick={() => setFlightDepFlex((v) => (v > -1 ? ((v - 1) as -1 | 0 | 1) : -1))}
+                          disabled={flightDepFlex <= -1}
+                          aria-label="Decrease departure flexibility"
+                          className="w-7 h-7 text-xs font-bold text-[#153650] hover:bg-[#F8FAFC] disabled:opacity-40"
+                        >
+                          -
+                        </button>
+                        <span className="px-2.5 text-[11px] font-mono font-semibold text-[#153650]">
+                          {flightDepFlex > 0 ? `+${flightDepFlex}` : flightDepFlex} {Math.abs(flightDepFlex) === 1 ? 'day' : 'days'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setFlightDepFlex((v) => (v < 1 ? ((v + 1) as -1 | 0 | 1) : 1))}
+                          disabled={flightDepFlex >= 1}
+                          aria-label="Increase departure flexibility"
+                          className="w-7 h-7 text-xs font-bold text-[#153650] hover:bg-[#F8FAFC] disabled:opacity-40"
+                        >
+                          +
+                        </button>
+                      </div>
                     </div>
                     {flightTripType === 'ROUND_TRIP' && (
                       <div>
@@ -1122,6 +1326,29 @@ export default function QuickActionModal({
                           }}
                           className="w-full h-9 px-2 text-xs bg-white border border-[#E5E8ED] rounded-none"
                         />
+                        <div className="mt-1.5 inline-flex items-center border border-[#E5E8ED] bg-white">
+                          <button
+                            type="button"
+                            onClick={() => setFlightRetFlex((v) => (v > -1 ? ((v - 1) as -1 | 0 | 1) : -1))}
+                            disabled={flightRetFlex <= -1}
+                            aria-label="Decrease return flexibility"
+                            className="w-7 h-7 text-xs font-bold text-[#153650] hover:bg-[#F8FAFC] disabled:opacity-40"
+                          >
+                            -
+                          </button>
+                          <span className="px-2.5 text-[11px] font-mono font-semibold text-[#153650]">
+                            {flightRetFlex > 0 ? `+${flightRetFlex}` : flightRetFlex} {Math.abs(flightRetFlex) === 1 ? 'day' : 'days'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setFlightRetFlex((v) => (v < 1 ? ((v + 1) as -1 | 0 | 1) : 1))}
+                            disabled={flightRetFlex >= 1}
+                            aria-label="Increase return flexibility"
+                            className="w-7 h-7 text-xs font-bold text-[#153650] hover:bg-[#F8FAFC] disabled:opacity-40"
+                          >
+                            +
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1196,13 +1423,17 @@ export default function QuickActionModal({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
                     <div>
                       <label className="block text-[11px] font-bold text-[#153650] mb-1">Meal Preference</label>
-                      <input
-                        type="text"
-                        value={flightMeal}
+                      <select
+                        value={flightMeal || 'NO_PREFERENCE'}
                         onChange={(e) => setFlightMeal(e.target.value)}
-                        placeholder="e.g. Vegetarian (VGML) / Jain"
-                        className="w-full h-9 px-2.5 text-xs bg-white border border-[#E5E8ED] rounded-none"
-                      />
+                        className="w-full h-9 px-2 text-xs bg-white border border-[#E5E8ED] rounded-none"
+                      >
+                        {FLIGHT_MEAL_OPTIONS.map((m) => (
+                          <option key={m.code} value={m.code}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                     <label className="flex items-center gap-2 text-xs font-semibold text-[#153650] pt-4 cursor-pointer">
                       <input
@@ -1603,22 +1834,33 @@ export default function QuickActionModal({
                 />
               </div>
 
-              <div className="pt-2 flex justify-end gap-2 border-t border-[#E5E8ED]">
+              <div className="pt-2 flex items-center justify-between gap-2 border-t border-[#E5E8ED]">
                 <button
                   type="button"
-                  onClick={onClose}
-                  className="px-4 py-2 text-xs font-semibold border border-[#E5E8ED] text-[#667085] hover:bg-[#F9FAFB] rounded-none"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
+                  onClick={() => clearEnquiryForm(false)}
                   disabled={loading}
-                  className="px-5 py-2 text-xs font-bold bg-[#153650] text-[#FFFFFF] hover:bg-[#24689B] rounded-none flex items-center gap-1.5 transition-colors"
+                  className="px-3.5 py-2 text-xs font-semibold border border-[#CBD5E1] text-[#153650] bg-[#F8FAFC] hover:bg-[#EEF2F6] rounded-none inline-flex items-center gap-1.5 disabled:opacity-50"
                 >
-                  {loading ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
-                  <span>Register Enquiry</span>
+                  <RotateCcw size={12} />
+                  <span>Clear</span>
                 </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-4 py-2 text-xs font-semibold border border-[#E5E8ED] text-[#667085] hover:bg-[#F9FAFB] rounded-none"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="px-5 py-2 text-xs font-bold bg-[#153650] text-[#FFFFFF] hover:bg-[#24689B] rounded-none flex items-center gap-1.5 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    {loading ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
+                    <span>{loading ? 'Submitting...' : 'Register Enquiry'}</span>
+                  </button>
+                </div>
               </div>
             </form>
           )}
@@ -1972,22 +2214,33 @@ export default function QuickActionModal({
                 />
               </div>
 
-              <div className="pt-2 flex justify-end gap-2 border-t border-[#E5E8ED]">
+              <div className="pt-2 flex items-center justify-between gap-2 border-t border-[#E5E8ED]">
                 <button
                   type="button"
-                  onClick={onClose}
-                  className="px-4 py-2 text-xs font-semibold border border-[#E5E8ED] text-[#667085] hover:bg-[#F9FAFB] rounded-none"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
+                  onClick={clearBookingForm}
                   disabled={loading}
-                  className="px-5 py-2 text-xs font-bold bg-[#153650] text-[#FFFFFF] hover:bg-[#24689B] rounded-none flex items-center gap-1.5 transition-colors"
+                  className="px-3.5 py-2 text-xs font-semibold border border-[#CBD5E1] text-[#153650] bg-[#F8FAFC] hover:bg-[#EEF2F6] rounded-none inline-flex items-center gap-1.5 disabled:opacity-50"
                 >
-                  {loading ? <Loader2 size={13} className="animate-spin" /> : <BookmarkCheck size={13} />}
-                  <span>Confirm Booking</span>
+                  <RotateCcw size={12} />
+                  <span>Clear</span>
                 </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-4 py-2 text-xs font-semibold border border-[#E5E8ED] text-[#667085] hover:bg-[#F9FAFB] rounded-none"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="px-5 py-2 text-xs font-bold bg-[#153650] text-[#FFFFFF] hover:bg-[#24689B] rounded-none flex items-center gap-1.5 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    {loading ? <Loader2 size={13} className="animate-spin" /> : <BookmarkCheck size={13} />}
+                    <span>{loading ? 'Submitting...' : 'Confirm Booking'}</span>
+                  </button>
+                </div>
               </div>
             </form>
             )
@@ -2037,22 +2290,33 @@ export default function QuickActionModal({
                 />
               </div>
 
-              <div className="pt-2 flex justify-end gap-2 border-t border-[#E5E8ED]">
+              <div className="pt-2 flex items-center justify-between gap-2 border-t border-[#E5E8ED]">
                 <button
                   type="button"
-                  onClick={onClose}
-                  className="px-4 py-2 text-xs font-semibold border border-[#E5E8ED] text-[#667085] hover:bg-[#F9FAFB] rounded-none"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
+                  onClick={clearFollowupForm}
                   disabled={loading}
-                  className="px-5 py-2 text-xs font-bold bg-[#153650] text-[#FFFFFF] hover:bg-[#24689B] rounded-none flex items-center gap-1.5 transition-colors"
+                  className="px-3.5 py-2 text-xs font-semibold border border-[#CBD5E1] text-[#153650] bg-[#F8FAFC] hover:bg-[#EEF2F6] rounded-none inline-flex items-center gap-1.5 disabled:opacity-50"
                 >
-                  {loading ? <Loader2 size={13} className="animate-spin" /> : <Clock size={13} />}
-                  <span>Schedule Reminder</span>
+                  <RotateCcw size={12} />
+                  <span>Clear</span>
                 </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-4 py-2 text-xs font-semibold border border-[#E5E8ED] text-[#667085] hover:bg-[#F9FAFB] rounded-none"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="px-5 py-2 text-xs font-bold bg-[#153650] text-[#FFFFFF] hover:bg-[#24689B] rounded-none flex items-center gap-1.5 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    {loading ? <Loader2 size={13} className="animate-spin" /> : <Clock size={13} />}
+                    <span>{loading ? 'Submitting...' : 'Schedule Reminder'}</span>
+                  </button>
+                </div>
               </div>
             </form>
           )}
@@ -2120,22 +2384,33 @@ export default function QuickActionModal({
                 </div>
               </div>
 
-              <div className="pt-2 flex justify-end gap-2 border-t border-[#E5E8ED]">
+              <div className="pt-2 flex items-center justify-between gap-2 border-t border-[#E5E8ED]">
                 <button
                   type="button"
-                  onClick={onClose}
-                  className="px-4 py-2 text-xs font-semibold border border-[#E5E8ED] text-[#667085] hover:bg-[#F9FAFB] rounded-none"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
+                  onClick={clearPaymentForm}
                   disabled={loading}
-                  className="px-5 py-2 text-xs font-bold bg-[#153650] text-[#FFFFFF] hover:bg-[#24689B] rounded-none flex items-center gap-1.5 transition-colors"
+                  className="px-3.5 py-2 text-xs font-semibold border border-[#CBD5E1] text-[#153650] bg-[#F8FAFC] hover:bg-[#EEF2F6] rounded-none inline-flex items-center gap-1.5 disabled:opacity-50"
                 >
-                  {loading ? <Loader2 size={13} className="animate-spin" /> : <CreditCard size={13} />}
-                  <span>Record Transaction</span>
+                  <RotateCcw size={12} />
+                  <span>Clear</span>
                 </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-4 py-2 text-xs font-semibold border border-[#E5E8ED] text-[#667085] hover:bg-[#F9FAFB] rounded-none"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="px-5 py-2 text-xs font-bold bg-[#153650] text-[#FFFFFF] hover:bg-[#24689B] rounded-none flex items-center gap-1.5 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    {loading ? <Loader2 size={13} className="animate-spin" /> : <CreditCard size={13} />}
+                    <span>{loading ? 'Submitting...' : 'Record Transaction'}</span>
+                  </button>
+                </div>
               </div>
             </form>
           )}

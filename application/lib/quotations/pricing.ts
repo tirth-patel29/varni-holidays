@@ -19,9 +19,13 @@ export interface AdditionalServiceItem {
 }
 
 export interface QuotationPricingInput {
+  pricingBasis?: 'PER_PERSON' | 'TOTAL_GROUP';
   basePriceInr: number;
   adultsCount: number;
   childrenCount: number;
+  childPricePerPaxInr?: number;
+  infantsCount?: number;
+  infantPricePerPaxInr?: number;
   roomsCount: number;
   transportChargesInr?: number;
   additionalServices?: AdditionalServiceItem[];
@@ -32,10 +36,13 @@ export interface QuotationPricingInput {
 }
 
 export interface QuotationPricingResult {
+  pricingBasis: 'PER_PERSON' | 'TOTAL_GROUP';
   basePriceInr: number;
   adultsCount: number;
   childrenCount: number;
+  infantsCount: number;
   roomsCount: number;
+  computedBaseTotalInr: number;
   transportChargesInr: number;
   additionalServicesTotalInr: number;
   extraChargesInr: number;
@@ -61,9 +68,14 @@ export interface QuotationPricingResult {
 }
 
 export function calculateQuotationPricing(input: QuotationPricingInput): QuotationPricingResult {
+  const pricingBasis: 'PER_PERSON' | 'TOTAL_GROUP' =
+    input.pricingBasis === 'PER_PERSON' ? 'PER_PERSON' : 'TOTAL_GROUP';
   const basePrice = Math.max(0, Number(input.basePriceInr) || 0);
   const adults = Math.max(1, Math.floor(Number(input.adultsCount) || 1));
   const children = Math.max(0, Math.floor(Number(input.childrenCount) || 0));
+  const infants = Math.max(0, Math.floor(Number(input.infantsCount) || 0));
+  const childUnit = Math.max(0, Number(input.childPricePerPaxInr) || 0);
+  const infantUnit = Math.max(0, Number(input.infantPricePerPaxInr) || 0);
   const rooms = Math.max(1, Math.floor(Number(input.roomsCount) || 1));
   const transport = Math.max(0, Number(input.transportChargesInr) || 0);
   const extra = Math.max(0, Number(input.extraChargesInr) || 0);
@@ -72,15 +84,52 @@ export function calculateQuotationPricing(input: QuotationPricingInput): Quotati
   let additionalServicesTotal = 0;
   const lineItems: QuotationPricingResult['lineItems'] = [];
 
-  // 1. Primary Line Item (Base Package or Room)
-  lineItems.push({
-    itemOrder: 1,
-    description: `Base Accommodation & Tour Plan (${adults} Adults${children > 0 ? `, ${children} Children` : ''}, ${rooms} Room${rooms > 1 ? 's' : ''})`,
-    serviceCategory: 'BASE_SERVICE',
-    quantity: 1,
-    unitPriceInr: basePrice,
-    totalAmountInr: basePrice,
-  });
+  // 1. Primary Line Item (Per-Person multiplied by pax OR Total Group flat)
+  let computedBaseTotal = basePrice;
+  if (pricingBasis === 'PER_PERSON') {
+    const adultsTotal = Math.round(adults * basePrice * 100) / 100;
+    const childrenTotal = Math.round(children * childUnit * 100) / 100;
+    const infantsTotal = Math.round(infants * infantUnit * 100) / 100;
+    computedBaseTotal = Math.round((adultsTotal + childrenTotal + infantsTotal) * 100) / 100;
+
+    lineItems.push({
+      itemOrder: 1,
+      description: `Adult Package / Accommodation (${adults} Adult${adults > 1 ? 's' : ''} × ₹${basePrice.toLocaleString('en-IN')}, ${rooms} Room${rooms > 1 ? 's' : ''})`,
+      serviceCategory: 'BASE_SERVICE',
+      quantity: adults,
+      unitPriceInr: basePrice,
+      totalAmountInr: adultsTotal,
+    });
+    if (children > 0 && childrenTotal > 0) {
+      lineItems.push({
+        itemOrder: lineItems.length + 1,
+        description: `Child Fare (${children} Child${children > 1 ? 'ren' : ''} × ₹${childUnit.toLocaleString('en-IN')})`,
+        serviceCategory: 'BASE_SERVICE',
+        quantity: children,
+        unitPriceInr: childUnit,
+        totalAmountInr: childrenTotal,
+      });
+    }
+    if (infants > 0 && infantsTotal > 0) {
+      lineItems.push({
+        itemOrder: lineItems.length + 1,
+        description: `Infant Fare (${infants} Infant${infants > 1 ? 's' : ''} × ₹${infantUnit.toLocaleString('en-IN')})`,
+        serviceCategory: 'BASE_SERVICE',
+        quantity: infants,
+        unitPriceInr: infantUnit,
+        totalAmountInr: infantsTotal,
+      });
+    }
+  } else {
+    lineItems.push({
+      itemOrder: 1,
+      description: `Base Accommodation & Tour Plan (${adults} Adult${adults > 1 ? 's' : ''}${children > 0 ? `, ${children} Children` : ''}${infants > 0 ? `, ${infants} Infants` : ''}, ${rooms} Room${rooms > 1 ? 's' : ''})`,
+      serviceCategory: 'BASE_SERVICE',
+      quantity: 1,
+      unitPriceInr: basePrice,
+      totalAmountInr: basePrice,
+    });
+  }
 
   // 2. Transport Line Item (if specified)
   if (transport > 0) {
@@ -125,7 +174,7 @@ export function calculateQuotationPricing(input: QuotationPricingInput): Quotati
   }
 
   // Gross Subtotal
-  const grossSubtotal = Math.round((basePrice + transport + additionalServicesTotal + extra) * 100) / 100;
+  const grossSubtotal = Math.round((computedBaseTotal + transport + additionalServicesTotal + extra) * 100) / 100;
 
   // Discount Calculation
   let discountAmount = 0;
@@ -150,10 +199,13 @@ export function calculateQuotationPricing(input: QuotationPricingInput): Quotati
   const totalPayable = Math.round((taxableSubtotal + taxAmount) * 100) / 100;
 
   return {
+    pricingBasis,
     basePriceInr: basePrice,
     adultsCount: adults,
     childrenCount: children,
+    infantsCount: infants,
     roomsCount: rooms,
+    computedBaseTotalInr: computedBaseTotal,
     transportChargesInr: transport,
     additionalServicesTotalInr: additionalServicesTotal,
     extraChargesInr: extra,

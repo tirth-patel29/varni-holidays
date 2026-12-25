@@ -108,6 +108,8 @@ type RGB = [number, number, number];
 const PALETTE = {
   navy: [11, 37, 69] as RGB,         // #0B2545
   blue: [29, 112, 184] as RGB,       // #1D70B8
+  brandOrange: [233, 136, 42] as RGB, // #E9882A Varni Brand Orange
+  brandOrangeDark: [212, 114, 24] as RGB,
   skySoft: [238, 244, 251] as RGB,   // #EEF4FB
   iceLight: [246, 249, 253] as RGB,  // #F6F9FD
   white: [255, 255, 255] as RGB,
@@ -126,11 +128,13 @@ let cachedLogoDataUrl: string | null | undefined;
 function getBrandLogoDataUrl(): string | null {
   if (cachedLogoDataUrl !== undefined) return cachedLogoDataUrl;
   try {
-    const logoPath = path.join(process.cwd(), 'public', 'favicon.png');
-    if (fs.existsSync(logoPath)) {
-      const buf = fs.readFileSync(logoPath);
-      cachedLogoDataUrl = `data:image/png;base64,${buf.toString('base64')}`;
-      return cachedLogoDataUrl;
+    for (const fileName of ['logo.png', 'favicon.png']) {
+      const logoPath = path.join(process.cwd(), 'public', fileName);
+      if (fs.existsSync(logoPath)) {
+        const buf = fs.readFileSync(logoPath);
+        cachedLogoDataUrl = `data:image/png;base64,${buf.toString('base64')}`;
+        return cachedLogoDataUrl;
+      }
     }
   } catch {
     // Fallback to vector emblem
@@ -346,15 +350,10 @@ function drawFirstPageHeader(doc: jsPDF, data: QuotationPdfData, margin: number)
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
   doc.setTextColor(...PALETTE.navy);
-  doc.text('Varni ', textStartX, 13.5);
+  doc.text('Varni ', textStartX, 14.5);
   const varniW = doc.getTextWidth('Varni ');
   doc.setTextColor(...PALETTE.blue);
-  doc.text('Holidays', textStartX + varniW, 13.5);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
-  doc.setTextColor(...PALETTE.slate);
-  doc.text('Travel  •  Explore  •  Discover', textStartX, 18.2);
+  doc.text('Holidays', textStartX + varniW, 14.5);
 
   // Right Meta Block (Document Type, Ref No, Date, Validity)
   doc.setFont('helvetica', 'bold');
@@ -626,15 +625,15 @@ function drawNotesAndTotalSummary(
     ny += 3.7;
   }
 
-  // Right: Bold Navy/Blue Total Fare Card
-  doc.setFillColor(...PALETTE.navy);
+  // Right: Varni Brand Orange Total Fare Card
+  doc.setFillColor(...PALETTE.brandOrange);
   doc.roundedRect(rightX, y, rightW, boxHeight, 2.5, 2.5, 'F');
   // Subtle decorative vector plane watermark on right
-  drawPlaneIcon(doc, rightX + rightW - 10, y + boxHeight * 0.55, 7, PALETTE.blue);
+  drawPlaneIcon(doc, rightX + rightW - 10, y + boxHeight * 0.55, 7, PALETTE.brandOrangeDark);
 
-  doc.setFont('helvetica', 'normal');
+  doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
-  doc.setTextColor(219, 234, 254);
+  doc.setTextColor(255, 247, 237);
   doc.text(totalLabel, rightX + 5.5, y + 8);
 
   doc.setFont('helvetica', 'bold');
@@ -644,7 +643,7 @@ function drawNotesAndTotalSummary(
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
-  doc.setTextColor(191, 219, 254);
+  doc.setTextColor(255, 247, 237);
   doc.text(totalSubtext, rightX + 5.5, y + 22, { maxWidth: rightW - 11 });
 
   return y + boxHeight + 5;
@@ -893,16 +892,20 @@ function drawJourneyCard(
     doc.text(formatDate(seg.arrivalDate, true), col5X, y + 10.2, { maxWidth: 23 });
 
     // Col 6: Baggage Pill (right aligned, clean gap from Col 5)
-    const pillW = 19;
-    const pillX = pageWidth - margin - pillW - 2;
+    const pillW = 21;
+    const pillX = pageWidth - margin - pillW - 1.5;
     doc.setFillColor(...PALETTE.skySoft);
     doc.setDrawColor(...PALETTE.border);
-    doc.roundedRect(pillX, y + 4.2, pillW, 7, 1.5, 1.5, 'FD');
-    drawBaggageIcon(doc, pillX + 2.2, y + 6.0, PALETTE.navy);
+    doc.roundedRect(pillX, y + 2.5, pillW, 10.5, 1.5, 1.5, 'FD');
+    drawBaggageIcon(doc, pillX + 2.0, y + 4.4, PALETTE.navy);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.2);
+    doc.setFontSize(6.8);
     doc.setTextColor(...PALETTE.navy);
-    doc.text(safeText(seg.checkInBaggage, 'N/A'), pillX + 6.5, y + 8.7, { maxWidth: pillW - 7 });
+    doc.text(safeText(seg.checkInBaggage, 'As per fare'), pillX + 6.0, y + 6.8, { maxWidth: pillW - 6.5 });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.0);
+    doc.setTextColor(...PALETTE.slate);
+    doc.text(`Cabin: ${safeText(seg.cabinBaggage, '7 kg')}`, pillX + 2.0, y + 11.2, { maxWidth: pillW - 3 });
 
     y += 16.5;
 
@@ -1149,6 +1152,41 @@ function renderFlightTemplate(doc: jsPDF, data: QuotationPdfData, startY: number
         },
       });
       y = (doc as any).lastAutoTable.finalY + 5;
+    }
+
+    // Option-specific customer-facing policies (never include internalStaffNotes / internalRemarks)
+    const optTitle = opt.optionLabel || `Option ${idx + 1}`;
+    const optPolicies: Array<{ label: string; text: string }> = [];
+    if (opt.generalPolicies && opt.generalPolicies.trim()) {
+      optPolicies.push({ label: `${optTitle} • General Policies`, text: opt.generalPolicies.trim() });
+    }
+    if (opt.cancellationReschedulingDetails && opt.cancellationReschedulingDetails.trim()) {
+      optPolicies.push({
+        label: `${optTitle} • Cancellation & Rescheduling Details`,
+        text: opt.cancellationReschedulingDetails.trim(),
+      });
+    }
+    if (optPolicies.length > 0) {
+      for (const pol of optPolicies) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.2);
+        const lines = doc.splitTextToSize(pol.text, contentWidth - 8);
+        const boxH = Math.max(13, 8.5 + lines.length * 3.5);
+        y = ensureSpace(doc, y, boxH + 3);
+        doc.setFillColor(...PALETTE.iceLight);
+        doc.setDrawColor(...PALETTE.border);
+        doc.setLineWidth(0.25);
+        doc.roundedRect(margin, y, contentWidth, boxH, 1.5, 1.5, 'FD');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.6);
+        doc.setTextColor(...PALETTE.navy);
+        doc.text(pol.label, margin + 4, y + 5);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.2);
+        doc.setTextColor(...PALETTE.charcoal);
+        doc.text(lines, margin + 4, y + 9.2);
+        y += boxH + 3;
+      }
     }
   }
 

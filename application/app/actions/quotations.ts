@@ -1,5 +1,6 @@
 'use server';
 
+import { revalidatePath } from 'next/cache';
 import { crmRepo } from '@/lib/crm/store';
 import { prisma } from '@/lib/prisma';
 import { QuotationRecord } from '@/lib/crm/types';
@@ -16,7 +17,7 @@ import { getQuotationAttachmentBuffersByIds } from '@/lib/quotations/attachment-
 import { generateQuotationPdf, QuotationPdfData } from '@/lib/quotations/pdf-generator';
 import { sendCustomerEmail, buildQuotationProposalEmailHtml } from '@/lib/integrations/email-service';
 import { sendCustomerWhatsAppDocument } from '@/lib/integrations/whatsapp-service';
-import { TOUR_PACKAGES_CATALOGUE, HOTELS_CATALOGUE, findPackageBySlug, findHotelById } from '@/lib/quotations/catalogue';
+import { TOUR_PACKAGES_CATALOGUE, HOTELS_CATALOGUE, HotelCatalogueItem, findPackageBySlug, findHotelById } from '@/lib/quotations/catalogue';
 import { COMPANY_CONTACT } from '@/lib/config/contact';
 import { googleSheetsSync } from '@/lib/integrations/google-sheets';
 import { recordCrmAuditEvent } from '@/lib/crm/unified-crm-service';
@@ -1095,18 +1096,41 @@ export async function sendQuotationEmailAction(payload: {
               const lastSeg = opt.segments?.[opt.segments.length - 1];
               const route =
                 firstSeg && lastSeg ? `${firstSeg.origin} → ${lastSeg.destination}` : quote.destination || '';
-              return `${opt.optionLabel || `Option ${idx + 1}`}${isRec ? ' (Recommended)' : ''}: ${
+              const optHeader = `${opt.optionLabel || `Option ${idx + 1}`}${isRec ? ' (Recommended)' : ''}: ${
                 opt.airlineSummary || firstSeg?.airlineName || 'Flight'
               } | ${route} | ${quote.currency || 'INR'} ${Number(
                 opt.pricing?.totalAmountInr || 0
               ).toLocaleString('en-IN')}`;
+              const optPolicies = [
+                opt.generalPolicies?.trim() ? `General Policies: ${opt.generalPolicies.trim()}` : '',
+                opt.cancellationReschedulingDetails?.trim()
+                  ? `Cancellation & Rescheduling: ${opt.cancellationReschedulingDetails.trim()}`
+                  : '',
+              ]
+                .filter(Boolean)
+                .join('\n');
+              return optPolicies ? `${optHeader}\n${optPolicies}` : optHeader;
             })
-            .join('\n') +
+            .join('\n\n') +
           (quote.flightDetails.cancellationReissueDetails
             ? `\n\nCancellation & Reissue Details:\n${quote.flightDetails.cancellationReissueDetails}`
             : '') +
           `\n\nPayment Condition: 100% advance payment is required before ticket issuance.\nFlight Desk Support: ${COMPANY_CONTACT.flightPhone.display}\nNote: This is a fare quotation only. Airline tickets are not yet booked or confirmed.`
         : '';
+
+    const customerFacingRemarks = [
+      quote.customerNotes?.trim() || '',
+      quote.flightDetails?.fareRemarks?.trim() || '',
+      ...(quote.flightDetails?.options || [])
+        .map((opt, idx) =>
+          opt.customerRemarks?.trim()
+            ? `${opt.optionLabel || `Option ${idx + 1}`}: ${opt.customerRemarks.trim()}`
+            : ''
+        )
+        .filter(Boolean),
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     const combinedCustomMessage = [payload.customMessage, flightSummaryHtml]
       .filter(Boolean)
@@ -1120,6 +1144,7 @@ export async function sendQuotationEmailAction(payload: {
       totalAmountInr: quote.totalAmountInr,
       validUntil: quote.validUntil,
       customMessage: combinedCustomMessage || undefined,
+      remarks: customerFacingRemarks || undefined,
       proposalUrl,
       isFlight: quote.quotationType === 'FLIGHT',
     });
@@ -1422,11 +1447,126 @@ export async function getPackageCatalogueItemAction(idOrSlug: string) {
   }
 }
 
+const MANUAL_HOTEL_SETTING_KEY = 'MANUAL_HOTEL_CATALOGUE_OVERRIDES';
+
+async function loadMergedHotelsCatalogue(): Promise<HotelCatalogueItem[]> {
+  try {
+    const row = await prisma.systemSetting.findUnique({
+      where: { key: MANUAL_HOTEL_SETTING_KEY },
+    });
+    if (!row?.value) return HOTELS_CATALOGUE;
+    const customList = JSON.parse(row.value);
+    if (!Array.isArray(customList)) return HOTELS_CATALOGUE;
+
+    const mergedMap = new Map<string, HotelCatalogueItem>();
+    for (const h of HOTELS_CATALOGUE) {
+      mergedMap.set(h.id, h);
+    }
+    for (const c of customList) {
+      if (c?.id && c?.name) {
+        mergedMap.set(c.id, c);
+      }
+    }
+    return Array.from(mergedMap.values());
+  } catch (err) {
+    console.warn('[loadMergedHotelsCatalogue] Fallback to static catalogue:', err);
+    return HOTELS_CATALOGUE;
+  }
+}
+
 /**
- * Return Hotel Collections Catalogue
+ * Return Hotel Collections Catalogue (Static + Persisted Manual Hotels/Updates)
  */
 export async function getHotelCatalogueAction() {
-  return { success: true, hotels: HOTELS_CATALOGUE };
+  const hotels = await loadMergedHotelsCatalogue();
+  return { success: true, hotels };
+}
+
+/**
+ * Save or update a manual hotel in PostgreSQL SystemSetting so new hotels and
+ * updated hotel/resort names & locations persist across reloads and quotations.
+ */
+export async function saveManualHotelAction(input: {
+  id?: string;
+  name: string;
+  location: string;
+  tier?: string;
+  roomType?: string;
+  basePricePerNightInr?: number;
+  checkInTime?: string;
+  checkOutTime?: string;
+  perks?: string[];
+}) {
+  try {
+    await requirePermission('quotations.create');
+    const cleanName = (input.name || '').trim();
+    const cleanLocation = (input.location || '').trim();
+    if (!cleanName || !cleanLocation) {
+      return { success: false, error: 'Hotel name and location are required.' };
+    }
+
+    const existingMerged = await loadMergedHotelsCatalogue();
+    const normKey = `${cleanName.toLowerCase()}::${cleanLocation.toLowerCase()}`;
+    const existingMatch =
+      (input.id ? existingMerged.find((h) => h.id === input.id) : undefined) ||
+      existingMerged.find((h) => `${h.name.toLowerCase()}::${h.location.toLowerCase()}` === normKey);
+
+    const targetId = existingMatch?.id || `hotel-manual-${Date.now()}`;
+    const roomLabel = (input.roomType || '').trim() || existingMatch?.roomTypes?.[0]?.name || 'Deluxe Room';
+    const baseRate = Math.max(0, Number(input.basePricePerNightInr ?? existingMatch?.roomTypes?.[0]?.basePricePerNightInr ?? 0));
+
+    const updatedItem: HotelCatalogueItem = {
+      id: targetId,
+      name: cleanName,
+      location: cleanLocation,
+      tier: input.tier || existingMatch?.tier || 'Custom / Partner Property',
+      rating: existingMatch?.rating || 4,
+      description: existingMatch?.description || `${cleanName} — ${cleanLocation}`,
+      roomTypes: [
+        {
+          name: roomLabel,
+          basePricePerNightInr: baseRate,
+          description: `${roomLabel} accommodation`,
+        },
+        ...(existingMatch?.roomTypes?.slice(1) || []),
+      ],
+      mealPlansAvailable: existingMatch?.mealPlansAvailable || [
+        { code: 'CP', label: 'CP (Bed & Breakfast)', pricePerPersonInr: 0 },
+        { code: 'MAP', label: 'MAP (Breakfast & Dinner)', pricePerPersonInr: 0 },
+      ],
+      checkInTime: input.checkInTime || existingMatch?.checkInTime || '02:00 PM',
+      checkOutTime: input.checkOutTime || existingMatch?.checkOutTime || '11:00 AM',
+      perks: input.perks && input.perks.length > 0 ? input.perks : existingMatch?.perks || [],
+    };
+
+    const existingRow = await prisma.systemSetting.findUnique({
+      where: { key: MANUAL_HOTEL_SETTING_KEY },
+    });
+    const overrides: HotelCatalogueItem[] = existingRow?.value ? JSON.parse(existingRow.value) : [];
+    const filtered = Array.isArray(overrides) ? overrides.filter((h) => h.id !== targetId) : [];
+    filtered.unshift(updatedItem);
+
+    await prisma.systemSetting.upsert({
+      where: { key: MANUAL_HOTEL_SETTING_KEY },
+      update: {
+        value: JSON.stringify(filtered),
+        description: 'Manual and updated hotels for quotation builder',
+      },
+      create: {
+        key: MANUAL_HOTEL_SETTING_KEY,
+        value: JSON.stringify(filtered),
+        description: 'Manual and updated hotels for quotation builder',
+        isPublic: false,
+      },
+    });
+
+    revalidatePath('/admin/quotations/create');
+    const hotels = await loadMergedHotelsCatalogue();
+    return { success: true, hotel: updatedItem, hotels };
+  } catch (err: any) {
+    console.error('[saveManualHotelAction] Error:', err);
+    return { success: false, error: err?.message || 'Failed to save hotel.' };
+  }
 }
 
 /**

@@ -362,8 +362,8 @@ export default function DynamicPricingCalculator({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="bg-surface-cream-subtle p-3 rounded-2xl shadow-clay-inset flex items-center justify-between">
                 <div>
-                  <span className="text-xs font-bold text-primary block">Child With Bed (CWB)</span>
-                  <span className="text-[10px] text-on-surface-variant">Age 5-11 yrs with extra bed</span>
+                  <span className="text-xs font-bold text-primary block">Young Kid — With Bed (CWB)</span>
+                  <span className="text-[10px] text-on-surface-variant">5 years to under 12 years (12+ yrs = Adult)</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -386,8 +386,8 @@ export default function DynamicPricingCalculator({
 
               <div className="bg-surface-cream-subtle p-3 rounded-2xl shadow-clay-inset flex items-center justify-between">
                 <div>
-                  <span className="text-xs font-bold text-primary block">Child No Bed (CNB)</span>
-                  <span className="text-[10px] text-on-surface-variant">Age 2-4 yrs sharing parent bed</span>
+                  <span className="text-xs font-bold text-primary block">Child — No Bed (CNB)</span>
+                  <span className="text-[10px] text-on-surface-variant">2 years to under 5 years (sharing parent bed)</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -406,6 +406,10 @@ export default function DynamicPricingCalculator({
                     +
                   </button>
                 </div>
+              </div>
+
+              <div className="p-2.5 bg-surface-container-low rounded-xl border border-surface-sand-tint/60 text-[10px] text-on-surface-variant leading-relaxed">
+                <strong className="text-primary">Passenger Age Policy:</strong> Infant: Below 2 years • Child: 2 years to under 5 years • Young Kid: 5 years to under 12 years • Adult: 12 years &amp; above.
               </div>
             </div>
           </div>

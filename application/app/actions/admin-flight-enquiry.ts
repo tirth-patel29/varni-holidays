@@ -30,6 +30,7 @@ export interface AdminFlightPassengerInput {
 }
 
 export interface AdminFlightEnquiryInput {
+  idempotencyKey?: string;
   selectedCustomerId?: string | null;
   fullName: string;
   email?: string;
@@ -47,13 +48,21 @@ export interface AdminFlightEnquiryInput {
     preferredTimeWindow?: string;
   }>;
   returnDate?: string;
+  departureFlexibilityDays?: number;
+  returnFlexibilityDays?: number;
   mealPreference?: string;
+  mealPreferenceDescription?: string;
   wheelchairRequired?: boolean;
   specialRequirements?: string;
   passengers?: AdminFlightPassengerInput[];
   savePrimaryToTravelWallet?: boolean;
   flightItineraryOptions?: any;
 }
+
+const flightEnquiryIdempotencyCache = new Map<
+  string,
+  { createdAt: number; leadId: string; referenceId: string }
+>();
 
 function extractIataCode(val: string): string {
   const s = (val || '').trim().toUpperCase();
@@ -75,6 +84,20 @@ function generateFlightRef(): string {
 export async function createAdminFlightEnquiryAction(input: AdminFlightEnquiryInput) {
   try {
     const actor = await requirePermission('leads.create');
+
+    const cleanIdemKey = input.idempotencyKey?.trim();
+    if (cleanIdemKey) {
+      const cached = flightEnquiryIdempotencyCache.get(cleanIdemKey);
+      if (cached && Date.now() - cached.createdAt < 5 * 60_000) {
+        return {
+          success: true,
+          leadId: cached.leadId,
+          referenceId: cached.referenceId,
+          deduplicated: true,
+          emailDispatched: false,
+        };
+      }
+    }
 
     const segments = [...(input.segments || [])];
     if (input.tripType === 'ROUND_TRIP' && segments.length === 1 && input.returnDate) {
@@ -170,6 +193,19 @@ export async function createAdminFlightEnquiryAction(input: AdminFlightEnquiryIn
       wheelchairRequired: Boolean(p.wheelchairRequired),
     }));
 
+    const depFlex = Math.max(-1, Math.min(1, Math.trunc(Number(input.departureFlexibilityDays) || 0)));
+    const retFlex = Math.max(-1, Math.min(1, Math.trunc(Number(input.returnFlexibilityDays) || 0)));
+    const flexParts: string[] = [];
+    if (depFlex !== 0) flexParts.push(`Dep ${depFlex > 0 ? `+${depFlex}` : depFlex}d`);
+    if (input.tripType === 'ROUND_TRIP' && retFlex !== 0) {
+      flexParts.push(`Ret ${retFlex > 0 ? `+${retFlex}` : retFlex}d`);
+    }
+    const flexSuffix = flexParts.length > 0 ? ` | Date Flexibility: ${flexParts.join(', ')}` : '';
+    const hasCustomJsonPayload =
+      sanitizedPassengers.length > 0 ||
+      Boolean(input.flightItineraryOptions) ||
+      depFlex !== 0 ||
+      retFlex !== 0;
     const verifiedSegments = data.segments && data.segments.length > 0 ? data.segments : segments;
     const firstSeg = verifiedSegments[0];
     const lastSeg = verifiedSegments[verifiedSegments.length - 1];
@@ -292,7 +328,7 @@ export async function createAdminFlightEnquiryAction(input: AdminFlightEnquiryIn
           travelStartDate: new Date(firstSeg.departureDate),
           travelEndDate: data.tripType === 'ROUND_TRIP' && verifiedSegments[1] ? new Date(verifiedSegments[1].departureDate) : null,
           passengerCount: paxTotal,
-          description: data.specialRequirements || `${flightTitle} | ${paxTotal} Pax | ${data.cabinClass}`,
+          description: (data.specialRequirements || `${flightTitle} | ${paxTotal} Pax | ${data.cabinClass}`) + flexSuffix,
           flightDetail: {
             create: {
               tripType: data.tripType,
@@ -300,16 +336,24 @@ export async function createAdminFlightEnquiryAction(input: AdminFlightEnquiryIn
               childrenCount: data.childrenCount,
               infantsCount: data.infantsCount,
               cabinClass: data.cabinClass,
-              specialRequirements: data.specialRequirements || null,
+              specialRequirements: data.specialRequirements
+                ? `${data.specialRequirements}${flexSuffix}`
+                : flexParts.length > 0
+                ? `Date Flexibility: ${flexParts.join(', ')}`
+                : null,
               mealPreferenceCode: input.mealPreference || null,
+              mealPreferenceDescription: input.mealPreferenceDescription || null,
               wheelchairAssistanceCode: input.wheelchairRequired ? 'WCHR' : null,
-              passengersJson:
-                sanitizedPassengers.length > 0 || input.flightItineraryOptions
-                  ? ({
-                      passengers: sanitizedPassengers,
-                      itineraryOptions: input.flightItineraryOptions || undefined,
-                    } as any)
-                  : undefined,
+              passengersJson: hasCustomJsonPayload
+                ? ({
+                    passengers: sanitizedPassengers,
+                    itineraryOptions: input.flightItineraryOptions || undefined,
+                    dateFlexibility: {
+                      departureDays: depFlex,
+                      returnDays: input.tripType === 'ROUND_TRIP' ? retFlex : 0,
+                    },
+                  } as any)
+                : undefined,
               segments: {
                 create: verifiedSegments.map((seg, i) => ({
                   segmentOrder: i + 1,
@@ -416,6 +460,14 @@ export async function createAdminFlightEnquiryAction(input: AdminFlightEnquiryIn
       } catch (emailErr: any) {
         console.warn('[AdminFlightEnquiry] Customer confirmation email error for', lead.referenceId, emailErr?.message || 'unknown');
       }
+    }
+
+    if (cleanIdemKey) {
+      flightEnquiryIdempotencyCache.set(cleanIdemKey, {
+        createdAt: Date.now(),
+        leadId: lead.id,
+        referenceId: lead.referenceId,
+      });
     }
 
     return {
