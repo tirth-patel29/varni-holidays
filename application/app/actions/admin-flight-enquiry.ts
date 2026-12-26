@@ -193,8 +193,8 @@ export async function createAdminFlightEnquiryAction(input: AdminFlightEnquiryIn
       wheelchairRequired: Boolean(p.wheelchairRequired),
     }));
 
-    const depFlex = Math.max(0, Math.min(4, Math.trunc(Number(input.departureFlexibilityDays) || 0)));
-    const retFlex = Math.max(0, Math.min(4, Math.trunc(Number(input.returnFlexibilityDays) || 0)));
+    const depFlex = Math.max(0, Math.min(99, Math.trunc(Number(input.departureFlexibilityDays) || 0)));
+    const retFlex = Math.max(0, Math.min(99, Math.trunc(Number(input.returnFlexibilityDays) || 0)));
     const flexParts: string[] = [];
     if (depFlex !== 0) flexParts.push(`Dep ${depFlex > 0 ? `+${depFlex}` : depFlex}d`);
     if (input.tripType === 'ROUND_TRIP' && retFlex !== 0) {

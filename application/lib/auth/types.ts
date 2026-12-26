@@ -1,4 +1,5 @@
 export type UserRoleCode =
+  | 'OWNER'
   | 'SUPER_ADMIN'
   | 'ADMIN'
   | 'SALES'

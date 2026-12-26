@@ -4,6 +4,12 @@ import prisma from '@/lib/prisma';
 
 export const ALL_ROLES = [
   {
+    code: 'OWNER',
+    name: 'Owner',
+    description: 'Exclusive business owner with complete authority including soft-deletion of any enquiry.',
+    isSystem: true,
+  },
+  {
     code: 'SUPER_ADMIN',
     name: 'Super Admin',
     description: 'Complete authority across all modules, roles, user revocation, security audit logs, and system settings.',
@@ -33,7 +39,8 @@ export type RoleCode = (typeof ALL_ROLES)[number]['code'];
 
 export function normalizeRoleCode(rawCode?: string | null): RoleCode {
   const code = (rawCode || '').trim().toUpperCase();
-  if (code === 'OWNER' || code === 'SUPER_ADMIN') return 'SUPER_ADMIN';
+  if (code === 'OWNER') return 'OWNER';
+  if (code === 'SUPER_ADMIN') return 'SUPER_ADMIN';
   if (code === 'ADMIN' || code === 'OPERATIONS_MANAGER') return 'ADMIN';
   if (code === 'SALES' || code === 'SALES_MANAGER' || code === 'ACCOUNTANT') return 'SALES';
   return 'TRAVEL_SPECIALIST';
@@ -59,6 +66,7 @@ export const ALL_PERMISSIONS = [
   { code: 'leads.create', category: 'LEADS', description: 'Create new travel inquiries and holiday requests' },
   { code: 'leads.edit', category: 'LEADS', description: 'Update lead status, travel preferences, and notes' },
   { code: 'leads.delete', category: 'LEADS', description: 'Archive or remove disqualified leads' },
+  { code: 'enquiries.delete', category: 'LEADS', description: 'Soft-delete any enquiry with audit log (Owner exclusive)' },
   { code: 'leads.assign', category: 'LEADS', description: 'Assign leads to sales specialists across Gujarat desks' },
 
   // Customers
@@ -101,7 +109,8 @@ export type PermissionCode = (typeof ALL_PERMISSIONS)[number]['code'];
 
 // Standard Default Permission Templates per 4-Role RBAC
 export const DEFAULT_ROLE_PERMISSIONS: Record<RoleCode, PermissionCode[]> = {
-  SUPER_ADMIN: ALL_PERMISSIONS.map((p) => p.code as PermissionCode),
+  OWNER: ALL_PERMISSIONS.map((p) => p.code as PermissionCode),
+  SUPER_ADMIN: ALL_PERMISSIONS.map((p) => p.code as PermissionCode).filter((p) => p !== 'enquiries.delete'),
   ADMIN: [
     'dashboard.view',
     'employees.view',

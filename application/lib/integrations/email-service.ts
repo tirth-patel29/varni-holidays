@@ -215,7 +215,9 @@ export function buildEnquiryConfirmationEmailHtml(params: EnquiryConfirmationPar
   let detailsRowsHtml = '';
 
   if (serviceType === 'PACKAGE') {
-    serviceTitle = 'Kerala Holiday Package Enquiry';
+    serviceTitle = details.packageName
+      ? `${details.packageName} Enquiry`
+      : 'Tour Package Enquiry';
     detailsRowsHtml = `
       <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8; width: 38%;">Package</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.packageName || 'Holiday Package')}</td></tr>
       ${details.duration ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Duration</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.duration)}</td></tr>` : ''}
@@ -321,6 +323,25 @@ export function buildEnquiryConfirmationEmailHtml(params: EnquiryConfirmationPar
     detailsRowsHtml = `
       <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8; width: 38%;">Subject</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.subject || 'Travel Enquiry')}</td></tr>
       <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Message</td><td style="padding: 9px 12px; color: #153650; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.message || 'Consultation request')}</td></tr>
+    `;
+  } else if (serviceType === 'CUSTOM_HOLIDAY') {
+    serviceTitle = details.destinationCountry
+      ? `Custom Holiday Enquiry – ${details.destinationCountry}`
+      : 'Custom Holiday Enquiry';
+    detailsRowsHtml = `
+      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8; width: 38%;">Destination(s)</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.destinationCountry || 'Custom Destination')}</td></tr>
+      ${details.travelDates ? `<tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Travel Dates</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.travelDates)}</td></tr>` : ''}
+      <tr><td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8;">Travelers</td><td style="padding: 9px 12px; color: #153650; font-weight: 600; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(details.adultsCount || 2)} Adult(s)${details.childrenCount ? `, ${escapeHtml(details.childrenCount)} Child(ren)` : ''}${details.infantsCount ? `, ${escapeHtml(details.infantsCount)} Infant(s)` : ''}</td></tr>
+    `;
+  }
+
+  const remarksText = (details.specialRequirements || '').trim();
+  if (remarksText) {
+    detailsRowsHtml += `
+      <tr>
+        <td style="padding: 9px 12px; color: #666E79; font-size: 13px; border-bottom: 1px solid #E8E3D8; vertical-align: top;">Additional Remarks</td>
+        <td style="padding: 9px 12px; color: #153650; font-weight: 500; font-size: 13px; border-bottom: 1px solid #E8E3D8;">${escapeHtml(remarksText).replace(/\n/g, '<br/>')}</td>
+      </tr>
     `;
   }
 

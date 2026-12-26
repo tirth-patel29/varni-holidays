@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useCrm } from '@/components/crm/CrmContext';
-import { getUnifiedInquiriesAction, assignLeadAction } from '@/app/actions/crm-unified';
+import { getUnifiedInquiriesAction, assignLeadAction, softDeleteEnquiryAction } from '@/app/actions/crm-unified';
 import { resolveLeadDisplayDetails } from '@/lib/crm/lead-display';
 import {
   Search,
@@ -95,7 +95,7 @@ export default function UnifiedInquiriesView({
   defaultSource = 'ALL',
   initialData = null,
 }: UnifiedInquiriesViewProps) {
-  const { allUsers, staffLoading, staffError, refreshStaff } = useCrm();
+  const { currentUser, allUsers, staffLoading, staffError, refreshStaff } = useCrm();
 
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
@@ -514,13 +514,35 @@ export default function UnifiedInquiriesView({
                       <div className="text-[10px] text-slate-400">Created {formatDateIn(item.createdAt)}</div>
                     </td>
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                      <Link
-                        href={`/admin/leads/${item.id}`}
-                        className="inline-flex items-center gap-1 px-3 py-2 bg-[#002037] hover:bg-[#24689B] text-white text-[11px] font-semibold transition-colors"
-                      >
-                        <span>Open Dossier</span>
-                        <ExternalLink size={11} />
-                      </Link>
+                      <div className="inline-flex items-center gap-1.5">
+                        <Link
+                          href={`/admin/leads/${item.id}`}
+                          className="inline-flex items-center gap-1 px-3 py-2 bg-[#002037] hover:bg-[#24689B] text-white text-[11px] font-semibold transition-colors"
+                        >
+                          <span>Open Dossier</span>
+                          <ExternalLink size={11} />
+                        </Link>
+                        {currentUser?.role === 'OWNER' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const reason = window.prompt(
+                                `Soft-delete enquiry ${item.referenceId}? Linked customer, quotations, and bookings will be preserved.\n\nEnter deletion reason (min 3 chars):`
+                              );
+                              if (reason === null) return;
+                              const res = await softDeleteEnquiryAction(item.id, reason);
+                              if (!res.success) {
+                                alert(res.error || 'Failed to delete enquiry');
+                                return;
+                              }
+                              fetchInquiries(true);
+                            }}
+                            className="px-2.5 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-[11px] font-semibold transition-colors"
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );

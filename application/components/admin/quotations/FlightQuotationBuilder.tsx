@@ -257,6 +257,13 @@ export default function FlightQuotationBuilder({
       id: `opt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       optionLabel: `Option ${value.options.length + 1}`,
       isRecommended: false,
+      isSelectedByCustomer: false,
+      // Keep policy and remarks fields independent on duplicated options
+      generalPolicies: '',
+      cancellationReschedulingDetails: '',
+      internalStaffNotes: '',
+      customerRemarks: '',
+      internalRemarks: '',
       segments: src.segments.map((s) => ({
         ...s,
         id: `seg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1724,7 +1731,7 @@ export default function FlightQuotationBuilder({
               </div>
 
               {/* Option-Specific Booking & Cancellation Policies */}
-              <div className="pt-3 border-t border-[#E5E8ED] space-y-3">
+              <div key={`policies-${activeOption.id}`} className="pt-3 border-t border-[#E5E8ED] space-y-3">
                 <span className="block text-[10px] font-bold uppercase tracking-wider text-[#153650]">
                   {activeOption.optionLabel || `Option ${safeIdx + 1}`} • Option-Specific Policies
                 </span>

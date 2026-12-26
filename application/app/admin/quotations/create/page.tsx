@@ -611,7 +611,10 @@ function CreateQuotationContent() {
         actorId: currentUser.id,
 
         title: title.trim(),
-        destination: destination.trim(),
+        destination:
+          quotationType === 'HOTEL'
+            ? (hotelLocation.trim() || destination.trim())
+            : destination.trim(),
         durationNights: quotationType === 'FLIGHT' ? undefined : durationNights,
         durationDays: quotationType === 'FLIGHT' ? undefined : durationDays,
         travelStartDate: quotationType === 'FLIGHT' ? undefined : travelStartDate || undefined,
@@ -625,10 +628,10 @@ function CreateQuotationContent() {
         hotelCategory,
         mealPlan,
         transportType,
-        sourcePackageSlug: selectedPackageSlug || undefined,
-        packageId: selectedPackageId || undefined,
-        packageVariantId: selectedPackageVariantId || undefined,
-        sourceHotelId: selectedHotelId || undefined,
+        sourcePackageSlug: quotationType === 'PACKAGE' ? selectedPackageSlug || undefined : undefined,
+        packageId: quotationType === 'PACKAGE' ? selectedPackageId || undefined : undefined,
+        packageVariantId: quotationType === 'PACKAGE' ? selectedPackageVariantId || undefined : undefined,
+        sourceHotelId: quotationType === 'HOTEL' ? selectedHotelId || undefined : undefined,
 
         pricing: {
           pricingBasis,
@@ -763,6 +766,11 @@ function CreateQuotationContent() {
               <label
                 onClick={() => {
                   setQuotationType('FLIGHT');
+                  setSelectedPackageSlug('');
+                  setSelectedPackageId('');
+                  setSelectedPackageVariantId('');
+                  setSelectedPackageMeta(null);
+                  setItineraryDays([]);
                   if (!title.trim() || packages.some((p) => p.title === title)) {
                     setTitle('');
                   }
@@ -787,7 +795,17 @@ function CreateQuotationContent() {
               <label
                 onClick={() => {
                   setQuotationType('HOTEL');
-                  if (hotels.length > 0 && !selectedHotelId) {
+                  // Clear any stale tour-package state so Hotel quotes never inherit package destination/itinerary
+                  setSelectedPackageSlug('');
+                  setSelectedPackageId('');
+                  setSelectedPackageVariantId('');
+                  setSelectedPackageMeta(null);
+                  setItineraryDays([]);
+                  if (packages.some((p) => p.destination === destination || p.title === title)) {
+                    setDestination(hotelLocation || '');
+                    setTitle('');
+                  }
+                  if (hotels.length > 0 && !selectedHotelId && !hotelName.trim()) {
                     handleSelectHotel(hotels[0].id);
                   }
                 }}

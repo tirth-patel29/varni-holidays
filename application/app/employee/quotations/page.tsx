@@ -294,11 +294,17 @@ export default function QuotationsPage() {
                           </button>
                           <Link
                             href={`/employee/quotations/${q.id}`}
-                            className="inline-flex items-center gap-1 text-xs text-[#E9B95E] hover:underline"
+                            className="px-2 py-1 rounded bg-[#E9B95E]/15 text-[#E9B95E] border border-[#E9B95E]/30 inline-flex items-center gap-1 text-xs font-semibold hover:bg-[#E9B95E]/25"
                           >
-                            <span>Preview</span>
+                            <span>View Quotation</span>
                             <ArrowUpRight size={12} />
                           </Link>
+                          <a
+                            href={`/api/quotations/${q.id}/pdf?download=1`}
+                            className="px-2 py-1 rounded bg-[#168653]/15 text-[#55B98A] border border-[#55B98A]/30 inline-flex items-center gap-1 text-xs font-semibold hover:bg-[#168653]/25"
+                          >
+                            <span>Download PDF</span>
+                          </a>
                         </div>
                       </td>
                     </tr>

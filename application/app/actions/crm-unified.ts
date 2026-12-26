@@ -989,3 +989,64 @@ export async function getWhatsAppWebhookStatusAction() {
     return { success: false, error: err.message || 'Failed to inspect WhatsApp webhook status' };
   }
 }
+
+/**
+ * Owner-exclusive soft-deletion of any enquiry (Lead).
+ * Preserves linked Customer, Booking, Quotation, Payment, and Document records.
+ */
+export async function softDeleteEnquiryAction(leadId: string, reason: string) {
+  try {
+    const actor = await requirePermission('enquiries.delete');
+    if (actor.role !== 'OWNER') {
+      return { success: false, error: 'Unauthorized: only the exclusive OWNER account can delete enquiries.' };
+    }
+    const cleanReason = (reason || '').trim();
+    if (cleanReason.length < 3) {
+      return { success: false, error: 'Please provide a brief deletion reason (at least 3 characters).' };
+    }
+
+    const existing = await prisma.lead.findFirst({
+      where: { id: leadId, isDeleted: false },
+      select: { id: true, referenceId: true, customerId: true, serviceType: true, stage: true },
+    });
+    if (!existing) {
+      return { success: false, error: 'Enquiry not found or already deleted.' };
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.lead.update({
+        where: { id: existing.id },
+        data: {
+          isDeleted: true,
+          deletedAt: new Date(),
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId: actor.id,
+          action: 'ENQUIRY_SOFT_DELETED',
+          entityType: 'LEAD',
+          entityId: existing.id,
+          beforeDataJson: {
+            referenceId: existing.referenceId,
+            serviceType: existing.serviceType,
+            stage: existing.stage,
+            isDeleted: false,
+          },
+          afterDataJson: {
+            referenceId: existing.referenceId,
+            isDeleted: true,
+            reason: cleanReason,
+            deletedByEmail: actor.email,
+          },
+        },
+      });
+    });
+
+    revalidatePath('/admin/enquiries');
+    revalidatePath('/admin/leads');
+    return { success: true, referenceId: existing.referenceId };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Failed to delete enquiry' };
+  }
+}

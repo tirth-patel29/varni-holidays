@@ -23,6 +23,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { FLIGHT_MEAL_OPTIONS } from '@/lib/config/flight-options';
+import { VISA_COUNTRIES } from '@/lib/config/visa-options';
 import { useCrm } from '@/components/crm/CrmContext';
 import { createFollowUpAction as createUnifiedFollowUpAction } from '@/app/actions/crm-unified';
 import {
@@ -213,6 +214,15 @@ export default function QuickActionModal({
     options: [createDefaultFlightOption(0, 1, 0, 0, true)],
   }));
   const [saveToTravelWallet, setSaveToTravelWallet] = useState(true);
+
+  // Visa Assistance fields (reusing VISA_COUNTRIES from public /visa)
+  const [visaCountry, setVisaCountry] = useState(VISA_COUNTRIES[0]?.country || 'Canada');
+  const [visaOtherCountry, setVisaOtherCountry] = useState('');
+  const [visaCountrySearch, setVisaCountrySearch] = useState('');
+  const [visaCategory, setVisaCategory] = useState<'TOURIST' | 'BUSINESS' | 'STUDENT' | 'TRANSIT' | 'MEDICAL' | 'WORK' | 'OTHER'>('TOURIST');
+  const [visaType, setVisaType] = useState('');
+  const [visaPassportStatus, setVisaPassportStatus] = useState<'ALL_VALID' | 'SOME_EXPIRED_OR_PENDING' | 'APPLYING_FRESH'>('ALL_VALID');
+  const [visaTravelPurpose, setVisaTravelPurpose] = useState('');
   const [flightPassengers, setFlightPassengers] = useState<AdminFlightPassengerInput[]>([
     {
       title: 'Mr',
@@ -301,6 +311,13 @@ export default function QuickActionModal({
     setEnquiryDate('');
     setEnquiryPax('2');
     setEnquiryNotes('');
+    setVisaCountry(VISA_COUNTRIES[0]?.country || 'Canada');
+    setVisaOtherCountry('');
+    setVisaCountrySearch('');
+    setVisaCategory('TOURIST');
+    setVisaType('');
+    setVisaPassportStatus('ALL_VALID');
+    setVisaTravelPurpose('');
     setFlightTripType('ONE_WAY');
     setFlightCabin('ECONOMY');
     setFlightOrigin('AMD');
@@ -693,9 +710,10 @@ export default function QuickActionModal({
           specialRequests: enquiryNotes.trim() || undefined,
         });
       } else {
-        if (!enquiryDest.trim() || enquiryDest.trim().length < 2) {
+        const effectiveVisaCountry = visaCountry === 'Other' ? visaOtherCountry.trim() : visaCountry.trim();
+        if (!effectiveVisaCountry || effectiveVisaCountry.length < 2) {
           setLoading(false);
-          setErrorMessage('Destination Country is required (at least 2 characters) for Visa Assistance enquiries.');
+          setErrorMessage('Please select or enter a valid Visa Destination Country.');
           return;
         }
         const parsedApplicants = Math.max(1, parseInt(enquiryPax, 10) || 1);
@@ -704,16 +722,23 @@ export default function QuickActionModal({
           setErrorMessage('Applicant / Passenger Count cannot exceed 20 for a single Visa Assistance enquiry.');
           return;
         }
+        const visaRemarksParts = [
+          `Passport Status: ${visaPassportStatus.replace(/_/g, ' ')}`,
+          enquiryNotes.trim(),
+        ].filter(Boolean);
         res = await submitVisaEnquiry({
           fullName: enquiryName.trim(),
           email: enquiryEmail.trim(),
           phoneCountryCode: enquiryPhoneCode || '+91',
           phoneNumber: enquiryPhone.trim(),
-          destinationCountry: enquiryDest.trim(),
-          visaCategory: 'TOURIST',
+          destinationCountry: visaCountry,
+          otherCountryName: visaCountry === 'Other' ? visaOtherCountry.trim() : undefined,
+          visaCategory,
+          visaType: visaType.trim() || undefined,
+          travelPurpose: visaTravelPurpose.trim() || undefined,
           plannedTravelDate: enquiryDate || undefined,
           applicantCount: parsedApplicants,
-          specialCircumstances: enquiryNotes.trim() || undefined,
+          specialCircumstances: visaRemarksParts.join(' | ') || undefined,
         });
       }
       if (!res?.success) {
@@ -1287,21 +1312,33 @@ export default function QuickActionModal({
                         }}
                         className="w-full h-9 px-2 text-xs bg-white border border-[#E5E8ED] rounded-none"
                       />
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                        {[0, 1, 2, 3, 4].map((d) => (
+                      <div className="mt-1.5">
+                        <span className="block text-[10px] font-semibold text-[#718096] mb-1">
+                          Departure Date Flexibility
+                        </span>
+                        <div className="inline-flex items-center border border-[#CBD5E1] bg-white">
                           <button
-                            key={d}
                             type="button"
-                            onClick={() => setFlightDepFlex(d)}
-                            className={`px-2 py-1 text-[11px] font-mono font-semibold border transition-colors ${
-                              flightDepFlex === d
-                                ? 'bg-[#153650] text-white border-[#153650]'
-                                : 'bg-white text-[#153650] border-[#E5E8ED] hover:bg-[#F8FAFC]'
-                            }`}
+                            onClick={() => setFlightDepFlex((v) => Math.max(0, v - 1))}
+                            disabled={flightDepFlex <= 0}
+                            aria-label="Decrease departure date flexibility"
+                            className="w-7 h-7 text-xs font-bold text-[#153650] hover:bg-[#F8FAFC] disabled:opacity-40"
                           >
-                            {d === 0 ? 'Exact' : `+${d}d`}
+                            -
                           </button>
-                        ))}
+                          <span className="min-w-[2.25rem] text-center px-2 text-xs font-mono font-bold text-[#153650]">
+                            {flightDepFlex}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setFlightDepFlex((v) => Math.min(99, v + 1))}
+                            disabled={flightDepFlex >= 99}
+                            aria-label="Increase departure date flexibility"
+                            className="w-7 h-7 text-xs font-bold text-[#153650] hover:bg-[#F8FAFC] disabled:opacity-40"
+                          >
+                            +
+                          </button>
+                        </div>
                       </div>
                     </div>
                     {flightTripType === 'ROUND_TRIP' && (
@@ -1319,21 +1356,33 @@ export default function QuickActionModal({
                           }}
                           className="w-full h-9 px-2 text-xs bg-white border border-[#E5E8ED] rounded-none"
                         />
-                        <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                          {[0, 1, 2, 3, 4].map((d) => (
+                        <div className="mt-1.5">
+                          <span className="block text-[10px] font-semibold text-[#718096] mb-1">
+                            Return Date Flexibility
+                          </span>
+                          <div className="inline-flex items-center border border-[#CBD5E1] bg-white">
                             <button
-                              key={d}
                               type="button"
-                              onClick={() => setFlightRetFlex(d)}
-                              className={`px-2 py-1 text-[11px] font-mono font-semibold border transition-colors ${
-                                flightRetFlex === d
-                                  ? 'bg-[#153650] text-white border-[#153650]'
-                                  : 'bg-white text-[#153650] border-[#E5E8ED] hover:bg-[#F8FAFC]'
-                              }`}
+                              onClick={() => setFlightRetFlex((v) => Math.max(0, v - 1))}
+                              disabled={flightRetFlex <= 0}
+                              aria-label="Decrease return date flexibility"
+                              className="w-7 h-7 text-xs font-bold text-[#153650] hover:bg-[#F8FAFC] disabled:opacity-40"
                             >
-                              {d === 0 ? 'Exact' : `+${d}d`}
+                              -
                             </button>
-                          ))}
+                            <span className="min-w-[2.25rem] text-center px-2 text-xs font-mono font-bold text-[#153650]">
+                              {flightRetFlex}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setFlightRetFlex((v) => Math.min(99, v + 1))}
+                              disabled={flightRetFlex >= 99}
+                              aria-label="Increase return date flexibility"
+                              className="w-7 h-7 text-xs font-bold text-[#153650] hover:bg-[#F8FAFC] disabled:opacity-40"
+                            >
+                              +
+                            </button>
+                          </div>
                         </div>
                       </div>
                     )}
@@ -1765,6 +1814,136 @@ export default function QuickActionModal({
                         </label>
                       </div>
                     )}
+                  </div>
+                </div>
+              ) : enquiryService === 'VISA' ? (
+                <div className="space-y-3 bg-[#F8FAFC] border border-[#E5E8ED] p-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#153650] mb-1">
+                        Visa Destination Country *
+                      </label>
+                      <input
+                        type="text"
+                        value={visaCountrySearch}
+                        onChange={(e) => setVisaCountrySearch(e.target.value)}
+                        placeholder="Search supported country..."
+                        className="w-full h-8 px-2.5 text-xs bg-white border border-[#CBD5E1] text-[#172B45] mb-1"
+                      />
+                      <select
+                        value={visaCountry}
+                        onChange={(e) => {
+                          setVisaCountry(e.target.value);
+                          setVisaType('');
+                        }}
+                        className="w-full h-9 px-2.5 text-xs bg-white border border-[#E5E8ED] text-[#172B45]"
+                      >
+                        {VISA_COUNTRIES.filter(
+                          (c) =>
+                            !visaCountrySearch.trim() ||
+                            c.country.toLowerCase().includes(visaCountrySearch.trim().toLowerCase())
+                        ).map((c) => (
+                          <option key={c.country} value={c.country}>
+                            {c.country}
+                          </option>
+                        ))}
+                        <option value="Other">Other Country (Specify)</option>
+                      </select>
+                      {visaCountry === 'Other' && (
+                        <input
+                          type="text"
+                          required
+                          value={visaOtherCountry}
+                          onChange={(e) => setVisaOtherCountry(e.target.value)}
+                          placeholder="Enter destination country name *"
+                          className="w-full h-8 px-2.5 text-xs bg-white border border-[#CBD5E1] text-[#172B45] mt-1.5"
+                        />
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-[#153650] mb-1">
+                        Visa Category / Purpose *
+                      </label>
+                      <select
+                        value={visaCategory}
+                        onChange={(e) => setVisaCategory(e.target.value as any)}
+                        className="w-full h-9 px-2.5 text-xs bg-white border border-[#E5E8ED] text-[#172B45] mb-1.5"
+                      >
+                        <option value="TOURIST">Tourist / Visitor</option>
+                        <option value="BUSINESS">Business</option>
+                        <option value="STUDENT">Student</option>
+                        <option value="TRANSIT">Transit</option>
+                        <option value="MEDICAL">Medical</option>
+                        <option value="WORK">Work / Employment</option>
+                        <option value="OTHER">Other</option>
+                      </select>
+                      <input
+                        type="text"
+                        value={visaType}
+                        onChange={(e) => setVisaType(e.target.value)}
+                        placeholder={
+                          VISA_COUNTRIES.find((c) => c.country === visaCountry)
+                            ?.subtypes.map((s) => s.label)
+                            .join(', ') || 'Visa subtype (e.g. 30 Days Single Entry)'
+                        }
+                        className="w-full h-8 px-2.5 text-xs bg-white border border-[#CBD5E1] text-[#172B45]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#153650] mb-1">
+                        Planned Travel Date
+                      </label>
+                      <input
+                        type="date"
+                        value={enquiryDate}
+                        onChange={(e) => setEnquiryDate(e.target.value)}
+                        className="w-full h-9 px-3 text-xs bg-white border border-[#E5E8ED] text-[#172B45]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#153650] mb-1">
+                        Number of Applicants *
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="20"
+                        value={enquiryPax}
+                        onChange={(e) => setEnquiryPax(e.target.value)}
+                        className="w-full h-9 px-3 text-xs bg-white border border-[#E5E8ED] text-[#172B45]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#153650] mb-1">
+                        Passport Availability
+                      </label>
+                      <select
+                        value={visaPassportStatus}
+                        onChange={(e) => setVisaPassportStatus(e.target.value as any)}
+                        className="w-full h-9 px-2.5 text-xs bg-white border border-[#E5E8ED] text-[#172B45]"
+                      >
+                        <option value="ALL_VALID">All Passports Valid (6+ Months)</option>
+                        <option value="SOME_EXPIRED_OR_PENDING">Some Expired / Renewal Pending</option>
+                        <option value="APPLYING_FRESH">Applying for Fresh Passport</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#153650] mb-1">
+                      Travel Purpose / Applicant Details
+                    </label>
+                    <input
+                      type="text"
+                      value={visaTravelPurpose}
+                      onChange={(e) => setVisaTravelPurpose(e.target.value)}
+                      placeholder="e.g. Family holiday, corporate conference, visiting relatives..."
+                      className="w-full h-8 px-2.5 text-xs bg-white border border-[#CBD5E1] text-[#172B45]"
+                    />
                   </div>
                 </div>
               ) : (

@@ -365,26 +365,25 @@ export default function AdminQuotationsDashboardPage() {
                               title="View Quotation Dossier"
                             >
                               <Eye size={12} />
-                              <span>Details</span>
+                              <span>View Quotation</span>
                             </Link>
 
                             <a
-                              href={`/api/quotations/${q.id}/pdf`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="p-1 border border-[#E5E8ED] text-[#24689B] hover:bg-[#F4F6F9] rounded-none"
-                              title="Preview PDF"
-                            >
-                              <Printer size={13} />
-                            </a>
-
-                            <a
                               href={`/api/quotations/${q.id}/pdf?download=1`}
-                              className="p-1 border border-[#E5E8ED] text-[#168653] hover:bg-[#F4F6F9] rounded-none"
+                              className="px-2.5 py-1 border border-[#E5E8ED] text-xs font-bold text-[#168653] hover:bg-[#F4F6F9] rounded-none inline-flex items-center gap-1"
                               title="Download PDF"
                             >
-                              <Download size={13} />
+                              <Download size={12} />
+                              <span>Download PDF</span>
                             </a>
+
+                            <Link
+                              href={`/admin/quotations/create?editId=${q.id}`}
+                              className="px-2 py-1 border border-[#E5E8ED] text-xs font-semibold text-[#24689B] hover:bg-[#F4F6F9] rounded-none"
+                              title="Edit Quotation"
+                            >
+                              Edit
+                            </Link>
 
                             <button
                               onClick={() => handleDuplicate(q.id)}

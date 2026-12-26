@@ -988,6 +988,45 @@ export async function handleVisaEnquiry(
       };
     }
 
+    // Automatically register Visa Application in Visa Management (Inquiry Received) without duplicates
+    try {
+      const existingVisaApp = await prisma.visaApplication.findFirst({
+        where: { leadId: result.lead.id, isDeleted: false },
+        select: { id: true },
+      });
+      if (!existingVisaApp) {
+        const now = new Date();
+        const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}`;
+        const appRef = `VH-VIS-${ym}-${randomBytes(2).toString("hex").toUpperCase()}`;
+        const createdApp = await prisma.visaApplication.create({
+          data: {
+            applicationReference: appRef,
+            leadId: result.lead.id,
+            customerId: result.customer.id,
+            destinationCountry: effectiveCountry,
+            visaType: data.visaType || `${data.visaCategory} Visa`,
+            visaCategory: data.visaCategory as any,
+            applicantCount: data.applicantCount || 1,
+            travelPlannedDate: data.plannedTravelDate ? new Date(data.plannedTravelDate) : null,
+            stayDurationDays: data.stayDurationDays || null,
+            status: "INQUIRY_RECEIVED",
+            specialInstructions: data.specialCircumstances || data.travelPurpose || null,
+          },
+          select: { id: true },
+        });
+        await prisma.visaStatusHistory.create({
+          data: {
+            visaApplicationId: createdApp.id,
+            fromStatus: null,
+            toStatus: "INQUIRY_RECEIVED",
+            notes: `Auto-registered from Visa enquiry ${referenceId}.`,
+          },
+        });
+      }
+    } catch (visaRegErr: any) {
+      console.warn("[EnquiryMonitor] Auto VisaApplication registration warning:", visaRegErr?.message);
+    }
+
     await syncInboxSafely(result.lead, result.customer, description, "VISA");
     await syncGoogleSheetsBounded(
       {
@@ -1503,6 +1542,7 @@ export async function handleHotelEnquiry(
             travelDates: `${data.checkIn} to ${data.checkOut}`,
             adultsCount: data.adultsCount,
             childrenCount: data.childrenCount,
+            specialRequirements: (data as any).specialRequests || (data as any).specialRequirements || undefined,
           },
         },
         "HOTEL"
