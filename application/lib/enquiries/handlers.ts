@@ -1024,13 +1024,19 @@ export async function handlePackageEnquiry(
 
     await Promise.allSettled(postSubmitTasks);
 
+    const finalPricingStatus = baliQuote
+      ? baliQuote.hasChildrenRequiringQuote || baliQuote.departure.isB2BOnly
+        ? "CUSTOM_QUOTATION_REQUIRED"
+        : "EXACT_MATCH"
+      : pricingResult.pricingStatus;
+
     console.info(`[EnquiryMonitor] ENQUIRY_SAVED service=PACKAGE ref=${referenceId} durationMs=${Date.now() - startedAt}`);
     return {
       success: true,
       referenceId,
       message:
-        pricingResult.pricingStatus === "EXACT_MATCH"
-          ? `Package enquiry submitted! Reference: ${referenceId}. Total Estimate: ₹${pricingResult.totalEstimate?.toLocaleString("en-IN")}. Our tour coordinator will connect with you on WhatsApp.`
+        finalPricingStatus === "EXACT_MATCH"
+          ? `Package enquiry submitted! Reference: ${referenceId}. Total Estimate: ₹${(effectiveTotalEstimate || pricingResult.totalEstimate || 0).toLocaleString("en-IN")}. Our tour coordinator will connect with you on WhatsApp.`
           : `Custom proposal request submitted! Reference: ${referenceId}. Our tour specialists will prepare your tailor-made itinerary and quotation shortly.`,
     };
   } catch (error: any) {
