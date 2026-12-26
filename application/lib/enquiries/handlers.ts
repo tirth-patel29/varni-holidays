@@ -20,6 +20,7 @@ import { sendEnquiryConfirmationEmail, EnquiryConfirmationParams } from "@/lib/i
 import { googleSheetsSync } from "@/lib/integrations/google-sheets";
 import { createOrUpdateInboxConversationForLead } from "@/lib/crm/unified-crm-service";
 import { notifyVisaSpecialistOnNewEnquiry } from "@/lib/whatsapp/visa-specialist-notify";
+import { notifyOwnerOnNewEnquiry } from "@/lib/whatsapp/owner-notify";
 
 export interface EnquirySubmissionResult {
   success: boolean;
@@ -344,8 +345,20 @@ async function syncInboxSafely(lead: any, customer: any, description: string, se
 async function syncGoogleSheetsBounded(payload: Parameters<typeof googleSheetsSync.appendEnquiryLead>[0], serviceTag: string): Promise<void> {
   try {
     await Promise.race([
-      googleSheetsSync.appendEnquiryLead(payload),
-      new Promise<void>((resolve) => setTimeout(resolve, 1800)),
+      Promise.allSettled([
+        googleSheetsSync.appendEnquiryLead(payload),
+        notifyOwnerOnNewEnquiry({
+          referenceId: payload.referenceId,
+          serviceType: payload.serviceCategory || serviceTag,
+          customerName: payload.customerName,
+          customerPhone: payload.phoneNumber,
+          customerEmail: payload.email,
+          summary: [payload.destinationOrPackage, payload.travelDate, payload.notes]
+            .filter(Boolean)
+            .join(" | "),
+        }),
+      ]),
+      new Promise<void>((resolve) => setTimeout(resolve, 2000)),
     ]);
   } catch (err: any) {
     console.warn(`[EnquiryMonitor] SHEETS_SYNC_FAILED service=${serviceTag} ref=${payload.referenceId} err=${err?.name || "Error"}`);
