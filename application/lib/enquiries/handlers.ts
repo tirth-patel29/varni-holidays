@@ -710,7 +710,11 @@ export async function handlePackageEnquiry(
           departureDate: data.preferredTravelDate,
           adultsCount: data.adultsCount,
           childrenCount: data.childrenWithBedCount + data.childrenNoBedCount,
+          infantsCount: data.infantsCount,
+          childAges: data.childAges,
           roomsCount: data.roomsCount,
+          occupancyType: data.occupancyType,
+          allowB2B: false,
         })
       : null;
 
@@ -1002,7 +1006,7 @@ export async function handlePackageEnquiry(
                 : matchedVariant?.hotelCategory || data.hotelTier,
               duration: durationLabel,
               travelDates: baliQuote
-                ? baliQuote.selectedDepartureDateDisplay
+                ? `${baliQuote.selectedDepartureDateDisplay} (${baliQuote.departure.monthYear})`
                 : data.preferredTravelDate || undefined,
               adultsCount: data.adultsCount,
               childrenCount: (data.childrenWithBedCount || 0) + (data.childrenNoBedCount || 0),

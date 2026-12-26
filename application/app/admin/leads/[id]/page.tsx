@@ -650,7 +650,12 @@ export default function AdminLeadDetailPage() {
                     Traveller Configuration
                   </div>
                   <div className="text-[11px] text-slate-700 font-medium">
-                    {pd.adultsCount} Adults · {childrenTotal} Children · {pd.roomsCount} Room(s)
+                    {pd.adultsCount} Adults · {childrenTotal} Children
+                    {Array.isArray(pd.childAges) && pd.childAges.length > 0
+                      ? ` (ages: ${pd.childAges.join(', ')})`
+                      : ''}{' '}
+                    · {pd.infantsCount || 0} Infants · {pd.roomsCount} Room(s)
+                    {pd.occupancyType ? ` (${pd.occupancyType.replace(/_/g, ' ')})` : ''}
                   </div>
                   {pd.specialRequests && (
                     <div className="text-[11px] text-slate-600 bg-amber-50/70 border border-amber-200/70 p-2">

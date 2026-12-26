@@ -8,7 +8,7 @@
  * Quotation pricing edits MUST NEVER alter these base catalogue records.
  */
 
-import { BALI_DEPARTURES } from '@/lib/pricing/bali';
+import { BALI_PUBLIC_DEPARTURES } from '@/lib/pricing/bali';
 
 export interface TourPackageCatalogueItem {
   id: string;
@@ -471,7 +471,7 @@ export const TOUR_PACKAGES_CATALOGUE: TourPackageCatalogueItem[] = [
       'Return airfare across all 5 packages is non-refundable.',
       'Complimentary floating breakfast applies specifically at the villa; confirm eligibility for Deluxe Room options.',
     ],
-    packageOptions: BALI_DEPARTURES.flatMap((dep) =>
+    packageOptions: BALI_PUBLIC_DEPARTURES.flatMap((dep) =>
       dep.hotelOptions.map((opt) => ({
         id: opt.id,
         name: `${dep.departureDatesDisplay} (${dep.durationCode}, ${dep.airlineCode}${dep.isB2BOnly ? ' B2B' : ''}) — ${opt.name}`,

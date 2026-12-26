@@ -17,6 +17,7 @@ export interface BaliHotelStay {
   hotelName: string;
   roomCategory: string;
   roomType: BaliRoomType;
+  imageUrl?: string;
 }
 
 export interface BaliHotelOption {
@@ -84,13 +85,47 @@ export interface BaliDeparture {
   hotelOptions: BaliHotelOption[];
 }
 
+export type BaliOccupancyType =
+  | 'FOUR_SHARING'
+  | 'TRIPLE_SHARING'
+  | 'DOUBLE_SHARING'
+  | 'SINGLE_OCCUPANCY';
+
+export interface BaliMonthCard {
+  monthKey: '2027-01' | '2027-02' | '2027-03';
+  monthYear: 'January 2027' | 'February 2027' | 'March 2027';
+  shortLabel: string;
+  tagline: string;
+  imageUrl: string;
+  imageAlt: string;
+  departureDatesCount: number;
+  startingPriceInr: number;
+  departures: Array<{
+    packageId: string;
+    packageNumber: number;
+    isoDate: string;
+    displayLabel: string;
+    durationCode: '6N/7D' | '7N/8D';
+    durationLabel: '6 Nights / 7 Days' | '7 Nights / 8 Days';
+    airline: string;
+    sector: 'AMD → Bali → AMD';
+    hotelOptionsCount: number;
+    startingPriceInr: number;
+  }>;
+}
+
 export interface BaliQuotationInput {
   packageId?: string;
   hotelOptionId?: string;
   departureDate?: string;
   adultsCount?: number;
   childrenCount?: number;
+  infantsCount?: number;
+  childAges?: number[];
+  infantAges?: number[];
   roomsCount?: number;
+  occupancyType?: BaliOccupancyType;
+  allowB2B?: boolean;
 }
 
 export interface BaliQuotation {
@@ -103,11 +138,16 @@ export interface BaliQuotation {
   selectedDepartureDateDisplay: string;
   adultsCount: number;
   childrenCount: number;
+  infantsCount: number;
+  childAges: number[];
+  infantAges: number[];
   roomsCount: number;
+  occupancyType: BaliOccupancyType;
   pricePerPersonInr: number;
   adultEstimatedTotalInr: number;
   estimatedTotalInr: number;
   hasChildrenRequiringQuote: boolean;
+  hasInfantsRequiringQuote: boolean;
   pricingDisclaimer: string;
   summaryNotes: string[];
 }
@@ -1024,23 +1064,133 @@ export const BALI_DEPARTURES: BaliDeparture[] = [
   },
 ];
 
+export function getBaliHotelStayImage(stay: BaliHotelStay): {
+  src: string;
+  alt: string;
+} {
+  if (stay.imageUrl) return { src: stay.imageUrl, alt: `${stay.hotelName} (${stay.roomCategory})` };
+  const name = stay.hotelName.toLowerCase();
+  if (name.includes('golden tulip')) {
+    return {
+      src: '/images/packages/bali/hotels/golden-tulip-kuta.jpg',
+      alt: 'Golden Tulip Jineng Resort Bali, Kuta',
+    };
+  }
+  if (name.includes('anathera')) {
+    return {
+      src: '/images/packages/bali/hotels/anathera-kuta.jpg',
+      alt: 'Anathera Resort Kuta Deluxe Room',
+    };
+  }
+  if (name.includes('royal tulip')) {
+    return stay.roomType === 'PRIVATE_POOL_VILLA'
+      ? {
+          src: '/images/packages/bali/hotels/royal-tulip-villa.jpg',
+          alt: 'Royal Tulip Springhill Resort Jimbaran — 1 BR Private Pool Villa',
+        }
+      : {
+          src: '/images/packages/bali/hotels/royal-tulip-deluxe.jpg',
+          alt: 'Royal Tulip Springhill Resort Jimbaran — Deluxe Room',
+        };
+  }
+  if (name.includes('kampung')) {
+    return {
+      src: '/images/packages/bali/hotels/kampung-villa-ubud.jpg',
+      alt: 'The Kampung Ubud Villa — 1 BR Private Pool Villa',
+    };
+  }
+  return {
+    src: '/images/packages/bali/hotels/temuku-villas-ubud.jpg',
+    alt: 'Temuku Villas / Samakhya Villa Ubud — 1 BR Pool Villa',
+  };
+}
+
+export const BALI_PUBLIC_DEPARTURES: BaliDeparture[] = BALI_DEPARTURES.filter(
+  (d) => !d.isB2BOnly
+);
+
+const MONTH_META: Array<{
+  monthKey: '2027-01' | '2027-02' | '2027-03';
+  monthYear: 'January 2027' | 'February 2027' | 'March 2027';
+  shortLabel: string;
+  tagline: string;
+  imageUrl: string;
+  imageAlt: string;
+}> = [
+  {
+    monthKey: '2027-01',
+    monthYear: 'January 2027',
+    shortLabel: 'Jan 2027',
+    tagline: 'Ubud Rice Terraces & Private Pool Villas',
+    imageUrl: '/images/packages/bali/bali-tegalalang-ubud.jpg',
+    imageAlt: 'Tegalalang Rice Terraces in Ubud, Bali',
+  },
+  {
+    monthKey: '2027-02',
+    monthYear: 'February 2027',
+    shortLabel: 'Feb 2027',
+    tagline: 'Singapore Airlines & West Nusa Penida',
+    imageUrl: '/images/packages/bali/bali-nusa-penida.jpg',
+    imageAlt: 'Kelingking Beach at Nusa Penida, Bali',
+  },
+  {
+    monthKey: '2027-03',
+    monthYear: 'March 2027',
+    shortLabel: 'Mar 2027',
+    tagline: 'Best-Value 6N/7D & Extended 7N/8D Series',
+    imageUrl: '/images/packages/bali/bali-tanah-lot.jpg',
+    imageAlt: 'Tanah Lot sea temple at sunset in Bali',
+  },
+];
+
+export const BALI_MONTH_CARDS: BaliMonthCard[] = MONTH_META.map((meta) => {
+  const flatDepartures = BALI_PUBLIC_DEPARTURES.flatMap((pkg) =>
+    pkg.departureDates
+      .filter((dt) => dt.isoDate.startsWith(meta.monthKey))
+      .map((dt) => ({
+        packageId: pkg.id,
+        packageNumber: pkg.packageNumber,
+        isoDate: dt.isoDate,
+        displayLabel: dt.displayLabel,
+        durationCode: pkg.durationCode,
+        durationLabel: pkg.durationLabel,
+        airline: pkg.airline,
+        sector: pkg.sector,
+        hotelOptionsCount: pkg.hotelOptions.length,
+        startingPriceInr: pkg.startingPriceInr,
+      }))
+  );
+  const startingPriceInr =
+    flatDepartures.length > 0
+      ? Math.min(...flatDepartures.map((d) => d.startingPriceInr))
+      : 0;
+  return {
+    ...meta,
+    departureDatesCount: flatDepartures.length,
+    startingPriceInr,
+    departures: flatDepartures,
+  };
+});
+
 export function formatBaliInr(amount: number): string {
   return `₹${Math.round(amount).toLocaleString('en-IN')}`;
 }
 
-export function getBaliDepartureById(packageId?: string): BaliDeparture {
+export function getBaliDepartureById(packageId?: string, allowB2B = false): BaliDeparture {
+  const pool = allowB2B ? BALI_DEPARTURES : BALI_PUBLIC_DEPARTURES;
   return (
-    BALI_DEPARTURES.find((d) => d.id === packageId) ||
-    BALI_DEPARTURES.find((d) => d.id === DEFAULT_BALI_PACKAGE_ID) ||
-    BALI_DEPARTURES[0]
+    pool.find((d) => d.id === packageId) ||
+    pool.find((d) => d.id === DEFAULT_BALI_PACKAGE_ID) ||
+    pool[0]
   );
 }
 
 export function getBaliHotelOptionById(
   packageId?: string,
-  hotelOptionId?: string
+  hotelOptionId?: string,
+  allowB2B = false
 ): { departure: BaliDeparture; hotelOption: BaliHotelOption } {
-  const departure = getBaliDepartureById(packageId);
+  const departure = getBaliDepartureById(packageId, allowB2B);
   const hotelOption =
     departure.hotelOptions.find((o) => o.id === hotelOptionId) ||
     departure.hotelOptions[0];
@@ -1048,10 +1198,12 @@ export function getBaliHotelOptionById(
 }
 
 export function findBaliSelectionByOptionId(
-  hotelOptionId?: string
+  hotelOptionId?: string,
+  allowB2B = false
 ): { departure: BaliDeparture; hotelOption: BaliHotelOption } | null {
   if (!hotelOptionId) return null;
-  for (const dep of BALI_DEPARTURES) {
+  const pool = allowB2B ? BALI_DEPARTURES : BALI_PUBLIC_DEPARTURES;
+  for (const dep of pool) {
     const match = dep.hotelOptions.find((o) => o.id === hotelOptionId);
     if (match) return { departure: dep, hotelOption: match };
   }
@@ -1059,15 +1211,24 @@ export function findBaliSelectionByOptionId(
 }
 
 export function calculateBaliQuotation(input: BaliQuotationInput): BaliQuotation {
-  const byOption = findBaliSelectionByOptionId(input.hotelOptionId);
+  const allowB2B = Boolean(input.allowB2B);
+  const byOption = findBaliSelectionByOptionId(input.hotelOptionId, allowB2B);
   const { departure, hotelOption } =
     byOption && (!input.packageId || byOption.departure.id === input.packageId)
       ? byOption
-      : getBaliHotelOptionById(input.packageId, input.hotelOptionId);
+      : getBaliHotelOptionById(input.packageId, input.hotelOptionId, allowB2B);
 
   const adultsCount = Math.max(1, Math.min(20, Math.floor(input.adultsCount ?? 2)));
   const childrenCount = Math.max(0, Math.min(10, Math.floor(input.childrenCount ?? 0)));
+  const infantsCount = Math.max(0, Math.min(5, Math.floor(input.infantsCount ?? 0)));
+  const childAges = (input.childAges || [])
+    .slice(0, childrenCount)
+    .map((a) => Math.max(2, Math.min(11, Math.floor(a))));
+  const infantAges = (input.infantAges || [])
+    .slice(0, infantsCount)
+    .map((a) => Math.max(0, Math.min(1, Math.floor(a))));
   const roomsCount = Math.max(1, Math.min(10, Math.floor(input.roomsCount ?? Math.ceil(adultsCount / 2))));
+  const occupancyType: BaliOccupancyType = input.occupancyType || 'DOUBLE_SHARING';
 
   const matchedDate =
     departure.departureDates.find((d) => d.isoDate === input.departureDate) ||
@@ -1077,6 +1238,7 @@ export function calculateBaliQuotation(input: BaliQuotationInput): BaliQuotation
   const adultEstimatedTotalInr = pricePerPersonInr * adultsCount;
   const estimatedTotalInr = adultEstimatedTotalInr;
   const hasChildrenRequiringQuote = childrenCount > 0;
+  const hasInfantsRequiringQuote = infantsCount > 0;
 
   const summaryNotes: string[] = [];
   if (departure.isB2BOnly) {
@@ -1084,7 +1246,12 @@ export function calculateBaliQuotation(input: BaliQuotationInput): BaliQuotation
   }
   if (hasChildrenRequiringQuote) {
     summaryNotes.push(
-      `${childrenCount} ${childrenCount === 1 ? 'child' : 'children'} selected — child pricing requires a confirmed quotation from our operations desk.`
+      `${childrenCount} ${childrenCount === 1 ? 'child' : 'children'} (2–11 yrs) selected — child pricing requires a confirmed quotation from our operations desk.`
+    );
+  }
+  if (hasInfantsRequiringQuote) {
+    summaryNotes.push(
+      `${infantsCount} ${infantsCount === 1 ? 'infant' : 'infants'} (below 2 yrs) selected — infant airline & tax charges require a confirmed quotation.`
     );
   }
   if (hotelOption.floatingBreakfastStatus === 'CONFIRM_WITH_OPS') {
@@ -1103,11 +1270,16 @@ export function calculateBaliQuotation(input: BaliQuotationInput): BaliQuotation
     selectedDepartureDateDisplay: matchedDate.displayLabel,
     adultsCount,
     childrenCount,
+    infantsCount,
+    childAges,
+    infantAges,
     roomsCount,
+    occupancyType,
     pricePerPersonInr,
     adultEstimatedTotalInr,
     estimatedTotalInr,
     hasChildrenRequiringQuote,
+    hasInfantsRequiringQuote,
     pricingDisclaimer: 'Final quotation subject to confirmation',
     summaryNotes,
   };
