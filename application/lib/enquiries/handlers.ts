@@ -606,18 +606,13 @@ export async function handlePackageEnquiry(
       where: { slug: data.packageSlug },
       include: {
         variants: { where: { isActive: true }, select: { id: true, name: true, pricingMode: true, hotelCategory: true, adultPrice: true, childPrice: true, infantPrice: true, singleSupplement: true, startingPrice: true, twinSharingPrice: true, groupPrice: true } },
-        departures: { where: { isActive: true }, select: { id: true, label: true, departureDate: true, priceOverride: true, singleOccupancyPrice: true } },
+        departures: { where: { isActive: true }, select: { id: true, label: true, departureDate: true, returnDate: true, priceOverride: true, fourSharingPrice: true, tripleSharingPrice: true, doubleSharingPrice: true, singleOccupancyPrice: true } },
       },
     });
 
     const catPkg = findPackageBySlug(data.packageSlug);
     const packageName = dbPkgLookup?.title || catPkg?.title || data.packageTitle || "Curated Holiday Package";
     const destinationLabel = dbPkgLookup?.destination || catPkg?.destination || data.destination || packageName;
-    const durationLabel = dbPkgLookup
-      ? `${dbPkgLookup.durationNights}N/${dbPkgLookup.durationDays}D`
-      : catPkg
-      ? `${catPkg.durationNights}N/${catPkg.durationDays}D`
-      : data.duration || "6N/7D";
     const durationCode: "5N6D" | "6N7D" =
       data.duration === "5N/6D" || data.duration === "5N6D" ? "5N6D" : "6N7D";
 
@@ -627,6 +622,22 @@ export async function handlePackageEnquiry(
     const matchedDeparture = data.departureId
       ? dbPkgLookup?.departures.find((d) => d.id === data.departureId) || null
       : null;
+
+    let durationLabel = dbPkgLookup
+      ? `${dbPkgLookup.durationNights}N/${dbPkgLookup.durationDays}D`
+      : catPkg
+      ? `${catPkg.durationNights}N/${catPkg.durationDays}D`
+      : data.duration || "6N/7D";
+    if (matchedDeparture?.departureDate && matchedDeparture?.returnDate) {
+      const diffNights = Math.round(
+        (matchedDeparture.returnDate.getTime() - matchedDeparture.departureDate.getTime()) / (1000 * 60 * 60 * 24)
+      );
+      if (diffNights >= 1 && diffNights <= 60) {
+        durationLabel = `${diffNights}N/${diffNights + 1}D`;
+      }
+    } else if (data.duration && /^\d+N\/\d+D$/i.test(data.duration.trim())) {
+      durationLabel = data.duration.trim();
+    }
 
     const normalizedTierUpper = data.hotelTier.toUpperCase();
     const keralaTier = (
@@ -649,8 +660,22 @@ export async function handlePackageEnquiry(
       includeKanyakumariTrip: data.includeKanyakumariTrip,
     });
 
-    const variantUnitPrice = matchedDeparture?.priceOverride
-      ? Number(matchedDeparture.priceOverride)
+    const departureOccupancyPrice = matchedDeparture
+      ? data.occupancyType === "FOUR_SHARING" && matchedDeparture.fourSharingPrice
+        ? Number(matchedDeparture.fourSharingPrice)
+        : data.occupancyType === "TRIPLE_SHARING" && matchedDeparture.tripleSharingPrice
+        ? Number(matchedDeparture.tripleSharingPrice)
+        : data.occupancyType === "SINGLE_OCCUPANCY" && matchedDeparture.singleOccupancyPrice
+        ? Number(matchedDeparture.singleOccupancyPrice)
+        : matchedDeparture.doubleSharingPrice
+        ? Number(matchedDeparture.doubleSharingPrice)
+        : matchedDeparture.priceOverride
+        ? Number(matchedDeparture.priceOverride)
+        : null
+      : null;
+
+    const variantUnitPrice = departureOccupancyPrice
+      ? departureOccupancyPrice
       : matchedVariant?.adultPrice
       ? Number(matchedVariant.adultPrice)
       : matchedVariant?.twinSharingPrice
@@ -659,15 +684,16 @@ export async function handlePackageEnquiry(
       ? Number(matchedVariant.startingPrice)
       : null;
 
-    const effectiveUnitPrice = data.selectedUnitPrice ?? variantUnitPrice ?? pricingResult.unitPricePerAdult;
+    const isKeralaPkg = data.packageSlug.includes("kerala");
+    const effectiveUnitPrice = variantUnitPrice ?? data.selectedUnitPrice ?? (isKeralaPkg ? pricingResult.unitPricePerAdult : null);
     const publicEst =
-      data.selectedUnitPrice || variantUnitPrice
+      effectiveUnitPrice && effectiveUnitPrice > 0
         ? calculatePublicPackagePriceEstimate({
             adultsCount: data.adultsCount,
             childrenCount: data.childrenWithBedCount + data.childrenNoBedCount,
             infantsCount: data.infantsCount,
             occupancyType: data.occupancyType || null,
-            unitAdultPrice: data.selectedUnitPrice ?? variantUnitPrice ?? null,
+            unitAdultPrice: effectiveUnitPrice,
             singleOccupancyPrice: matchedDeparture?.singleOccupancyPrice
               ? Number(matchedDeparture.singleOccupancyPrice)
               : null,
@@ -680,7 +706,10 @@ export async function handlePackageEnquiry(
     const effectiveTotalEstimate =
       publicEst && publicEst.estimatedTotal !== null
         ? publicEst.estimatedTotal
-        : pricingResult.totalEstimate;
+        : isKeralaPkg
+        ? pricingResult.totalEstimate
+        : 0;
+    const effectiveRoomsCount = publicEst?.roomsNeeded ?? data.roomsCount ?? pricingResult.roomCount;
 
     const pkgPax = data.adultsCount + data.childrenWithBedCount + data.childrenNoBedCount + data.infantsCount;
     const variantLabel = matchedVariant?.name || data.variantName || data.hotelTier;
@@ -850,15 +879,15 @@ export async function handlePackageEnquiry(
             serviceType: "PACKAGE",
             details: {
               packageName,
-              hotelTier: data.hotelTier,
+              hotelTier: matchedVariant?.hotelCategory || data.hotelTier,
               duration: durationLabel,
               travelDates: data.preferredTravelDate || undefined,
               adultsCount: data.adultsCount,
               childrenCount: (data.childrenWithBedCount || 0) + (data.childrenNoBedCount || 0),
               infantsCount: data.infantsCount,
-              roomsCount: pricingResult.roomCount,
-              vehicleType: pricingResult.matchedVehicleType || undefined,
-              totalEstimate: pricingResult.totalEstimate || undefined,
+              roomsCount: effectiveRoomsCount,
+              vehicleType: isKeralaPkg ? pricingResult.matchedVehicleType || undefined : undefined,
+              totalEstimate: effectiveTotalEstimate || undefined,
               specialRequirements: data.specialRequests,
             },
           },

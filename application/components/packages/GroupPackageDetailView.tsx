@@ -247,6 +247,18 @@ export default function GroupPackageDetailView({
   const [errorMessage, setErrorMessage] = useState('');
   const [successReference, setSuccessReference] = useState('');
 
+  const effectiveDuration = useMemo(() => {
+    if (selectedDeparture?.departureDate && selectedDeparture?.returnDate) {
+      const s = new Date(selectedDeparture.departureDate + 'T00:00:00');
+      const e = new Date(selectedDeparture.returnDate + 'T00:00:00');
+      const diffNights = Math.round((e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24));
+      if (diffNights >= 1 && diffNights <= 60) {
+        return { nights: diffNights, days: diffNights + 1 };
+      }
+    }
+    return { nights: Number(pkg.durationNights) || 6, days: Number(pkg.durationDays) || 7 };
+  }, [selectedDeparture, pkg.durationNights, pkg.durationDays]);
+
   const singleOccOptionPrice = useMemo(() => {
     const match = occupancyOptions.find((o) => o.key === 'SINGLE_OCCUPANCY');
     return match?.price ?? null;
@@ -307,7 +319,7 @@ export default function GroupPackageDetailView({
         occupancyType: occupancyOptions.length > 0 ? selectedOccupancy : undefined,
         selectedUnitPrice: priceEstimate.effectiveAdultUnitPrice ?? activeUnitPrice ?? undefined,
         enquirySource: 'GROUP_TOUR',
-        duration: `${pkg.durationNights}N/${pkg.durationDays}D`,
+        duration: `${effectiveDuration.nights}N/${effectiveDuration.days}D`,
         preferredTravelDate: selectedDeparture?.departureDate || undefined,
         preferredEndDate: selectedDeparture?.returnDate || undefined,
         adultsCount,
@@ -683,7 +695,7 @@ export default function GroupPackageDetailView({
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Clock className="w-4 h-4 text-[#24689B]" />
-              {pkg.durationNights} Nights / {pkg.durationDays} Days
+              {effectiveDuration.nights} Nights / {effectiveDuration.days} Days
             </span>
             {departureCities.length > 0 && (
               <span className="inline-flex items-center gap-1.5">
