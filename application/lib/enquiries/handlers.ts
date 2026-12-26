@@ -855,10 +855,10 @@ export async function handlePackageEnquiry(
                     packageId,
                     pricingStatus: baliQuote
                       ? baliQuote.hasChildrenRequiringQuote || baliQuote.departure.isB2BOnly
-                        ? "CUSTOM_QUOTE_REQUIRED"
-                        : "INSTANT_ESTIMATE"
+                        ? "CUSTOM_QUOTATION_REQUIRED"
+                        : "EXACT_MATCH"
                       : dbPkgLookup && !variantUnitPrice
-                      ? "CUSTOM_QUOTE_REQUIRED"
+                      ? "CUSTOM_QUOTATION_REQUIRED"
                       : pricingResult.pricingStatus,
                     preferredTravelDate: baliQuote
                       ? new Date(baliQuote.selectedDepartureDate + "T00:00:00.000Z")
