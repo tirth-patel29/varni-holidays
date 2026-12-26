@@ -3,6 +3,8 @@ import { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getPublicPackageDetailWithSimilar } from '@/lib/packages/public-catalogue';
 import GroupPackageDetailView from '@/components/packages/GroupPackageDetailView';
+import BaliPackageConfigurator from '@/components/packages/BaliPackageConfigurator';
+import { BALI_PACKAGE_SLUG } from '@/lib/pricing/bali';
 
 export const dynamic = 'force-dynamic';
 
@@ -76,7 +78,11 @@ export default async function GroupPackageDetailPage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
-      <GroupPackageDetailView pkg={pkg} similarTours={data.similarTours} />
+      {pkg.slug === BALI_PACKAGE_SLUG ? (
+        <BaliPackageConfigurator similarTours={data.similarTours} />
+      ) : (
+        <GroupPackageDetailView pkg={pkg} similarTours={data.similarTours} />
+      )}
     </>
   );
 }

@@ -13,6 +13,7 @@ import {
   TravelInsuranceEnquirySchema,
 } from "@/lib/validation/schemas";
 import { calculateKeralaPrice } from "@/lib/pricing/kerala";
+import { BALI_PACKAGE_SLUG, calculateBaliQuotation } from "@/lib/pricing/bali";
 import { findPackageBySlug } from "@/lib/quotations/catalogue";
 import { calculatePublicPackagePriceEstimate } from "@/lib/packages/public-pricing";
 import { sendEnquiryConfirmationEmail, EnquiryConfirmationParams } from "@/lib/integrations/email-service";
@@ -685,9 +686,30 @@ export async function handlePackageEnquiry(
       : null;
 
     const isKeralaPkg = data.packageSlug.includes("kerala");
-    const effectiveUnitPrice = variantUnitPrice ?? data.selectedUnitPrice ?? (isKeralaPkg ? pricingResult.unitPricePerAdult : null);
+    const isBaliPkg =
+      data.packageSlug === BALI_PACKAGE_SLUG ||
+      Boolean(data.baliPackageId || data.baliOptionId);
+
+    const baliQuote = isBaliPkg
+      ? calculateBaliQuotation({
+          packageId: data.baliPackageId,
+          hotelOptionId: data.baliOptionId || data.variantId,
+          departureDate: data.preferredTravelDate,
+          adultsCount: data.adultsCount,
+          childrenCount: data.childrenWithBedCount + data.childrenNoBedCount,
+          roomsCount: data.roomsCount,
+        })
+      : null;
+
+    if (baliQuote) {
+      durationLabel = baliQuote.departure.durationCode;
+    }
+
+    const effectiveUnitPrice = baliQuote
+      ? baliQuote.pricePerPersonInr
+      : variantUnitPrice ?? data.selectedUnitPrice ?? (isKeralaPkg ? pricingResult.unitPricePerAdult : null);
     const publicEst =
-      effectiveUnitPrice && effectiveUnitPrice > 0
+      !baliQuote && effectiveUnitPrice && effectiveUnitPrice > 0
         ? calculatePublicPackagePriceEstimate({
             adultsCount: data.adultsCount,
             childrenCount: data.childrenWithBedCount + data.childrenNoBedCount,
@@ -703,19 +725,31 @@ export async function handlePackageEnquiry(
           })
         : null;
 
-    const effectiveTotalEstimate =
-      publicEst && publicEst.estimatedTotal !== null
-        ? publicEst.estimatedTotal
-        : isKeralaPkg
-        ? pricingResult.totalEstimate
-        : 0;
-    const effectiveRoomsCount = publicEst?.roomsNeeded ?? data.roomsCount ?? pricingResult.roomCount;
+    const effectiveTotalEstimate = baliQuote
+      ? baliQuote.estimatedTotalInr
+      : publicEst && publicEst.estimatedTotal !== null
+      ? publicEst.estimatedTotal
+      : isKeralaPkg
+      ? pricingResult.totalEstimate
+      : 0;
+    const effectiveRoomsCount = baliQuote
+      ? baliQuote.roomsCount
+      : publicEst?.roomsNeeded ?? data.roomsCount ?? pricingResult.roomCount;
 
     const pkgPax = data.adultsCount + data.childrenWithBedCount + data.childrenNoBedCount + data.infantsCount;
-    const variantLabel = matchedVariant?.name || data.variantName || data.hotelTier;
+    const variantLabel = baliQuote
+      ? `${baliQuote.departure.title} | ${baliQuote.hotelOption.name}`
+      : matchedVariant?.name || data.variantName || data.hotelTier;
     const occupancyLabel = data.occupancyType ? ` | Occupancy: ${data.occupancyType.replace('_', ' ')}` : '';
-    const depCityLabel = data.departureCity ? ` | From: ${data.departureCity}` : '';
-    const description = `Package: ${packageName} (${variantLabel})${depCityLabel}${data.departureLabel ? ` | Departure: ${data.departureLabel}` : ""}${occupancyLabel}${data.specialRequests ? ` | Remarks: ${data.specialRequests}` : ""}`;
+    const depCityLabel = baliQuote
+      ? ` | From: ${baliQuote.departure.departureCity} | Airline: ${baliQuote.departure.airline}`
+      : data.departureCity
+      ? ` | From: ${data.departureCity}`
+      : '';
+    const baliHotelsSummary = baliQuote
+      ? ` | Hotels: ${baliQuote.hotelOption.kutaStay.nights}N Kuta (${baliQuote.hotelOption.kutaStay.hotelName} - ${baliQuote.hotelOption.kutaStay.roomCategory}) + ${baliQuote.hotelOption.secondStay.nights}N ${baliQuote.hotelOption.secondLocation} (${baliQuote.hotelOption.secondStay.hotelName} - ${baliQuote.hotelOption.secondStay.roomCategory})`
+      : '';
+    const description = `Package: ${packageName} (${variantLabel})${depCityLabel}${baliQuote ? ` | Departure: ${baliQuote.selectedDepartureDateDisplay}` : data.departureLabel ? ` | Departure: ${data.departureLabel}` : ""}${baliHotelsSummary}${occupancyLabel}${data.specialRequests ? ` | Remarks: ${data.specialRequests}` : ""}`;
 
     let result;
     try {
@@ -787,26 +821,48 @@ export async function handlePackageEnquiry(
               ? {
                   create: {
                     packageId,
-                    pricingStatus: dbPkgLookup && !variantUnitPrice ? "CUSTOM_QUOTE_REQUIRED" : pricingResult.pricingStatus,
-                    preferredTravelDate: data.preferredTravelDate ? new Date(data.preferredTravelDate) : null,
+                    pricingStatus: baliQuote
+                      ? baliQuote.hasChildrenRequiringQuote || baliQuote.departure.isB2BOnly
+                        ? "CUSTOM_QUOTE_REQUIRED"
+                        : "INSTANT_ESTIMATE"
+                      : dbPkgLookup && !variantUnitPrice
+                      ? "CUSTOM_QUOTE_REQUIRED"
+                      : pricingResult.pricingStatus,
+                    preferredTravelDate: baliQuote
+                      ? new Date(baliQuote.selectedDepartureDate)
+                      : data.preferredTravelDate
+                      ? new Date(data.preferredTravelDate)
+                      : null,
                     preferredEndDate: data.preferredEndDate ? new Date(data.preferredEndDate) : null,
-                    preferredHotelCategory: data.preferredHotelCategory || matchedVariant?.hotelCategory || null,
+                    preferredHotelCategory: baliQuote
+                      ? `${baliQuote.hotelOption.optionCode}: ${baliQuote.hotelOption.kutaStay.hotelName} + ${baliQuote.hotelOption.secondStay.hotelName}`
+                      : data.preferredHotelCategory || matchedVariant?.hotelCategory || null,
                     adultsCount: data.adultsCount,
                     childrenWithBedCount: data.childrenWithBedCount,
                     childrenNoBedCount: data.childrenNoBedCount,
                     infantsCount: data.infantsCount,
                     childAges: data.childAges || [],
-                    roomsCount: data.roomsCount || pricingResult.roomCount,
-                    vehicleType: data.preferredTransport || pricingResult.matchedVehicleType,
+                    roomsCount: effectiveRoomsCount,
+                    vehicleType: baliQuote
+                      ? baliQuote.departure.airline
+                      : data.preferredTransport || pricingResult.matchedVehicleType,
                     quotedUnitPriceInr: effectiveUnitPrice,
                     quotedTotalPriceInr: effectiveTotalEstimate,
                     currency: "INR",
-                    rateBasis: matchedVariant ? `Variant: ${matchedVariant.name}` : pricingResult.rateBasis,
-                    priceSnapshotJson: JSON.parse(JSON.stringify(pricingResult)),
+                    rateBasis: baliQuote
+                      ? `Bali ${baliQuote.departure.id} / ${baliQuote.hotelOption.id}`
+                      : matchedVariant
+                      ? `Variant: ${matchedVariant.name}`
+                      : pricingResult.rateBasis,
+                    priceSnapshotJson: JSON.parse(JSON.stringify(baliQuote || pricingResult)),
                     variantId: matchedVariant?.id || null,
-                    variantName: matchedVariant?.name || data.variantName || null,
+                    variantName: baliQuote
+                      ? baliQuote.hotelOption.name
+                      : matchedVariant?.name || data.variantName || null,
                     departureId: matchedDeparture?.id || null,
-                    departureCity: data.departureCity || null,
+                    departureCity: baliQuote
+                      ? baliQuote.departure.departureCity
+                      : data.departureCity || null,
                     occupancyType: data.occupancyType || null,
                     enquirySource: data.enquirySource || "PACKAGE_PAGE",
                     packageNameSnapshot: data.packageNameSnapshot || packageName,
@@ -863,7 +919,9 @@ export async function handlePackageEnquiry(
           stage: "NEW",
           priority: "HIGH",
           assignedEmployee: "Unassigned",
-          notes: `Tier: ${data.hotelTier} | Pax: ${pkgPax}`,
+          notes: baliQuote
+            ? `${baliQuote.departure.title} | ${baliQuote.hotelOption.optionCode} | ${baliQuote.selectedDepartureDateDisplay} | Pax: ${pkgPax}`
+            : `Tier: ${data.hotelTier} | Pax: ${pkgPax}`,
         },
         "PACKAGE"
       ),
@@ -879,14 +937,22 @@ export async function handlePackageEnquiry(
             serviceType: "PACKAGE",
             details: {
               packageName,
-              hotelTier: matchedVariant?.hotelCategory || data.hotelTier,
+              hotelTier: baliQuote
+                ? `${baliQuote.hotelOption.name} (${baliQuote.hotelOption.floatingBreakfastLabel})`
+                : matchedVariant?.hotelCategory || data.hotelTier,
               duration: durationLabel,
-              travelDates: data.preferredTravelDate || undefined,
+              travelDates: baliQuote
+                ? baliQuote.selectedDepartureDateDisplay
+                : data.preferredTravelDate || undefined,
               adultsCount: data.adultsCount,
               childrenCount: (data.childrenWithBedCount || 0) + (data.childrenNoBedCount || 0),
               infantsCount: data.infantsCount,
               roomsCount: effectiveRoomsCount,
-              vehicleType: isKeralaPkg ? pricingResult.matchedVehicleType || undefined : undefined,
+              vehicleType: baliQuote
+                ? baliQuote.departure.airline
+                : isKeralaPkg
+                ? pricingResult.matchedVehicleType || undefined
+                : undefined,
               totalEstimate: effectiveTotalEstimate || undefined,
               specialRequirements: data.specialRequests,
             },

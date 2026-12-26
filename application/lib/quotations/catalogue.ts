@@ -8,6 +8,8 @@
  * Quotation pricing edits MUST NEVER alter these base catalogue records.
  */
 
+import { BALI_DEPARTURES } from '@/lib/pricing/bali';
+
 export interface TourPackageCatalogueItem {
   id: string;
   slug: string;
@@ -469,58 +471,24 @@ export const TOUR_PACKAGES_CATALOGUE: TourPackageCatalogueItem[] = [
       'Return airfare across all 5 packages is non-refundable.',
       'Complimentary floating breakfast applies specifically at the villa; confirm eligibility for Deluxe Room options.',
     ],
-    packageOptions: [
-      {
-        id: 'bali-mar-6n-opt1',
-        name: 'Mar 17 (6N/7D) — Golden Tulip + Royal Tulip Deluxe (VJ)',
-        code: 'PKG4-OPT1',
-        startingPriceInr: 59999,
-        hotelCategory: '4-Star Deluxe',
-        mealPlan: 'Daily Breakfast',
+    packageOptions: BALI_DEPARTURES.flatMap((dep) =>
+      dep.hotelOptions.map((opt) => ({
+        id: opt.id,
+        name: `${dep.departureDatesDisplay} (${dep.durationCode}, ${dep.airlineCode}${dep.isB2BOnly ? ' B2B' : ''}) — ${opt.name}`,
+        code: opt.optionCode,
+        startingPriceInr: opt.pricePerPersonInr,
+        hotelCategory: opt.hasPrivatePoolVilla ? '1BR Private Pool Villa' : '4-Star Deluxe',
+        mealPlan:
+          opt.floatingBreakfastStatus === 'INCLUDED'
+            ? 'Daily Breakfast + 1 Floating Breakfast'
+            : 'Daily Breakfast',
         transportType: 'Private Transfers',
-        hotelNames: ['4N Golden Tulip Kuta (Deluxe)', '2N Royal Tulip Jimbaran (Deluxe)'],
-      },
-      {
-        id: 'bali-mar-6n-opt2',
-        name: 'Mar 17 (6N/7D) — Golden Tulip + Royal Tulip 1BR Pool Villa (VJ)',
-        code: 'PKG4-OPT2',
-        startingPriceInr: 64799,
-        hotelCategory: '1BR Private Pool Villa',
-        mealPlan: 'Breakfast + Floating Breakfast',
-        transportType: 'Private Transfers',
-        hotelNames: ['4N Golden Tulip Kuta (Deluxe)', '2N Royal Tulip Jimbaran (1BR Pvt Pool Villa)'],
-      },
-      {
-        id: 'bali-mar-7n-opt1',
-        name: 'Mar 22 & 24 (7N/8D) — Golden Tulip + Royal Tulip + Nusa Penida (VJ)',
-        code: 'PKG5-OPT1',
-        startingPriceInr: 70799,
-        hotelCategory: '4-Star Deluxe',
-        mealPlan: 'Daily Breakfast + Nusa Penida Snack Lunch',
-        transportType: 'Private Transfers',
-        hotelNames: ['4N Golden Tulip Kuta (Deluxe)', '3N Royal Tulip Jimbaran (Deluxe)'],
-      },
-      {
-        id: 'bali-jan-6n-opt1',
-        name: 'Jan 11/16/24 (6N/7D) — Golden Tulip + Royal Tulip 1BR Pool Villa (VJ)',
-        code: 'PKG1-OPT1',
-        startingPriceInr: 75599,
-        hotelCategory: '1BR Private Pool Villa',
-        mealPlan: 'Breakfast + Floating Breakfast',
-        transportType: 'Private Transfers',
-        hotelNames: ['4N Golden Tulip Kuta (Deluxe)', '2N Royal Tulip Jimbaran (1BR Pvt Pool Villa)'],
-      },
-      {
-        id: 'bali-feb-6n-sq',
-        name: 'Feb 24 (6N/7D) — Singapore Airlines SQ + Nusa Penida',
-        code: 'PKG3-OPT1',
-        startingPriceInr: 78300,
-        hotelCategory: '1BR Private Pool Villa',
-        mealPlan: 'Breakfast + Nusa Penida Set Lunch',
-        transportType: 'Private Transfers',
-        hotelNames: ['4N Anathera Resort Kuta', '2N Samakhya / Temuku Villas Ubud (1BR Pool Villa)'],
-      },
-    ],
+        hotelNames: [
+          `${opt.kutaStay.nights}N Kuta: ${opt.kutaStay.hotelName} (${opt.kutaStay.roomCategory})`,
+          `${opt.secondStay.nights}N ${opt.secondLocation}: ${opt.secondStay.hotelName} (${opt.secondStay.roomCategory})`,
+        ],
+      }))
+    ),
     accommodations: [
       { hotelName: 'Golden Tulip / Anathera Resort Kuta (Deluxe)', destination: 'Kuta, Bali', nightsCount: 4, mealPlan: 'Breakfast' },
       { hotelName: 'Royal Tulip Jimbaran / Kampung Villa Ubud (1BR Pool Villa)', destination: 'Jimbaran / Ubud, Bali', nightsCount: 2, mealPlan: 'Breakfast + 1 Floating Breakfast' },
