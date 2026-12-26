@@ -22,6 +22,14 @@ export const ALL_LEADS_HEADERS = [
   'Last Contacted Date',
   'Next Follow-Up',
   'Updated Timestamp',
+  'Package ID',
+  'Departure Date',
+  'Hotel Option',
+  'Selected Hotels',
+  'Adults',
+  'Children',
+  'Price Per Person (INR)',
+  'Estimated Total (INR)',
 ];
 
 export const QUOTATIONS_HEADERS = [
@@ -160,6 +168,7 @@ export class GoogleSheetsSyncEngine {
         include: {
           customer: true,
           assignedTo: true,
+          packageDetail: true,
           followUps: {
             where: { status: 'PENDING' },
             orderBy: { dueDate: 'asc' },
@@ -209,6 +218,14 @@ export class GoogleSheetsSyncEngine {
       lastContactedDate: l.updatedAt.toISOString(),
       nextFollowUp: l.followUps?.[0]?.dueDate ? l.followUps[0].dueDate.toISOString() : '',
       updatedAt: l.updatedAt.toISOString(),
+      packageId: (l.packageDetail?.priceSnapshotJson as any)?.packageId || '',
+      departureDate: l.packageDetail?.preferredTravelDate ? l.packageDetail.preferredTravelDate.toISOString().split('T')[0] : '',
+      hotelOption: l.packageDetail?.variantName || '',
+      selectedHotels: l.packageDetail?.preferredHotelCategory || '',
+      adultsCount: l.packageDetail?.adultsCount ?? '',
+      childrenCount: l.packageDetail ? (l.packageDetail.childrenWithBedCount + l.packageDetail.childrenNoBedCount) : '',
+      pricePerPerson: l.packageDetail?.quotedUnitPriceInr ? Number(l.packageDetail.quotedUnitPriceInr) : '',
+      estimatedTotal: l.packageDetail?.quotedTotalPriceInr ? Number(l.packageDetail.quotedTotalPriceInr) : '',
     }));
 
     const formattedQuotations = quotations.map((q) => ({
@@ -263,6 +280,14 @@ export class GoogleSheetsSyncEngine {
         row.lastContactedDate,
         row.nextFollowUp,
         row.updatedAt,
+        row.packageId,
+        row.departureDate,
+        row.hotelOption,
+        row.selectedHotels,
+        row.adultsCount,
+        row.childrenCount,
+        row.pricePerPerson,
+        row.estimatedTotal,
       ]),
     ];
 
@@ -763,6 +788,14 @@ export class GoogleSheetsSyncEngine {
     priority?: string | null;
     assignedEmployee?: string | null;
     notes?: string | null;
+    packageId?: string | null;
+    departureDate?: string | null;
+    hotelOption?: string | null;
+    selectedHotels?: string | null;
+    adultsCount?: number | null;
+    childrenCount?: number | null;
+    pricePerPerson?: number | null;
+    estimatedTotal?: number | null;
   }): Promise<{ success: boolean; error?: string }> {
     try {
       const config = crmRepo.getGoogleSheetsConfig();
@@ -788,6 +821,14 @@ export class GoogleSheetsSyncEngine {
         submittedAtFormatted,
         'None Scheduled',
         data.notes || '',
+        data.packageId || '',
+        data.departureDate || '',
+        data.hotelOption || '',
+        data.selectedHotels || '',
+        data.adultsCount ?? '',
+        data.childrenCount ?? '',
+        data.pricePerPerson ?? '',
+        data.estimatedTotal ?? '',
       ];
 
       let synced = false;

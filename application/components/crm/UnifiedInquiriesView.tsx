@@ -103,6 +103,8 @@ export default function UnifiedInquiriesView({
   const [serviceType, setServiceType] = useState('ALL');
   const [stage, setStage] = useState('ALL');
   const [assignedUserId, setAssignedUserId] = useState('ALL');
+  const [baliPackageNumber, setBaliPackageNumber] = useState('ALL');
+  const [departureDate, setDepartureDate] = useState('');
   const [sortBy, setSortBy] = useState<'updatedAt' | 'createdAt' | 'travelStartDate' | 'stage'>('updatedAt');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [page, setPage] = useState(1);
@@ -118,7 +120,7 @@ export default function UnifiedInquiriesView({
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initialQuerySignature = initialData
-    ? `1|20||${defaultSource}|ALL|ALL|ALL|updatedAt|desc`
+    ? `1|20||${defaultSource}|ALL|ALL|ALL|ALL||updatedAt|desc`
     : null;
   const lastLoadedSignatureRef = useRef<string | null>(initialQuerySignature);
 
@@ -139,7 +141,7 @@ export default function UnifiedInquiriesView({
 
   const fetchInquiries = useCallback(
     async (isManualRefresh = false) => {
-      const signature = `${page}|${pageSize}|${search}|${source}|${serviceType}|${stage}|${assignedUserId}|${sortBy}|${sortDir}`;
+      const signature = `${page}|${pageSize}|${search}|${source}|${serviceType}|${stage}|${assignedUserId}|${baliPackageNumber}|${departureDate}|${sortBy}|${sortDir}`;
       if (!isManualRefresh && lastLoadedSignatureRef.current === signature) {
         setLoading(false);
         return;
@@ -161,6 +163,8 @@ export default function UnifiedInquiriesView({
           serviceType,
           stage,
           assignedUserId,
+          baliPackageNumber,
+          departureDate: departureDate || undefined,
           sortBy,
           sortDir,
         });
@@ -180,7 +184,7 @@ export default function UnifiedInquiriesView({
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [page, pageSize, search, source, serviceType, stage, assignedUserId, sortBy, sortDir]
+    [page, pageSize, search, source, serviceType, stage, assignedUserId, baliPackageNumber, departureDate, sortBy, sortDir]
   );
 
   useEffect(() => {
@@ -362,6 +366,49 @@ export default function UnifiedInquiriesView({
             </option>
           ))}
         </select>
+
+        <select
+          aria-label="Filter by Bali Package"
+          value={baliPackageNumber}
+          onChange={(e) => {
+            setBaliPackageNumber(e.target.value);
+            setPage(1);
+          }}
+          className="h-8 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-700 focus:outline-none"
+        >
+          <option value="ALL">All Bali Packages</option>
+          <option value="1">Bali Pkg 1 (Jan 2027 • 6N/7D)</option>
+          <option value="2">Bali Pkg 2 (Feb B2B • 7N/8D)</option>
+          <option value="3">Bali Pkg 3 (Feb SQ • 6N/7D)</option>
+          <option value="4">Bali Pkg 4 (Mar • 6N/7D)</option>
+          <option value="5">Bali Pkg 5 (Mar • 7N/8D)</option>
+        </select>
+
+        <div className="flex items-center gap-1">
+          <input
+            type="date"
+            aria-label="Filter by Departure Date"
+            value={departureDate}
+            onChange={(e) => {
+              setDepartureDate(e.target.value);
+              setPage(1);
+            }}
+            className="h-8 w-full px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-700 focus:outline-none"
+            title="Filter by Departure Date"
+          />
+          {departureDate && (
+            <button
+              type="button"
+              onClick={() => {
+                setDepartureDate('');
+                setPage(1);
+              }}
+              className="h-8 px-2 text-[10px] font-semibold bg-slate-100 border border-[#E5E8ED] text-slate-600 hover:bg-slate-200"
+            >
+              Clear
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Inquiries Table (8 Scannable Composite Columns) */}
@@ -404,7 +451,7 @@ export default function UnifiedInquiriesView({
               <tr>
                 <td colSpan={8} className="py-10 text-center text-slate-500 space-y-2.5">
                   <p>No inquiries matched the selected filters.</p>
-                  {(searchInput || source !== defaultSource || serviceType !== 'ALL' || stage !== 'ALL' || assignedUserId !== 'ALL') && (
+                  {(searchInput || source !== defaultSource || serviceType !== 'ALL' || stage !== 'ALL' || assignedUserId !== 'ALL' || baliPackageNumber !== 'ALL' || departureDate) && (
                     <button
                       type="button"
                       onClick={() => {
@@ -414,6 +461,8 @@ export default function UnifiedInquiriesView({
                         setServiceType('ALL');
                         setStage('ALL');
                         setAssignedUserId('ALL');
+                        setBaliPackageNumber('ALL');
+                        setDepartureDate('');
                         setPage(1);
                       }}
                       className="px-3 py-1.5 bg-[#002037] hover:bg-[#24689B] text-white text-xs font-semibold transition-colors"
@@ -468,6 +517,14 @@ export default function UnifiedInquiriesView({
                         <MapPin size={11} className="text-slate-400 shrink-0" />
                         <span className="truncate">{resolveRouteOrDestination(item)}</span>
                       </div>
+                      {item.packageDetail?.rateBasis?.startsWith('Bali ') && (
+                        <div className="text-[10px] text-[#0F766E] font-semibold truncate mt-0.5">
+                          {item.packageDetail.packageNameSnapshot || item.packageDetail.variantName}
+                          {item.packageDetail.quotedUnitPriceInr
+                            ? ` · ₹${Number(item.packageDetail.quotedUnitPriceInr).toLocaleString('en-IN')}/pp`
+                            : ''}
+                        </div>
+                      )}
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap text-slate-700">
                       <div className="inline-flex items-center gap-1">

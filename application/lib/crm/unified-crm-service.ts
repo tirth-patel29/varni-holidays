@@ -2708,6 +2708,8 @@ export interface UnifiedInquiriesQuery {
   serviceType?: string;
   stage?: string;
   assignedUserId?: string;
+  baliPackageNumber?: string;
+  departureDate?: string;
   sortBy?: 'createdAt' | 'updatedAt' | 'travelStartDate' | 'stage';
   sortDir?: 'asc' | 'desc';
 }
@@ -2738,6 +2740,26 @@ export async function getUnifiedInquiriesPaginated(
     where.assignedUserId = null;
   } else if (params.assignedUserId && params.assignedUserId !== 'ALL') {
     where.assignedUserId = params.assignedUserId;
+  }
+
+  if (params.baliPackageNumber && params.baliPackageNumber !== 'ALL') {
+    const pkgNum = params.baliPackageNumber.trim();
+    where.packageDetail = {
+      rateBasis: { startsWith: `Bali bali-pkg-${pkgNum}` },
+    };
+  }
+
+  if (params.departureDate && /^\d{4}-\d{2}-\d{2}$/.test(params.departureDate.trim())) {
+    const start = new Date(`${params.departureDate.trim()}T00:00:00.000Z`);
+    const end = new Date(start);
+    end.setUTCDate(end.getUTCDate() + 1);
+    const dateFilter: Prisma.LeadWhereInput = {
+      OR: [
+        { travelStartDate: { gte: start, lt: end } },
+        { packageDetail: { preferredTravelDate: { gte: start, lt: end } } },
+      ],
+    };
+    where.AND = [...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []), dateFilter];
   }
 
   if (params.source && params.source !== 'ALL') {
@@ -2804,6 +2826,21 @@ export async function getUnifiedInquiriesPaginated(
         },
         assignedTo: {
           select: { id: true, fullName: true },
+        },
+        packageDetail: {
+          select: {
+            packageNameSnapshot: true,
+            variantName: true,
+            rateBasis: true,
+            quotedUnitPriceInr: true,
+            quotedTotalPriceInr: true,
+            preferredTravelDate: true,
+            adultsCount: true,
+            childrenWithBedCount: true,
+            roomsCount: true,
+            vehicleType: true,
+            package: { select: { title: true, slug: true } },
+          },
         },
       },
       orderBy,

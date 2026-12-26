@@ -751,6 +751,14 @@ export async function handlePackageEnquiry(
       : '';
     const description = `Package: ${packageName} (${variantLabel})${depCityLabel}${baliQuote ? ` | Departure: ${baliQuote.selectedDepartureDateDisplay}` : data.departureLabel ? ` | Departure: ${data.departureLabel}` : ""}${baliHotelsSummary}${occupancyLabel}${data.specialRequests ? ` | Remarks: ${data.specialRequests}` : ""}`;
 
+    const baliReturnDate = baliQuote
+      ? (() => {
+          const d = new Date(baliQuote.selectedDepartureDate + "T00:00:00.000Z");
+          d.setUTCDate(d.getUTCDate() + baliQuote.departure.durationNights);
+          return d;
+        })()
+      : null;
+
     let result;
     try {
       result = await persistCustomerAndLeadAtomic({
@@ -812,9 +820,20 @@ export async function handlePackageEnquiry(
             customerId,
             assignedUserId: assignedStaffId,
             title: packageName,
+            origin: baliQuote ? "AMD" : null,
             destination: destinationLabel,
-            travelStartDate: data.preferredTravelDate ? new Date(data.preferredTravelDate) : null,
-            travelEndDate: data.preferredEndDate ? new Date(data.preferredEndDate) : null,
+            travelStartDate: baliQuote
+              ? new Date(baliQuote.selectedDepartureDate + "T00:00:00.000Z")
+              : data.preferredTravelDate
+              ? new Date(data.preferredTravelDate)
+              : null,
+            travelEndDate: baliReturnDate
+              ? baliReturnDate
+              : data.preferredEndDate
+              ? new Date(data.preferredEndDate)
+              : null,
+            expectedValueInr: baliQuote ? effectiveTotalEstimate : null,
+            estimatedBudgetInr: baliQuote ? effectiveTotalEstimate : null,
             passengerCount: pkgPax,
             description,
             packageDetail: packageId
@@ -829,11 +848,15 @@ export async function handlePackageEnquiry(
                       ? "CUSTOM_QUOTE_REQUIRED"
                       : pricingResult.pricingStatus,
                     preferredTravelDate: baliQuote
-                      ? new Date(baliQuote.selectedDepartureDate)
+                      ? new Date(baliQuote.selectedDepartureDate + "T00:00:00.000Z")
                       : data.preferredTravelDate
                       ? new Date(data.preferredTravelDate)
                       : null,
-                    preferredEndDate: data.preferredEndDate ? new Date(data.preferredEndDate) : null,
+                    preferredEndDate: baliReturnDate
+                      ? baliReturnDate
+                      : data.preferredEndDate
+                      ? new Date(data.preferredEndDate)
+                      : null,
                     preferredHotelCategory: baliQuote
                       ? `${baliQuote.hotelOption.optionCode}: ${baliQuote.hotelOption.kutaStay.hotelName} + ${baliQuote.hotelOption.secondStay.hotelName}`
                       : data.preferredHotelCategory || matchedVariant?.hotelCategory || null,
@@ -854,7 +877,19 @@ export async function handlePackageEnquiry(
                       : matchedVariant
                       ? `Variant: ${matchedVariant.name}`
                       : pricingResult.rateBasis,
-                    priceSnapshotJson: JSON.parse(JSON.stringify(baliQuote || pricingResult)),
+                    priceSnapshotJson: JSON.parse(
+                      JSON.stringify(
+                        baliQuote
+                          ? {
+                              ...baliQuote,
+                              additionalChargesInr: 0,
+                              currency: "INR",
+                              enquiryTimestamp: new Date().toISOString(),
+                              enquirySource: data.enquirySource || "GROUP_TOUR",
+                            }
+                          : pricingResult
+                      )
+                    ),
                     variantId: matchedVariant?.id || null,
                     variantName: baliQuote
                       ? baliQuote.hotelOption.name
@@ -915,13 +950,25 @@ export async function handlePackageEnquiry(
           email: data.email || null,
           serviceCategory: "PACKAGE",
           destinationOrPackage: packageName,
-          travelDate: data.preferredTravelDate || "Flexible",
+          travelDate: baliQuote
+            ? baliQuote.selectedDepartureDateDisplay
+            : data.preferredTravelDate || "Flexible",
           stage: "NEW",
           priority: "HIGH",
           assignedEmployee: "Unassigned",
           notes: baliQuote
             ? `${baliQuote.departure.title} | ${baliQuote.hotelOption.optionCode} | ${baliQuote.selectedDepartureDateDisplay} | Pax: ${pkgPax}`
             : `Tier: ${data.hotelTier} | Pax: ${pkgPax}`,
+          packageId: baliQuote ? baliQuote.departure.id : undefined,
+          departureDate: baliQuote ? baliQuote.selectedDepartureDate : undefined,
+          hotelOption: baliQuote ? `Option ${baliQuote.hotelOption.optionNumber} (${baliQuote.hotelOption.optionCode})` : undefined,
+          selectedHotels: baliQuote
+            ? `${baliQuote.hotelOption.kutaStay.nights}N Kuta: ${baliQuote.hotelOption.kutaStay.hotelName} (${baliQuote.hotelOption.kutaStay.roomCategory}) + ${baliQuote.hotelOption.secondStay.nights}N ${baliQuote.hotelOption.secondLocation}: ${baliQuote.hotelOption.secondStay.hotelName} (${baliQuote.hotelOption.secondStay.roomCategory})`
+            : undefined,
+          adultsCount: baliQuote ? baliQuote.adultsCount : data.adultsCount,
+          childrenCount: baliQuote ? baliQuote.childrenCount : (data.childrenWithBedCount || 0) + (data.childrenNoBedCount || 0),
+          pricePerPerson: baliQuote ? baliQuote.pricePerPersonInr : effectiveUnitPrice || undefined,
+          estimatedTotal: baliQuote ? baliQuote.estimatedTotalInr : effectiveTotalEstimate || undefined,
         },
         "PACKAGE"
       ),

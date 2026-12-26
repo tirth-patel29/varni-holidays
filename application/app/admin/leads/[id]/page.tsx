@@ -544,6 +544,147 @@ export default function AdminLeadDetailPage() {
             )}
           </div>
 
+          {/* Dedicated Bali Package Configuration Tracking Panel */}
+          {(() => {
+            const pd = dossier.packageDetail;
+            const snap = pd?.priceSnapshotJson as any;
+            const isBali =
+              pd?.rateBasis?.startsWith('Bali ') ||
+              snap?.packageSlug === 'bali-air-inclusive-group-tour';
+            if (!isBali || !pd) return null;
+
+            const dep = snap?.departure || {};
+            const opt = snap?.hotelOption || {};
+            const kuta = opt?.kutaStay || {};
+            const second = opt?.secondStay || {};
+            const unitPrice = Number(pd.quotedUnitPriceInr ?? snap?.pricePerPersonInr ?? 0);
+            const totalEst = Number(pd.quotedTotalPriceInr ?? snap?.estimatedTotalInr ?? 0);
+            const additionalCharges = Number(snap?.additionalChargesInr ?? 0);
+            const childrenTotal = (pd.childrenWithBedCount || 0) + (pd.childrenNoBedCount || 0);
+
+            return (
+              <div className="bg-white border-2 border-[#0F766E]/40 p-4 space-y-3 shadow-xs">
+                <div className="flex items-center justify-between border-b border-[#E5E8ED] pb-2">
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-[#0F766E]">
+                    Bali Package Configuration
+                  </h2>
+                  <span className="px-2 py-0.5 text-[10px] font-bold bg-[#E6F4F1] text-[#0F766E]">
+                    {dep.id || pd.rateBasis}
+                  </span>
+                </div>
+
+                {/* Customer Information */}
+                <div className="bg-[#F8FAFC] border border-[#E5E8ED] p-2.5 text-xs space-y-1">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Customer Information
+                  </div>
+                  <div className="font-semibold text-slate-900">
+                    {dossier.contactName || customer?.fullName || 'Unknown'}
+                  </div>
+                  <div className="text-slate-600">
+                    {dossier.contactEmail || customer?.email || 'No email'} ·{' '}
+                    {dossier.contactPhone || (customer ? `${customer.phoneCountryCode} ${customer.phoneNumber}` : '—')}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Enquiry Date: {dossier.createdAt ? formatDateIn(dossier.createdAt) : '—'}
+                  </div>
+                </div>
+
+                {/* Selected Package */}
+                <div className="text-xs space-y-1">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#153650]">
+                    Selected Package
+                  </div>
+                  <div className="font-bold text-slate-900">
+                    {dep.title || pd.packageNameSnapshot || 'Bali Air-Inclusive Group Series'}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px] text-slate-700 pt-1">
+                    <div>
+                      <span className="text-slate-400 block">Departure</span>
+                      <span className="font-semibold">
+                        {snap?.selectedDepartureDateDisplay || (pd.preferredTravelDate ? formatDateIn(pd.preferredTravelDate) : '—')}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">Duration</span>
+                      <span className="font-semibold">{dep.durationLabel || '—'}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">Airline</span>
+                      <span className="font-semibold">{dep.airline || pd.vehicleType || '—'}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">Route</span>
+                      <span className="font-semibold">{dep.sector || 'AMD → Bali → AMD'}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Hotel Configuration */}
+                <div className="pt-2 border-t border-[#E5E8ED] text-xs space-y-1">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#153650]">
+                    Hotel Configuration {opt.optionNumber ? `— Option ${opt.optionNumber}` : ''}
+                  </div>
+                  {kuta.hotelName ? (
+                    <div className="space-y-1 text-[11px] text-slate-700">
+                      <p>
+                        <strong>{kuta.nights || 4}N Kuta:</strong> {kuta.hotelName} ({kuta.roomCategory})
+                      </p>
+                      <p>
+                        <strong>{second.nights || 2}N {opt.secondLocation || second.location}:</strong>{' '}
+                        {second.hotelName} ({second.roomCategory})
+                      </p>
+                      <p className="text-slate-600">
+                        Pool Villa: <strong>{opt.hasPrivatePoolVilla ? 'Yes' : 'No'}</strong> · Floating Breakfast:{' '}
+                        <strong>{opt.floatingBreakfastLabel || opt.floatingBreakfastStatus || '—'}</strong>
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-slate-700">{pd.preferredHotelCategory || pd.variantName}</p>
+                  )}
+                </div>
+
+                {/* Traveller Configuration */}
+                <div className="pt-2 border-t border-[#E5E8ED] text-xs space-y-1">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#153650]">
+                    Traveller Configuration
+                  </div>
+                  <div className="text-[11px] text-slate-700 font-medium">
+                    {pd.adultsCount} Adults · {childrenTotal} Children · {pd.roomsCount} Room(s)
+                  </div>
+                  {pd.specialRequests && (
+                    <div className="text-[11px] text-slate-600 bg-amber-50/70 border border-amber-200/70 p-2">
+                      <strong>Requirements:</strong> {pd.specialRequests}
+                    </div>
+                  )}
+                </div>
+
+                {/* Price Breakdown */}
+                <div className="pt-2 border-t border-[#E5E8ED] text-xs space-y-1">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#153650]">
+                    Price Breakdown ({pd.currency || 'INR'})
+                  </div>
+                  <div className="flex justify-between text-[11px] text-slate-700">
+                    <span>Price Per Person</span>
+                    <span className="font-mono font-semibold">{formatInr(unitPrice)}</span>
+                  </div>
+                  <div className="flex justify-between text-[11px] text-slate-700">
+                    <span>Adult Total ({pd.adultsCount} × {formatInr(unitPrice)})</span>
+                    <span className="font-mono font-semibold">{formatInr(unitPrice * pd.adultsCount)}</span>
+                  </div>
+                  <div className="flex justify-between text-[11px] text-slate-700">
+                    <span>Confirmed Additional Charges</span>
+                    <span className="font-mono font-semibold">{formatInr(additionalCharges)}</span>
+                  </div>
+                  <div className="flex justify-between text-xs font-bold text-[#0F766E] pt-1 border-t border-slate-100">
+                    <span>Estimated Total</span>
+                    <span className="font-mono">{formatInr(totalEst)}</span>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* 10 & 11. Booking & Payment Summary */}
           <div className="bg-white border border-[#E5E8ED] p-4 space-y-2.5">
             <h2 className="text-xs font-bold uppercase tracking-wider text-[#153650] border-b border-[#E5E8ED] pb-2 flex items-center gap-1.5">
