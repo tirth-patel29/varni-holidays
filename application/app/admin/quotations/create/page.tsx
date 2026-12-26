@@ -254,6 +254,25 @@ function CreateQuotationContent() {
             }))
           );
         }
+        if (q.hotelDetails) {
+          setHotelName(q.hotelDetails.hotelName || '');
+          setHotelLocation(q.hotelDetails.location || '');
+          setRoomType(q.hotelDetails.roomType || '');
+          setHotelMealPlan(q.hotelDetails.mealPlan || 'CP');
+          setCheckInTime(q.hotelDetails.checkInTime || '02:00 PM');
+          setCheckOutTime(q.hotelDetails.checkOutTime || '11:00 AM');
+          setHotelPerks(Array.isArray(q.hotelDetails.perks) ? q.hotelDetails.perks : []);
+        }
+        const qSnap = (q as any).pricingSnapshot || (q as any).pricingSnapshotJson;
+        if (qSnap) {
+          if (qSnap.pricingBasis) setPricingBasis(qSnap.pricingBasis);
+          if (qSnap.childPricePerPaxInr !== undefined) setChildPricePerPax(qSnap.childPricePerPaxInr);
+          if (qSnap.infantsCount !== undefined) setInfantsCount(qSnap.infantsCount);
+          if (qSnap.infantPricePerPaxInr !== undefined) setInfantPricePerPax(qSnap.infantPricePerPaxInr);
+          if (Array.isArray(qSnap.additionalServices)) {
+            setAdditionalServices(qSnap.additionalServices);
+          }
+        }
         if (q.flightDetails) setFlightDetails(q.flightDetails);
         if (q.terms) setTerms(q.terms);
         if (q.internalNotes) setInternalNotes(q.internalNotes);

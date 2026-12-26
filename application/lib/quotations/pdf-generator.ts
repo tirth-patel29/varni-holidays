@@ -78,6 +78,11 @@ export interface QuotationPdfData {
 
   // Pricing
   basePriceInr: number;
+  unitAdultPriceInr?: number;
+  pricingBasis?: 'PER_PERSON' | 'TOTAL_GROUP';
+  childPricePerPaxInr?: number;
+  infantPricePerPaxInr?: number;
+  additionalServices?: Array<{ id?: string; title: string; quantity: number; unitPriceInr: number }>;
   transportChargesInr?: number;
   additionalServicesTotalInr?: number;
   extraChargesInr?: number;
@@ -324,36 +329,25 @@ function drawFirstPageHeader(doc: jsPDF, data: QuotationPdfData, margin: number)
   const titles = getTypeTitles(data.quotationType);
   const revText = data.revisionNumber && data.revisionNumber > 0 ? ` (Rev ${data.revisionNumber})` : '';
 
-  // Subtle decorative sky-blue corner accent on top-right (vector only, high-contrast for dark text)
+  // Subtle decorative brand accent on top-right
   doc.setFillColor(...PALETTE.skySoft);
   doc.triangle(pageWidth - 90, 0, pageWidth, 0, pageWidth, 44, 'F');
-  doc.setFillColor(...PALETTE.blue);
-  doc.triangle(pageWidth - 22, 0, pageWidth, 0, pageWidth, 14, 'F');
+  doc.setFillColor(...PALETTE.brandOrange);
+  doc.triangle(pageWidth - 24, 0, pageWidth, 0, pageWidth, 15, 'F');
   doc.setFillColor(...PALETTE.navy);
   doc.rect(0, 0, pageWidth, 2.2, 'F');
 
-  // Brand Logo + Name (Left)
+  // Official Varni Holidays Logo (Left, preserving 1080:592 aspect ratio, no redundant text)
   const logoDataUrl = getBrandLogoDataUrl();
-  let textStartX = margin;
   if (logoDataUrl) {
     try {
-      doc.addImage(logoDataUrl, 'PNG', margin, 8, 11, 11);
-      textStartX = margin + 13.5;
+      doc.addImage(logoDataUrl, 'PNG', margin, 6.5, 25.5, 14);
     } catch {
-      textStartX = margin;
+      drawPlaneIcon(doc, margin + 5, 13, 4.5, PALETTE.brandOrange);
     }
   } else {
-    drawPlaneIcon(doc, margin + 5, 13, 4.5, PALETTE.blue);
-    textStartX = margin + 12;
+    drawPlaneIcon(doc, margin + 5, 13, 4.5, PALETTE.brandOrange);
   }
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(15);
-  doc.setTextColor(...PALETTE.navy);
-  doc.text('Varni ', textStartX, 14.5);
-  const varniW = doc.getTextWidth('Varni ');
-  doc.setTextColor(...PALETTE.blue);
-  doc.text('Holidays', textStartX + varniW, 14.5);
 
   // Right Meta Block (Document Type, Ref No, Date, Validity)
   doc.setFont('helvetica', 'bold');
@@ -363,21 +357,21 @@ function drawFirstPageHeader(doc: jsPDF, data: QuotationPdfData, margin: number)
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.8);
-  doc.setTextColor(...PALETTE.blue);
+  doc.setTextColor(...PALETTE.brandOrange);
   doc.text(`Ref. No. ${data.quotationNumber}${revText}`, pageWidth - margin, 17.5, { align: 'right' });
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(...PALETTE.slate);
   doc.text(`Issue Date: ${formatDate(data.createdAt)}`, pageWidth - margin, 22, { align: 'right' });
   doc.text(`Valid Until: ${formatDate(data.validUntil)}`, pageWidth - margin, 26.5, { align: 'right' });
 
-  // Hero Title (Two-tone)
+  // Hero Title (Navy + Brand Orange)
   let y = 32;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(20);
   doc.setTextColor(...PALETTE.navy);
   doc.text(titles.prefix, margin, y);
   const prefixW = doc.getTextWidth(titles.prefix);
-  doc.setTextColor(...PALETTE.blue);
+  doc.setTextColor(...PALETTE.brandOrange);
   doc.text(titles.suffix, margin + prefixW, y);
   y += 6.5;
 
@@ -503,16 +497,17 @@ function drawContinuationHeadersAndFooters(doc: jsPDF, data: QuotationPdfData, m
 
     // Compact repeated header on pages 2+
     if (p > 1) {
-      doc.setFillColor(...PALETTE.blue);
+      doc.setFillColor(...PALETTE.brandOrange);
       doc.rect(0, 0, pageWidth, 1.5, 'F');
 
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.5);
-      doc.setTextColor(...PALETTE.navy);
-      doc.text('Varni ', margin, 10.5);
-      const vw = doc.getTextWidth('Varni ');
-      doc.setTextColor(...PALETTE.blue);
-      doc.text('Holidays', margin + vw, 10.5);
+      const contLogo = getBrandLogoDataUrl();
+      if (contLogo) {
+        try {
+          doc.addImage(contLogo, 'PNG', margin, 3.2, 16.4, 9);
+        } catch {
+          // ignore
+        }
+      }
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.8);
@@ -1154,9 +1149,15 @@ function renderFlightTemplate(doc: jsPDF, data: QuotationPdfData, startY: number
       y = (doc as any).lastAutoTable.finalY + 5;
     }
 
-    // Option-specific customer-facing policies (never include internalStaffNotes / internalRemarks)
+    // Option-specific customer-facing details & policies (never include internalStaffNotes / internalRemarks)
     const optTitle = opt.optionLabel || `Option ${idx + 1}`;
     const optPolicies: Array<{ label: string; text: string }> = [];
+    if (opt.fareValidity && opt.fareValidity.trim()) {
+      optPolicies.push({ label: `${optTitle} • Fare Validity`, text: opt.fareValidity.trim() });
+    }
+    if (opt.customerRemarks && opt.customerRemarks.trim()) {
+      optPolicies.push({ label: `${optTitle} • Customer Remarks`, text: opt.customerRemarks.trim() });
+    }
     if (opt.generalPolicies && opt.generalPolicies.trim()) {
       optPolicies.push({ label: `${optTitle} • General Policies`, text: opt.generalPolicies.trim() });
     }
@@ -1188,6 +1189,34 @@ function renderFlightTemplate(doc: jsPDF, data: QuotationPdfData, startY: number
         y += boxH + 3;
       }
     }
+  }
+
+  // General Fare & Customer Remarks Section (when present)
+  const generalFareTexts = [
+    details.fareRemarks?.trim() ? `General Fare & Baggage Remarks: ${details.fareRemarks.trim()}` : '',
+    data.customerNotes?.trim() ? `Customer Remarks: ${data.customerNotes.trim()}` : '',
+  ].filter(Boolean);
+
+  if (generalFareTexts.length > 0) {
+    const gfText = generalFareTexts.join('\n');
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.4);
+    const gfLines = doc.splitTextToSize(gfText, contentWidth - 8);
+    const gfH = Math.max(14, 9 + gfLines.length * 3.6);
+    y = ensureSpace(doc, y, gfH + 4);
+    doc.setFillColor(...PALETTE.skySoft);
+    doc.setDrawColor(...PALETTE.brandOrange);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(margin, y, contentWidth, gfH, 2, 2, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(...PALETTE.navy);
+    doc.text('General Fare & Remarks', margin + 4, y + 5.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.4);
+    doc.setTextColor(...PALETTE.charcoal);
+    doc.text(gfLines, margin + 4, y + 10.2);
+    y += gfH + 4;
   }
 
   // Primary Option for Bottom Total Card
@@ -1541,21 +1570,60 @@ function drawStandardPricingTable(
       ]);
     });
   } else {
-    rows.push([
-      '1',
-      `Base Package / Accommodation (${data.adultsCount} Adults, ${data.roomsCount} Rooms)`,
-      '1',
-      formatCurrency(data.basePriceInr, currency),
-      formatCurrency(data.basePriceInr, currency),
-    ]);
+    if (data.pricingBasis === 'PER_PERSON' && data.unitAdultPriceInr) {
+      rows.push([
+        '1',
+        `Adult Package Rate (${data.adultsCount} Adult(s) × ${formatCurrency(data.unitAdultPriceInr, currency)})`,
+        String(data.adultsCount),
+        formatCurrency(data.unitAdultPriceInr, currency),
+        formatCurrency(data.unitAdultPriceInr * Math.max(1, data.adultsCount), currency),
+      ]);
+      if ((data.childrenCount || 0) > 0 && (data.childPricePerPaxInr || 0) > 0) {
+        rows.push([
+          '1b',
+          `Child Package Rate (${data.childrenCount} Child(ren) × ${formatCurrency(data.childPricePerPaxInr!, currency)})`,
+          String(data.childrenCount),
+          formatCurrency(data.childPricePerPaxInr!, currency),
+          formatCurrency(data.childPricePerPaxInr! * data.childrenCount, currency),
+        ]);
+      }
+      if ((data.infantsCount || 0) > 0 && (data.infantPricePerPaxInr || 0) > 0) {
+        rows.push([
+          '1c',
+          `Infant Package Rate (${data.infantsCount} Infant(s) × ${formatCurrency(data.infantPricePerPaxInr!, currency)})`,
+          String(data.infantsCount),
+          formatCurrency(data.infantPricePerPaxInr!, currency),
+          formatCurrency(data.infantPricePerPaxInr! * data.infantsCount!, currency),
+        ]);
+      }
+    } else {
+      rows.push([
+        '1',
+        `Base Package / Accommodation (${data.adultsCount} Adults${data.childrenCount > 0 ? `, ${data.childrenCount} Children` : ''}, ${data.roomsCount} Rooms)`,
+        '1',
+        formatCurrency(data.basePriceInr, currency),
+        formatCurrency(data.basePriceInr, currency),
+      ]);
+    }
     if (data.transportChargesInr && data.transportChargesInr > 0) {
       rows.push(['2', 'Private Transfers & Sightseeing', '1', formatCurrency(data.transportChargesInr, currency), formatCurrency(data.transportChargesInr, currency)]);
     }
-    if (data.additionalServicesTotalInr && data.additionalServicesTotalInr > 0) {
+    if (data.additionalServices && data.additionalServices.length > 0) {
+      data.additionalServices.forEach((svc, idx) => {
+        const lineTotal = (Number(svc.quantity) || 1) * (Number(svc.unitPriceInr) || 0);
+        rows.push([
+          `3.${idx + 1}`,
+          svc.title || 'Additional Service',
+          String(svc.quantity || 1),
+          formatCurrency(svc.unitPriceInr || 0, currency),
+          formatCurrency(lineTotal, currency),
+        ]);
+      });
+    } else if (data.additionalServicesTotalInr && data.additionalServicesTotalInr > 0) {
       rows.push(['3', 'Additional Services / Supplements', '1', formatCurrency(data.additionalServicesTotalInr, currency), formatCurrency(data.additionalServicesTotalInr, currency)]);
     }
     if (data.extraChargesInr && data.extraChargesInr > 0) {
-      rows.push(['4', 'Extra Charges / Taxes', '1', formatCurrency(data.extraChargesInr, currency), formatCurrency(data.extraChargesInr, currency)]);
+      rows.push(['4', 'Extra Charges / Supplements', '1', formatCurrency(data.extraChargesInr, currency), formatCurrency(data.extraChargesInr, currency)]);
     }
   }
 

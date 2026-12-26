@@ -39,6 +39,7 @@ export async function GET(
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
       }
     } else if (
+      staff.role !== 'OWNER' &&
       staff.role !== 'SUPER_ADMIN' &&
       !hasPermission(staff.permissions, 'quotations.view')
     ) {
@@ -90,7 +91,7 @@ export async function GET(
         travelEndDate: dbQuo.travelEndDate?.toISOString() || null,
         adultsCount: flightDetails?.adultsCount || dbQuo.adultsCount || 2,
         childrenCount: flightDetails?.childrenCount ?? dbQuo.childrenCount ?? 0,
-        infantsCount: flightDetails?.infantsCount ?? 0,
+        infantsCount: flightDetails?.infantsCount ?? snap?.infantsCount ?? 0,
         roomsCount: dbQuo.roomsCount || 1,
         currency: flightDetails?.currency || 'INR',
         hotelCategory: dbQuo.hotelCategory,
@@ -102,7 +103,12 @@ export async function GET(
         attachmentFilenames: dbQuo.attachments.map((a) => a.fileName),
         inclusions: (dbQuo.inclusions as string[]) || [],
         exclusions: (dbQuo.exclusions as string[]) || [],
-        basePriceInr: Number(dbQuo.basePriceAmountInr || 0),
+        basePriceInr: Number(snap?.computedBaseTotalInr || dbQuo.basePriceAmountInr || 0),
+        unitAdultPriceInr: Number(dbQuo.basePriceAmountInr || 0),
+        pricingBasis: snap?.pricingBasis,
+        childPricePerPaxInr: snap?.childPricePerPaxInr,
+        infantPricePerPaxInr: snap?.infantPricePerPaxInr,
+        additionalServices: Array.isArray(snap?.additionalServices) ? snap.additionalServices : undefined,
         transportChargesInr: Number(dbQuo.transportAmountInr || 0),
         additionalServicesTotalInr: Number(snap?.additionalServicesTotalInr || 0),
         extraChargesInr: Number(dbQuo.extraChargesAmountInr || 0),
