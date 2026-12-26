@@ -108,12 +108,11 @@ Greetings from Varni Holidays, Anand! We have prepared your customized travel qu
 ⏳ *Valid Until:* ${new Date(data.quotation.validUntil).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}
 
 💳 *Official Bank Details (Varni Holidays):*
-• Bank: HDFC Bank Ltd.
-• Account Name: Varni Holidays
-• A/C No: 50200012345678
-• IFSC: HDFC0001234
-• Branch: Anand, Gujarat
-• UPI ID: varniholidays@okaxis
+• Bank: ${COMPANY_CONTACT.bank.bankName}
+• Branch: ${COMPANY_CONTACT.bank.branch}
+• Account Name: ${COMPANY_CONTACT.bank.accountName}
+• A/C No: ${COMPANY_CONTACT.bank.accountNumber}
+• IFSC: ${COMPANY_CONTACT.bank.ifsc}
 
 📄 *View / Download Your Official PDF Quotation:*
 ${publicUrl}
@@ -604,23 +603,23 @@ Warm regards,
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-slate-700 font-medium">
               <div>
                 <span className="text-[10px] uppercase text-slate-500 block">Bank Name</span>
-                <span className="font-bold text-slate-900">HDFC Bank Ltd.</span>
+                <span className="font-bold text-slate-900">{COMPANY_CONTACT.bank.bankName}</span>
               </div>
               <div>
                 <span className="text-[10px] uppercase text-slate-500 block">Beneficiary Name</span>
-                <span className="font-bold text-slate-900">Varni Holidays</span>
+                <span className="font-bold text-slate-900">{COMPANY_CONTACT.bank.accountName}</span>
               </div>
               <div>
                 <span className="text-[10px] uppercase text-slate-500 block">Current Account No.</span>
-                <span className="font-mono font-bold text-slate-900">50200012345678</span>
+                <span className="font-mono font-bold text-slate-900">{COMPANY_CONTACT.bank.accountNumber}</span>
               </div>
               <div>
-                <span className="text-[10px] uppercase text-slate-500 block">IFSC Code & Branch</span>
-                <span className="font-mono font-bold text-slate-900">HDFC0001234 (Anand Branch)</span>
+                <span className="text-[10px] uppercase text-slate-500 block">IFSC Code &amp; Branch</span>
+                <span className="font-mono font-bold text-slate-900">{COMPANY_CONTACT.bank.ifsc} ({COMPANY_CONTACT.bank.branch})</span>
               </div>
             </div>
             <div className="mt-2 pt-2 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-600">
-              <span>UPI Payments: <strong className="font-mono text-slate-900">varniholidays@okaxis</strong></span>
+              <span>GSTIN: <strong className="font-mono text-slate-900">{COMPANY_CONTACT.gstin}</strong></span>
               <span>Payment terms: 50% advance for confirmation, balance 7 days before departure.</span>
             </div>
           </div>

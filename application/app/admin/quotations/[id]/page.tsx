@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import PageHeader from '@/components/admin/PageHeader';
 import StatusBadge from '@/components/admin/StatusBadge';
 import { useCrm } from '@/components/crm/CrmContext';
+import { COMPANY_CONTACT } from '@/lib/config/contact';
 import {
   getQuotationDetailsAction,
   updateQuotationStatusAction,
@@ -1125,11 +1126,10 @@ export default function QuotationDetailsPage() {
                 OFFICIAL BANK DETAILS
               </span>
               <div className="space-y-1 text-[#334155] font-mono text-[11px]">
-                <p><strong>Bank:</strong> ICICI Bank (Anand Station Rd)</p>
-                <p><strong>A/C Name:</strong> Varni Holidays Pvt. Ltd.</p>
-                <p><strong>A/C No:</strong> 025605009876</p>
-                <p><strong>IFSC:</strong> ICIC0000256</p>
-                <p><strong>UPI ID:</strong> varniinternational7@okicici</p>
+                <p><strong>Bank:</strong> {COMPANY_CONTACT.bank.bankName} ({COMPANY_CONTACT.bank.branch})</p>
+                <p><strong>A/C Name:</strong> {COMPANY_CONTACT.bank.accountName}</p>
+                <p><strong>A/C No:</strong> {COMPANY_CONTACT.bank.accountNumber}</p>
+                <p><strong>IFSC:</strong> {COMPANY_CONTACT.bank.ifsc}</p>
               </div>
             </div>
           </div>
