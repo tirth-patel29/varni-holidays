@@ -2256,3 +2256,26 @@ model AdminNotificationRead {
   @@map("admin_notification_reads")
 }
 
+// ====================================================
+// PUBLIC WEBSITE VISITOR TRACKING (PRIVACY-SAFE, NO PII)
+// ====================================================
+model SiteVisitorCounter {
+  id          String   @id @default("global")
+  totalVisits Int      @default(0)
+  updatedAt   DateTime @updatedAt
+
+  @@map("site_visitor_counters")
+}
+
+model SiteVisitSession {
+  id           String   @id @default(uuid())
+  sessionToken String   @unique
+  startedAt    DateTime @default(now())
+  lastActiveAt DateTime @updatedAt
+  expiresAt    DateTime
+
+  @@index([expiresAt])
+  @@map("site_visit_sessions")
+}
+
+

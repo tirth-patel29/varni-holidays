@@ -295,13 +295,16 @@ export default function QuickActionModal({
           enquiryEmail.trim() ||
           enquiryDest.trim() ||
           enquiryNotes.trim() ||
-          flightDest.trim()
+          flightDest.trim() ||
+          flightReturnDate.trim() ||
+          visaTravelPurpose.trim()
       );
     if (!skipConfirm && hasUnsaved) {
       if (!window.confirm('Clear all entered enquiry fields? Previously saved records will not be affected.')) {
         return;
       }
     }
+    const todayIso = new Date().toISOString().split('T')[0];
     setSelectedEnquiryCustomer(null);
     setEnquiryName('');
     setEnquiryPhoneCode('+91');
@@ -318,23 +321,36 @@ export default function QuickActionModal({
     setVisaType('');
     setVisaPassportStatus('ALL_VALID');
     setVisaTravelPurpose('');
-    setFlightTripType('ONE_WAY');
+    // Preserve active flightTripType so Return Date / Multi-City fields never disappear on Clear
     setFlightCabin('ECONOMY');
     setFlightOrigin('AMD');
     setFlightDest('');
     setAirportNotice(null);
     setDateNotice(null);
-    setFlightDepartDate(new Date().toISOString().split('T')[0]);
+    setFlightDepartDate(todayIso);
     setFlightReturnDate('');
     setFlightDepFlex(0);
     setFlightRetFlex(0);
-    setExtraSegments([]);
+    setExtraSegments(
+      flightTripType === 'MULTI_CITY'
+        ? [{ originAirport: '', destinationAirport: '', departureDate: todayIso }]
+        : []
+    );
     setFlightAdults(1);
     setFlightAdultsOtherMode(false);
     setFlightChildren(0);
     setFlightInfants(0);
     setFlightMeal('NO_PREFERENCE');
     setFlightWheelchair(false);
+    setQuickFlightDetails({
+      tripType: flightTripType,
+      adultsCount: 1,
+      childrenCount: 0,
+      infantsCount: 0,
+      currency: 'INR',
+      quotationDate: todayIso,
+      options: [createDefaultFlightOption(0, 1, 0, 0, true)],
+    });
     setPassportUploads({});
     setFlightPassengers([
       {

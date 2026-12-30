@@ -29,6 +29,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import QuickActionModal, { QuickActionType } from './QuickActionModal';
+import AdminVisitorCounter from './AdminVisitorCounter';
 
 interface AdminHeaderProps {
   title?: string;
@@ -320,10 +321,13 @@ export default function AdminHeader({
             </form>
           </div>
 
-          {/* Right: Quick Action, Badge, Notifications & Profile */}
+          {/* Right: Visitor Counter, Quick Action, Badge, Notifications & Profile */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {/* Custom Page Actions */}
             {actions && <div className="hidden sm:flex items-center gap-2">{actions}</div>}
+
+            {/* LIVE PUBLIC WEBSITE VISITOR COUNTER */}
+            <AdminVisitorCounter enabled={Boolean(currentUser?.id)} />
 
             {/* GLOBAL QUICK ACTION BUTTON (PHASE 3) */}
             {currentUser?.id ? (
