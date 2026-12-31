@@ -217,6 +217,8 @@ export async function createQuotationAction(payload: {
   infantsCount?: number;
   roomsCount: number;
   currency?: string;
+  currencyOverrideReason?: string;
+  exchangeRateUsed?: number;
   quotationDate?: string;
   hotelCategory?: string;
   mealPlan?: string;
@@ -337,9 +339,30 @@ export async function createQuotationAction(payload: {
     }
 
     let validLeadId: string | null = null;
+    let originalEnquiryCurrency: string | null = null;
     if (payload.leadId) {
-      const dbLead = await prisma.lead.findUnique({ where: { id: payload.leadId } });
-      if (dbLead) validLeadId = dbLead.id;
+      const dbLead = await prisma.lead.findUnique({
+        where: { id: payload.leadId },
+        include: { packageDetail: { select: { currency: true } } },
+      });
+      if (dbLead) {
+        validLeadId = dbLead.id;
+        originalEnquiryCurrency = dbLead.packageDetail?.currency || null;
+      }
+    }
+
+    const effectiveCurrency = normalizedFlight
+      ? normalizedFlight.flightDetails.currency
+      : (payload.currency || originalEnquiryCurrency || 'INR').toUpperCase();
+
+    const isCurrencyOverride =
+      Boolean(originalEnquiryCurrency) &&
+      effectiveCurrency !== originalEnquiryCurrency;
+
+    if (isCurrencyOverride && !payload.currencyOverrideReason?.trim()) {
+      throw new Error(
+        `Changing quotation currency from enquiry currency (${originalEnquiryCurrency}) to ${effectiveCurrency} requires an explicit reason.`
+      );
     }
 
     const quoteId = `quo-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
@@ -370,7 +393,12 @@ export async function createQuotationAction(payload: {
             createdByUserId: dbUser.id,
             status: 'DRAFT',
             validUntil: new Date(validUntilDate),
-            currency: normalizedFlight ? normalizedFlight.flightDetails.currency : (payload.currency || 'INR'),
+            currency: effectiveCurrency,
+            originalEnquiryCurrency: originalEnquiryCurrency || undefined,
+            currencyOverrideReason: isCurrencyOverride ? payload.currencyOverrideReason?.trim() : undefined,
+            currencyOverriddenByUserId: isCurrencyOverride ? dbUser.id : undefined,
+            currencyOverriddenAt: isCurrencyOverride ? new Date() : undefined,
+            exchangeRateUsed: isCurrencyOverride && payload.exchangeRateUsed ? payload.exchangeRateUsed : undefined,
             title: payload.title,
             destination: finalDestination,
             durationNights: payload.durationNights,
@@ -450,7 +478,7 @@ export async function createQuotationAction(payload: {
       childrenCount: normalizedFlight ? normalizedFlight.flightDetails.childrenCount : calc.childrenCount,
       infantsCount: normalizedFlight ? normalizedFlight.flightDetails.infantsCount : (payload.infantsCount || 0),
       roomsCount: calc.roomsCount,
-      currency: normalizedFlight ? normalizedFlight.flightDetails.currency : (payload.currency || 'INR'),
+      currency: effectiveCurrency,
       quotationDate: normalizedFlight ? normalizedFlight.flightDetails.quotationDate : (payload.quotationDate || new Date().toISOString().split('T')[0]),
       hotelCategory: payload.hotelCategory,
       mealPlan: payload.mealPlan,
@@ -1096,11 +1124,12 @@ export async function sendQuotationEmailAction(payload: {
               const lastSeg = opt.segments?.[opt.segments.length - 1];
               const route =
                 firstSeg && lastSeg ? `${firstSeg.origin} → ${lastSeg.destination}` : quote.destination || '';
+              const cur = (quote.currency || 'INR').toUpperCase();
               const optHeader = `${opt.optionLabel || `Option ${idx + 1}`}${isRec ? ' (Recommended)' : ''}: ${
                 opt.airlineSummary || firstSeg?.airlineName || 'Flight'
-              } | ${route} | ${quote.currency || 'INR'} ${Number(
+              } | ${route} | ${cur === 'USD' ? '$' : '₹'}${Number(
                 opt.pricing?.totalAmountInr || 0
-              ).toLocaleString('en-IN')}`;
+              ).toLocaleString(cur === 'USD' ? 'en-US' : 'en-IN')} ${cur}`;
               const optPolicies = [
                 opt.generalPolicies?.trim() ? `General Policies: ${opt.generalPolicies.trim()}` : '',
                 opt.cancellationReschedulingDetails?.trim()

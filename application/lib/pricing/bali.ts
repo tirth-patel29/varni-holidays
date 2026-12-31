@@ -2,6 +2,15 @@
 // Source: docs/VarniHolidays_Bali_Package_Matrix.docx
 // Ex-Ahmedabad (AMD → Bali → AMD) | January – March 2027 Departures
 
+import {
+  deriveBookingType,
+  deriveCurrencyForCategory,
+  normalizeCustomerCategory,
+  type BookingType,
+  type CustomerCategory,
+  type PackageCurrency,
+} from '@/lib/packages/classification';
+
 export type FloatingBreakfastStatus =
   | 'INCLUDED'
   | 'NOT_INCLUDED'
@@ -118,6 +127,7 @@ export interface BaliQuotationInput {
   packageId?: string;
   hotelOptionId?: string;
   departureDate?: string;
+  customerCategory?: CustomerCategory | string;
   adultsCount?: number;
   childrenCount?: number;
   infantsCount?: number;
@@ -136,6 +146,11 @@ export interface BaliQuotation {
   hotelOption: BaliHotelOption;
   selectedDepartureDate: string;
   selectedDepartureDateDisplay: string;
+  customerCategory: CustomerCategory;
+  currency: PackageCurrency;
+  bookingType: BookingType;
+  priceAvailable: boolean;
+  hasUnpublishedCategoryPricing: boolean;
   adultsCount: number;
   childrenCount: number;
   infantsCount: number;
@@ -1218,7 +1233,12 @@ export function calculateBaliQuotation(input: BaliQuotationInput): BaliQuotation
       ? byOption
       : getBaliHotelOptionById(input.packageId, input.hotelOptionId, allowB2B);
 
-  const adultsCount = Math.max(1, Math.min(20, Math.floor(input.adultsCount ?? 2)));
+  const customerCategory: CustomerCategory =
+    normalizeCustomerCategory(input.customerCategory) || 'INDIAN_RESIDENT';
+  const currency = deriveCurrencyForCategory(customerCategory);
+
+  const adultsCount = Math.max(1, Math.min(40, Math.floor(input.adultsCount ?? 2)));
+  const bookingType: BookingType = deriveBookingType(adultsCount);
   const childrenCount = Math.max(0, Math.min(10, Math.floor(input.childrenCount ?? 0)));
   const infantsCount = Math.max(0, Math.min(5, Math.floor(input.infantsCount ?? 0)));
   const childAges = (input.childAges || [])
@@ -1227,20 +1247,29 @@ export function calculateBaliQuotation(input: BaliQuotationInput): BaliQuotation
   const infantAges = (input.infantAges || [])
     .slice(0, infantsCount)
     .map((a) => Math.max(0, Math.min(1, Math.floor(a))));
-  const roomsCount = Math.max(1, Math.min(10, Math.floor(input.roomsCount ?? Math.ceil(adultsCount / 2))));
+  const roomsCount = Math.max(1, Math.min(20, Math.floor(input.roomsCount ?? Math.ceil(adultsCount / 2))));
   const occupancyType: BaliOccupancyType = input.occupancyType || 'DOUBLE_SHARING';
 
   const matchedDate =
     departure.departureDates.find((d) => d.isoDate === input.departureDate) ||
     departure.departureDates[0];
 
-  const pricePerPersonInr = hotelOption.pricePerPersonInr;
+  // Bali matrix publishes INR rates for Indian Residents only; do not invent USD prices for NRI.
+  const hasUnpublishedCategoryPricing = customerCategory === 'NRI';
+  const priceAvailable = !hasUnpublishedCategoryPricing;
+
+  const pricePerPersonInr = priceAvailable ? hotelOption.pricePerPersonInr : 0;
   const adultEstimatedTotalInr = pricePerPersonInr * adultsCount;
   const estimatedTotalInr = adultEstimatedTotalInr;
   const hasChildrenRequiringQuote = childrenCount > 0;
   const hasInfantsRequiringQuote = infantsCount > 0;
 
   const summaryNotes: string[] = [];
+  if (hasUnpublishedCategoryPricing) {
+    summaryNotes.push(
+      'NRI (USD) pricing is not published in the Bali Group Series tariff. Submit your enquiry for a confirmed USD quotation.'
+    );
+  }
   if (departure.isB2BOnly) {
     summaryNotes.push('B2B Only Departure — rates & allocation confirmed for trade partners.');
   }
@@ -1268,6 +1297,11 @@ export function calculateBaliQuotation(input: BaliQuotationInput): BaliQuotation
     hotelOption,
     selectedDepartureDate: matchedDate.isoDate,
     selectedDepartureDateDisplay: matchedDate.displayLabel,
+    customerCategory,
+    currency,
+    bookingType,
+    priceAvailable,
+    hasUnpublishedCategoryPricing,
     adultsCount,
     childrenCount,
     infantsCount,
@@ -1280,7 +1314,9 @@ export function calculateBaliQuotation(input: BaliQuotationInput): BaliQuotation
     estimatedTotalInr,
     hasChildrenRequiringQuote,
     hasInfantsRequiringQuote,
-    pricingDisclaimer: 'Final quotation subject to confirmation',
+    pricingDisclaimer: priceAvailable
+      ? 'Final quotation subject to confirmation'
+      : 'Price on Request (USD) — Confirmed quotation required',
     summaryNotes,
   };
 }

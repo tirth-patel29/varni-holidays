@@ -105,6 +105,11 @@ function CreateQuotationContent() {
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
   const [customerCity, setCustomerCity] = useState('');
+  const [quotationCurrency, setQuotationCurrency] = useState<'INR' | 'USD'>('INR');
+  const [originalEnquiryCurrency, setOriginalEnquiryCurrency] = useState<string | null>(null);
+  const [currencyOverrideReason, setCurrencyOverrideReason] = useState('');
+  const [exchangeRateUsed, setExchangeRateUsed] = useState('');
+  const [enquiryClassificationBanner, setEnquiryClassificationBanner] = useState<string | null>(null);
 
   // Step 3: Catalogues
   const [packages, setPackages] = useState<any[]>([]);
@@ -401,7 +406,21 @@ function CreateQuotationContent() {
       }
     } else if (lead.packageDetail) {
       const p = lead.packageDetail;
-      if (p.packageName) setTitle(p.packageName);
+      const enqCur = (p.currency || 'INR').toUpperCase() === 'USD' ? 'USD' : 'INR';
+      setOriginalEnquiryCurrency(enqCur);
+      setQuotationCurrency(enqCur);
+      setCurrencyOverrideReason('');
+      setExchangeRateUsed('');
+
+      const snap = p.priceSnapshotJson as any;
+      const pkgTitle =
+        p.packageNameSnapshot ||
+        snap?.variantTitle ||
+        snap?.departure?.title ||
+        p.packageName ||
+        lead.title;
+      if (pkgTitle) setTitle(pkgTitle);
+      if (lead.destination) setDestination(lead.destination);
       if (p.packageSlug) {
         handleSelectPackage(p.packageSlug);
       }
@@ -410,7 +429,13 @@ function CreateQuotationContent() {
         setChildrenCount((p.childrenWithBedCount || 0) + (p.childrenNoBedCount || 0));
       }
       if (p.roomsCount) setRoomsCount(p.roomsCount);
-      if (p.preferredTravelDate) setTravelStartDate(p.preferredTravelDate.slice(0, 10));
+      if (p.preferredTravelDate) setTravelStartDate(String(p.preferredTravelDate).slice(0, 10));
+      const unitAmt = Number(p.quotedUnitPriceInr ?? snap?.unitPriceUsd ?? snap?.pricePerPersonInr ?? 0);
+      if (unitAmt > 0) setBasePrice(unitAmt);
+
+      const catLabel = p.customerCategory || snap?.customerCategory || (enqCur === 'USD' ? 'NRI' : 'INDIAN_RESIDENT');
+      const bkType = p.bookingType || snap?.bookingType || ((p.adultsCount || 2) >= 11 ? 'GROUP' : 'PERSONAL');
+      setEnquiryClassificationBanner(`${bkType} • ${catLabel} • ${enqCur}`);
     }
     setCrmSearch('');
   };
@@ -642,7 +667,15 @@ function CreateQuotationContent() {
         childrenCount: quotationType === 'FLIGHT' ? flightDetails.childrenCount : childrenCount,
         infantsCount: quotationType === 'FLIGHT' ? flightDetails.infantsCount : 0,
         roomsCount,
-        currency: quotationType === 'FLIGHT' ? flightDetails.currency : 'INR',
+        currency: quotationType === 'FLIGHT' ? flightDetails.currency : quotationCurrency,
+        currencyOverrideReason:
+          originalEnquiryCurrency && quotationCurrency !== originalEnquiryCurrency
+            ? currencyOverrideReason.trim()
+            : undefined,
+        exchangeRateUsed:
+          originalEnquiryCurrency && quotationCurrency !== originalEnquiryCurrency && exchangeRateUsed
+            ? Number(exchangeRateUsed)
+            : undefined,
         quotationDate: quotationType === 'FLIGHT' ? flightDetails.quotationDate : undefined,
         hotelCategory,
         mealPlan,
@@ -1494,12 +1527,69 @@ function CreateQuotationContent() {
               </div>
             </div>
 
+            <div className="mb-4 p-3 bg-[#F8FAFC] border border-[#CBD5E1] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs">
+                  <span className="font-bold uppercase tracking-wider text-[#153650] block">
+                    Quotation Currency
+                  </span>
+                  {enquiryClassificationBanner && (
+                    <span className="text-[11px] text-[#0F766E] font-semibold">
+                      Inherited from Enquiry: {enquiryClassificationBanner}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  {(['INR', 'USD'] as const).map((curOption) => (
+                    <button
+                      key={curOption}
+                      type="button"
+                      onClick={() => setQuotationCurrency(curOption)}
+                      className={`px-3 py-1.5 text-xs font-bold border ${
+                        quotationCurrency === curOption
+                          ? 'bg-[#153650] text-white border-[#153650]'
+                          : 'bg-white text-[#475569] border-[#CBD5E1]'
+                      }`}
+                    >
+                      {curOption === 'INR' ? 'INR (₹)' : 'USD ($)'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {originalEnquiryCurrency && quotationCurrency !== originalEnquiryCurrency && (
+                <div className="p-3 bg-amber-50 border border-amber-300 text-xs text-amber-900 space-y-2">
+                  <div className="font-bold">
+                    Currency Override Warning: Original enquiry currency is {originalEnquiryCurrency}, changing to {quotationCurrency}.
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      required
+                      value={currencyOverrideReason}
+                      onChange={(e) => setCurrencyOverrideReason(e.target.value)}
+                      placeholder="Mandatory reason for currency override *"
+                      className="h-8 px-2.5 text-xs bg-white border border-amber-400 text-[#153650]"
+                    />
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={exchangeRateUsed}
+                      onChange={(e) => setExchangeRateUsed(e.target.value)}
+                      placeholder="Exchange rate used (optional, e.g. 85.50)"
+                      className="h-8 px-2.5 text-xs bg-white border border-amber-400 text-[#153650]"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
               <div>
                 <label className="block text-[11px] font-bold uppercase tracking-wider text-[#718096] mb-1">
                   {pricingBasis === 'PER_PERSON'
-                    ? `Adult Fare / Person (INR) × ${adultsCount} *`
-                    : 'Total Group / Room Price (INR) *'}
+                    ? `Adult Fare / Person (${quotationCurrency}) × ${adultsCount} *`
+                    : `Total Group / Room Price (${quotationCurrency}) *`}
                 </label>
                 <input
                   type="number"
@@ -1540,7 +1630,7 @@ function CreateQuotationContent() {
               {pricingBasis === 'PER_PERSON' && childrenCount > 0 && (
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-[#718096] mb-1">
-                    Child Fare / Person (INR)
+                    Child Fare / Person ({quotationCurrency})
                   </label>
                   <input
                     type="number"
@@ -1568,7 +1658,7 @@ function CreateQuotationContent() {
               {pricingBasis === 'PER_PERSON' && infantsCount > 0 && (
                 <div>
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-[#718096] mb-1">
-                    Infant Fare / Person (INR)
+                    Infant Fare / Person ({quotationCurrency})
                   </label>
                   <input
                     type="number"
@@ -1595,7 +1685,7 @@ function CreateQuotationContent() {
 
               <div>
                 <label className="block text-[11px] font-bold uppercase tracking-wider text-[#718096] mb-1">
-                  Transportation / Transfers (INR)
+                  Transportation / Transfers ({quotationCurrency})
                 </label>
                 <input
                   type="number"
@@ -1608,7 +1698,7 @@ function CreateQuotationContent() {
 
               <div>
                 <label className="block text-[11px] font-bold uppercase tracking-wider text-[#718096] mb-1">
-                  Peak / Extra Surcharge (INR)
+                  Peak / Extra Surcharge ({quotationCurrency})
                 </label>
                 <input
                   type="number"
@@ -1724,31 +1814,35 @@ function CreateQuotationContent() {
             {/* REAL-TIME CALCULATION SUMMARY CARD */}
             <div className="p-4 bg-[#F0F5FA] border border-[#BFDBFE] mt-4">
               <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#24689B] block mb-2">
-                CALCULATION VERIFICATION (INR)
+                CALCULATION VERIFICATION ({quotationCurrency})
               </span>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 <div>
                   <span className="text-[#718096] block">Gross Subtotal:</span>
                   <span className="font-mono font-bold text-[#153650]">
-                    ₹{pricingPreview.grossSubtotalInr.toLocaleString('en-IN')}
+                    {quotationCurrency === 'USD' ? '$' : '₹'}
+                    {pricingPreview.grossSubtotalInr.toLocaleString(quotationCurrency === 'USD' ? 'en-US' : 'en-IN')}
                   </span>
                 </div>
                 <div>
                   <span className="text-[#718096] block">Discount:</span>
                   <span className="font-mono font-bold text-[#D54747]">
-                    - ₹{pricingPreview.discountAmountInr.toLocaleString('en-IN')}
+                    - {quotationCurrency === 'USD' ? '$' : '₹'}
+                    {pricingPreview.discountAmountInr.toLocaleString(quotationCurrency === 'USD' ? 'en-US' : 'en-IN')}
                   </span>
                 </div>
                 <div>
                   <span className="text-[#718096] block">GST ({taxPercent}%):</span>
                   <span className="font-mono font-bold text-[#153650]">
-                    + ₹{pricingPreview.taxAmountInr.toLocaleString('en-IN')}
+                    + {quotationCurrency === 'USD' ? '$' : '₹'}
+                    {pricingPreview.taxAmountInr.toLocaleString(quotationCurrency === 'USD' ? 'en-US' : 'en-IN')}
                   </span>
                 </div>
                 <div>
                   <span className="text-[#718096] block">Total Payable:</span>
                   <span className="font-mono font-extrabold text-[#168653] text-base">
-                    ₹{pricingPreview.totalPayableAmountInr.toLocaleString('en-IN')}
+                    {quotationCurrency === 'USD' ? '$' : '₹'}
+                    {pricingPreview.totalPayableAmountInr.toLocaleString(quotationCurrency === 'USD' ? 'en-US' : 'en-IN')}
                   </span>
                 </div>
               </div>

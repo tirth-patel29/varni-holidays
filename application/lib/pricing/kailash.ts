@@ -4,6 +4,14 @@ import {
   type KailashVariant,
   type KailashVariantSlug,
 } from "@/lib/data/kailashCatalog";
+import {
+  deriveBookingType,
+  deriveCurrencyForCategory,
+  normalizeCustomerCategory,
+  type BookingType,
+  type CustomerCategory,
+  type PackageCurrency,
+} from "@/lib/packages/classification";
 
 export type KailashTierType = "SIC" | "EXCLUSIVE";
 
@@ -11,6 +19,7 @@ export interface KailashPriceInput {
   variantSlug?: string | null;
   departureCode?: string | null;
   tierType?: KailashTierType | string | null;
+  customerCategory?: CustomerCategory | string | null;
   adultsCount?: number | null;
   childrenCount?: number | null;
   infantsCount?: number | null;
@@ -31,6 +40,8 @@ export interface KailashBreakdownItem {
 export interface KailashQuoteResult {
   variant: KailashVariant;
   departure: KailashDepartureBatch;
+  customerCategory: CustomerCategory;
+  bookingType: BookingType;
   tierType: KailashTierType;
   tierLabel: string;
   adultsCount: number;
@@ -41,6 +52,7 @@ export interface KailashQuoteResult {
   singleRoomSupplement: boolean;
   hotSpringSupplement: boolean;
   nriForeignSupplement: boolean;
+  priceAvailable: boolean;
   unitPriceUsd: number;
   baseTotalUsd: number;
   singleRoomTotalUsd: number;
@@ -50,7 +62,7 @@ export interface KailashQuoteResult {
   estimatedTotalUsd: number;
   bookingDepositUsd: number;
   bookingDepositInr: number;
-  currency: "USD";
+  currency: PackageCurrency;
   pricingStatus: "EXACT_MATCH" | "CUSTOM_QUOTATION_REQUIRED";
   requiresManualConfirmation: boolean;
   confirmationReasons: string[];
@@ -79,10 +91,16 @@ export function calculateKailashQuotation(input: KailashPriceInput): KailashQuot
         d.startDateIso === String(input.departureCode || "").trim()
     ) || variant.departures[0];
 
+  const customerCategory: CustomerCategory =
+    normalizeCustomerCategory(input.customerCategory) || "NRI";
+  const currency = deriveCurrencyForCategory(customerCategory);
+
   const adultsCount = Math.max(1, Math.min(40, Math.floor(Number(input.adultsCount) || 2)));
   const childrenCount = Math.max(0, Math.min(20, Math.floor(Number(input.childrenCount) || 0)));
   const infantsCount = Math.max(0, Math.min(10, Math.floor(Number(input.infantsCount) || 0)));
   const totalPassengers = adultsCount + childrenCount + infantsCount;
+  const bookingType: BookingType = deriveBookingType(adultsCount);
+
   const tierType: KailashTierType =
     String(input.tierType || "SIC").toUpperCase() === "EXCLUSIVE" ? "EXCLUSIVE" : "SIC";
 
@@ -103,6 +121,59 @@ export function calculateKailashQuotation(input: KailashPriceInput): KailashQuot
   );
 
   const confirmationReasons: string[] = [];
+
+  // Source documents only publish USD tariffs for NRI Special.
+  // For INDIAN_RESIDENT (INR), do not invent or convert prices — mark Price on Request.
+  if (customerCategory === "INDIAN_RESIDENT") {
+    confirmationReasons.push(
+      "Indian Resident (INR) tariff is not published in the 2027 Kailash NRI Special rate sheets. Submit your enquiry for a confirmed INR quotation."
+    );
+    if (childrenCount > 0 || infantsCount > 0) {
+      confirmationReasons.push(
+        "Child and infant pricing requires manual specialist confirmation."
+      );
+    }
+
+    return {
+      variant,
+      departure,
+      customerCategory,
+      bookingType,
+      tierType,
+      tierLabel: tierType === "EXCLUSIVE" ? "Exclusive Private Group" : variant.sicLabel,
+      adultsCount,
+      childrenCount,
+      infantsCount,
+      totalPassengers,
+      roomsCount,
+      singleRoomSupplement,
+      hotSpringSupplement,
+      nriForeignSupplement,
+      priceAvailable: false,
+      unitPriceUsd: 0,
+      baseTotalUsd: 0,
+      singleRoomTotalUsd: 0,
+      hotSpringTotalUsd: 0,
+      nriForeignTotalUsd: 0,
+      supplementsTotalUsd: 0,
+      estimatedTotalUsd: 0,
+      bookingDepositUsd: variant.bookingDepositUsd * adultsCount,
+      bookingDepositInr: variant.bookingDepositInr * adultsCount,
+      currency,
+      pricingStatus: "CUSTOM_QUOTATION_REQUIRED",
+      requiresManualConfirmation: true,
+      confirmationReasons,
+      breakdown: [
+        {
+          label: `${variant.shortTitle} — Indian Resident (INR)`,
+          quantityLabel: `${adultsCount} Adult${adultsCount > 1 ? "s" : ""} • ${bookingType}`,
+          unitUsd: null,
+          totalUsd: null,
+          note: "Price on Request (INR)",
+        },
+      ],
+    };
+  }
 
   let unitPriceUsd = variant.sicPriceUsd;
   let tierLabel = variant.sicLabel;
@@ -133,17 +204,14 @@ export function calculateKailashQuotation(input: KailashPriceInput): KailashQuot
   }
 
   const baseTotalUsd = unitPriceUsd * adultsCount;
-
   const singleRoomUnits = singleRoomSupplement ? roomsCount : 0;
   const singleRoomTotalUsd = singleRoomSupplement
     ? variant.singleRoomSupplementUsd * singleRoomUnits
     : 0;
-
   const hotSpringTotalUsd =
     hotSpringSupplement && variant.hotSpringSupplementUsd
       ? variant.hotSpringSupplementUsd * adultsCount
       : 0;
-
   const nriForeignTotalUsd =
     nriForeignSupplement && variant.nriForeignSupplementUsd
       ? variant.nriForeignSupplementUsd * adultsCount
@@ -215,6 +283,8 @@ export function calculateKailashQuotation(input: KailashPriceInput): KailashQuot
   return {
     variant,
     departure,
+    customerCategory,
+    bookingType,
     tierType,
     tierLabel,
     adultsCount,
@@ -225,6 +295,7 @@ export function calculateKailashQuotation(input: KailashPriceInput): KailashQuot
     singleRoomSupplement,
     hotSpringSupplement,
     nriForeignSupplement,
+    priceAvailable: true,
     unitPriceUsd,
     baseTotalUsd,
     singleRoomTotalUsd,
@@ -234,7 +305,7 @@ export function calculateKailashQuotation(input: KailashPriceInput): KailashQuot
     estimatedTotalUsd,
     bookingDepositUsd: variant.bookingDepositUsd * adultsCount,
     bookingDepositInr: variant.bookingDepositInr * adultsCount,
-    currency: "USD",
+    currency,
     pricingStatus: requiresManualConfirmation
       ? "CUSTOM_QUOTATION_REQUIRED"
       : "EXACT_MATCH",

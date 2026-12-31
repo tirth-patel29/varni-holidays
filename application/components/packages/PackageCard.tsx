@@ -24,6 +24,9 @@ interface PackageCardProps {
 
 export function formatInrPrice(amount: number | null, currency = 'INR'): string {
   if (amount === null || amount <= 0) return 'Price on Request';
+  if (currency === 'USD') {
+    return `$${Math.round(amount).toLocaleString('en-US')} USD`;
+  }
   const symbol = currency === 'INR' || !currency ? '₹' : `${currency} `;
   return `${symbol}${Math.round(amount).toLocaleString('en-IN')}`;
 }
@@ -36,7 +39,11 @@ export default function PackageCard({
   const effectiveMode =
     mode || (pkg.tourType === 'GROUP' ? 'GROUP' : 'PERSONAL');
   const detailHref =
-    effectiveMode === 'GROUP'
+    pkg.slug === 'bali-air-inclusive-group-tour'
+      ? '/packages/bali-air-inclusive-group-tour'
+      : pkg.slug === 'kailash-mansarovar-yatra-2027' || pkg.slug.startsWith('kailash-')
+      ? '/packages/kailash'
+      : effectiveMode === 'GROUP'
       ? `/packages/group/${pkg.slug}`
       : `/packages/personal/${pkg.slug}`;
 

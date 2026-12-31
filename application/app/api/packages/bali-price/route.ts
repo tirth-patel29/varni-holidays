@@ -19,6 +19,7 @@ export async function GET(req: NextRequest) {
   const packageId = searchParams.get('packageId') || undefined;
   const hotelOptionId = searchParams.get('hotelOptionId') || undefined;
   const departureDate = searchParams.get('departureDate') || undefined;
+  const customerCategory = searchParams.get('customerCategory') || undefined;
   const adultsCount = parseInt(searchParams.get('adults') || '2', 10);
   const childrenCount = parseInt(searchParams.get('children') || '0', 10);
   const roomsCount = searchParams.get('rooms')
@@ -29,6 +30,7 @@ export async function GET(req: NextRequest) {
     packageId,
     hotelOptionId,
     departureDate,
+    customerCategory,
     adultsCount,
     childrenCount,
     roomsCount,

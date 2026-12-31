@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Baby,
@@ -42,6 +42,17 @@ import CountryPhoneInput from '@/components/CountryPhoneInput';
 import EnquirySuccessModal from '@/components/EnquirySuccessModal';
 import type { PackageCardItem } from '@/lib/packages/public-catalogue';
 import PackageCard from './PackageCard';
+import {
+  CustomerCategoryBar,
+  CustomerClassificationModal,
+} from '@/components/packages/CustomerClassificationModal';
+import {
+  deriveBookingType,
+  normalizeCustomerCategory,
+  type CustomerCategory,
+} from '@/lib/packages/classification';
+
+const BALI_CATEGORY_SESSION_KEY = 'varni_booking_category_v1';
 
 interface BaliPackageConfiguratorProps {
   similarTours?: PackageCardItem[];
@@ -67,6 +78,8 @@ export default function BaliPackageConfigurator({
   const [selectedDateIso, setSelectedDateIso] = useState<string>(
     defaultDeparture.departureDates[0].isoDate
   );
+  const [customerCategory, setCustomerCategory] = useState<CustomerCategory | null>(null);
+  const [categoryHydrated, setCategoryHydrated] = useState<boolean>(false);
 
   // Traveller breakdown & room details
   const [adultsCount, setAdultsCount] = useState<number>(2);
@@ -97,12 +110,38 @@ export default function BaliPackageConfigurator({
     [selectedMonthKey]
   );
 
+  useEffect(() => {
+    try {
+      const saved = normalizeCustomerCategory(
+        window.sessionStorage.getItem(BALI_CATEGORY_SESSION_KEY)
+      );
+      if (saved) {
+        setCustomerCategory(saved);
+        setPhoneCountryCode(saved === 'NRI' ? '+1' : '+91');
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    setCategoryHydrated(true);
+  }, []);
+
+  const handleSelectCustomerCategory = (cat: CustomerCategory) => {
+    setCustomerCategory(cat);
+    setPhoneCountryCode(cat === 'NRI' ? '+1' : '+91');
+    try {
+      window.sessionStorage.setItem(BALI_CATEGORY_SESSION_KEY, cat);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
   const quotation = useMemo(
     () =>
       calculateBaliQuotation({
         packageId: selectedPackageId,
         hotelOptionId: selectedOptionId,
         departureDate: selectedDateIso,
+        customerCategory: customerCategory || 'INDIAN_RESIDENT',
         adultsCount,
         childrenCount,
         infantsCount,
@@ -116,6 +155,7 @@ export default function BaliPackageConfigurator({
       selectedPackageId,
       selectedOptionId,
       selectedDateIso,
+      customerCategory,
       adultsCount,
       childrenCount,
       infantsCount,
@@ -238,7 +278,10 @@ export default function BaliPackageConfigurator({
         occupancyType,
         preferredTravelDate: quotation.selectedDepartureDate,
         departureCity: selectedDeparture.departureCity,
-        enquirySource: 'GROUP_TOUR',
+        customerCategory: customerCategory || 'INDIAN_RESIDENT',
+        bookingType: deriveBookingType(adultsCount),
+        currency: customerCategory === 'NRI' ? 'USD' : 'INR',
+        enquirySource: deriveBookingType(adultsCount) === 'GROUP' ? 'GROUP_TOUR' : 'PERSONAL_TOUR',
         packageNameSnapshot: `${activeMonthCard.monthYear} • ${quotation.selectedDepartureDateDisplay} • ${selectedHotelOption.optionCode}`,
         specialRequests: combinedRemarks || undefined,
         whatsappConsent,
@@ -256,8 +299,16 @@ export default function BaliPackageConfigurator({
     }
   };
 
+  const bookingType = deriveBookingType(adultsCount);
+  const priceHiddenUntilClassified = categoryHydrated && customerCategory === null;
+
   return (
     <div className="min-h-screen bg-[#FBF9F5] text-[#0F2942] pb-24 lg:pb-16">
+      <CustomerClassificationModal
+        open={priceHiddenUntilClassified}
+        destinationName="Bali"
+        onSelect={handleSelectCustomerCategory}
+      />
       {/* Bali Destination Hero */}
       <section className="relative overflow-hidden bg-[#0B3B44] text-white border-b border-white/10">
         <img
@@ -676,7 +727,7 @@ export default function BaliPackageConfigurator({
                     <button
                       type="button"
                       aria-label="Increase adults"
-                      onClick={() => setAdultsCount((c) => Math.min(20, c + 1))}
+                      onClick={() => setAdultsCount((c) => Math.min(40, c + 1))}
                       className="w-8 h-8 rounded-lg border border-[#CBD5E1] bg-white flex items-center justify-center hover:bg-slate-50"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -1050,20 +1101,46 @@ export default function BaliPackageConfigurator({
               className="bg-white rounded-2xl border border-[#DCE2E8] shadow-lg overflow-hidden"
             >
               <div className="bg-[#0B3B44] text-white p-5 sm:p-6">
+                {customerCategory && (
+                  <div className="mb-3">
+                    <CustomerCategoryBar
+                      customerCategory={customerCategory}
+                      currency={quotation.currency}
+                      bookingType={bookingType}
+                      adultsCount={adultsCount}
+                      onChangeCategory={handleSelectCustomerCategory}
+                    />
+                  </div>
+                )}
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#FDBA74] block">
                   Estimated Package Total ({selectedDeparture.durationCode})
                 </span>
                 <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-3xl sm:text-4xl font-bold tracking-tight">
-                    {formatBaliInr(quotation.estimatedTotalInr)}
-                  </span>
-                  <span className="text-xs text-white/85">
-                    ({adultsCount} {adultsCount === 1 ? 'adult' : 'adults'})
-                  </span>
+                  {!customerCategory ? (
+                    <span className="text-xl font-bold tracking-tight text-white/75">
+                      Select booking category...
+                    </span>
+                  ) : !quotation.priceAvailable ? (
+                    <span className="text-2xl sm:text-3xl font-bold tracking-tight text-[#FDBA74]">
+                      Price on Request (USD)
+                    </span>
+                  ) : (
+                    <>
+                      <span className="text-3xl sm:text-4xl font-bold tracking-tight">
+                        {formatBaliInr(quotation.estimatedTotalInr)}
+                      </span>
+                      <span className="text-xs text-white/85">
+                        ({adultsCount} {adultsCount === 1 ? 'adult' : 'adults'})
+                      </span>
+                    </>
+                  )}
                 </div>
                 <p className="text-xs text-white/80 mt-1">
-                  {formatBaliInr(quotation.pricePerPersonInr)} per adult •{' '}
-                  {quotation.pricingDisclaimer}
+                  {!customerCategory
+                    ? 'Choose Indian Resident or NRI to view pricing'
+                    : !quotation.priceAvailable
+                    ? `NRI (USD) rate not published • ${bookingType} (${adultsCount} Adults) • Submit for confirmed USD quote`
+                    : `${formatBaliInr(quotation.pricePerPersonInr)} per adult • ${bookingType} • ${quotation.pricingDisclaimer}`}
                 </p>
               </div>
 

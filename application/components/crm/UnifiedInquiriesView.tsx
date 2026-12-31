@@ -25,6 +25,7 @@ import {
   formatStageLabel,
   formatDateIn,
 } from '@/lib/crm/lead-labels';
+import { formatClassificationBadge } from '@/lib/packages/classification';
 
 export interface UnifiedInquiriesData {
   items: any[];
@@ -104,6 +105,10 @@ export default function UnifiedInquiriesView({
   const [stage, setStage] = useState('ALL');
   const [assignedUserId, setAssignedUserId] = useState('ALL');
   const [baliPackageNumber, setBaliPackageNumber] = useState('ALL');
+  const [destinationFilter, setDestinationFilter] = useState('ALL');
+  const [bookingTypeFilter, setBookingTypeFilter] = useState('ALL');
+  const [customerCategoryFilter, setCustomerCategoryFilter] = useState('ALL');
+  const [currencyFilter, setCurrencyFilter] = useState('ALL');
   const [departureDate, setDepartureDate] = useState('');
   const [sortBy, setSortBy] = useState<'updatedAt' | 'createdAt' | 'travelStartDate' | 'stage'>('updatedAt');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
@@ -141,7 +146,7 @@ export default function UnifiedInquiriesView({
 
   const fetchInquiries = useCallback(
     async (isManualRefresh = false) => {
-      const signature = `${page}|${pageSize}|${search}|${source}|${serviceType}|${stage}|${assignedUserId}|${baliPackageNumber}|${departureDate}|${sortBy}|${sortDir}`;
+      const signature = `${page}|${pageSize}|${search}|${source}|${serviceType}|${stage}|${assignedUserId}|${baliPackageNumber}|${destinationFilter}|${bookingTypeFilter}|${customerCategoryFilter}|${currencyFilter}|${departureDate}|${sortBy}|${sortDir}`;
       if (!isManualRefresh && lastLoadedSignatureRef.current === signature) {
         setLoading(false);
         return;
@@ -164,6 +169,10 @@ export default function UnifiedInquiriesView({
           stage,
           assignedUserId,
           baliPackageNumber,
+          destinationFilter,
+          bookingTypeFilter,
+          customerCategoryFilter,
+          currencyFilter,
           departureDate: departureDate || undefined,
           sortBy,
           sortDir,
@@ -184,7 +193,7 @@ export default function UnifiedInquiriesView({
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [page, pageSize, search, source, serviceType, stage, assignedUserId, baliPackageNumber, departureDate, sortBy, sortDir]
+    [page, pageSize, search, source, serviceType, stage, assignedUserId, baliPackageNumber, destinationFilter, bookingTypeFilter, customerCategoryFilter, currencyFilter, departureDate, sortBy, sortDir]
   );
 
   useEffect(() => {
@@ -313,6 +322,58 @@ export default function UnifiedInquiriesView({
           <option value="WHATSAPP_ALL">WhatsApp (All)</option>
           <option value="WEBSITE_ALL">Website (All)</option>
           <option value="CRM_MANUAL">Manual CRM</option>
+        </select>
+
+        <select
+          value={destinationFilter}
+          onChange={(e) => {
+            setDestinationFilter(e.target.value);
+            setPage(1);
+          }}
+          className="h-8 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-700 focus:outline-none"
+        >
+          <option value="ALL">All Destinations</option>
+          <option value="BALI">Bali</option>
+          <option value="KAILASH">Kailash</option>
+        </select>
+
+        <select
+          value={bookingTypeFilter}
+          onChange={(e) => {
+            setBookingTypeFilter(e.target.value);
+            setPage(1);
+          }}
+          className="h-8 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-700 focus:outline-none"
+        >
+          <option value="ALL">All Booking Types</option>
+          <option value="PERSONAL">Personal (1–10)</option>
+          <option value="GROUP">Group (11+)</option>
+        </select>
+
+        <select
+          value={customerCategoryFilter}
+          onChange={(e) => {
+            setCustomerCategoryFilter(e.target.value);
+            setPage(1);
+          }}
+          className="h-8 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-700 focus:outline-none"
+        >
+          <option value="ALL">All Categories</option>
+          <option value="INDIAN_RESIDENT">Indian Resident</option>
+          <option value="NRI">NRI</option>
+        </select>
+
+        <select
+          value={currencyFilter}
+          onChange={(e) => {
+            setCurrencyFilter(e.target.value);
+            setPage(1);
+          }}
+          className="h-8 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-700 focus:outline-none"
+        >
+          <option value="ALL">All Currencies</option>
+          <option value="INR">INR (₹)</option>
+          <option value="USD">USD ($)</option>
         </select>
 
         <select
@@ -451,7 +512,7 @@ export default function UnifiedInquiriesView({
               <tr>
                 <td colSpan={8} className="py-10 text-center text-slate-500 space-y-2.5">
                   <p>No inquiries matched the selected filters.</p>
-                  {(searchInput || source !== defaultSource || serviceType !== 'ALL' || stage !== 'ALL' || assignedUserId !== 'ALL' || baliPackageNumber !== 'ALL' || departureDate) && (
+                  {(searchInput || source !== defaultSource || serviceType !== 'ALL' || stage !== 'ALL' || assignedUserId !== 'ALL' || baliPackageNumber !== 'ALL' || destinationFilter !== 'ALL' || bookingTypeFilter !== 'ALL' || customerCategoryFilter !== 'ALL' || currencyFilter !== 'ALL' || departureDate) && (
                     <button
                       type="button"
                       onClick={() => {
@@ -462,6 +523,10 @@ export default function UnifiedInquiriesView({
                         setStage('ALL');
                         setAssignedUserId('ALL');
                         setBaliPackageNumber('ALL');
+                        setDestinationFilter('ALL');
+                        setBookingTypeFilter('ALL');
+                        setCustomerCategoryFilter('ALL');
+                        setCurrencyFilter('ALL');
                         setDepartureDate('');
                         setPage(1);
                       }}
@@ -520,9 +585,23 @@ export default function UnifiedInquiriesView({
                       {item.packageDetail?.rateBasis?.startsWith('Bali ') && (
                         <div className="text-[10px] text-[#0F766E] font-semibold truncate mt-0.5">
                           {item.packageDetail.packageNameSnapshot || item.packageDetail.variantName}
-                          {item.packageDetail.quotedUnitPriceInr
+                          {item.packageDetail.quotedUnitPriceInr && item.packageDetail.currency !== 'USD'
                             ? ` · ₹${Number(item.packageDetail.quotedUnitPriceInr).toLocaleString('en-IN')}/pp`
                             : ''}
+                        </div>
+                      )}
+                      {(item.packageDetail?.customerCategory || item.packageDetail?.bookingType || item.packageDetail?.currency) && (
+                        <div className="inline-block mt-1 px-1.5 py-0.5 bg-[#E0F2FE] text-[#0B2545] text-[10px] font-bold">
+                          {formatClassificationBadge({
+                            destinationLabel: item.packageDetail?.rateBasis?.startsWith('Kailash ')
+                              ? 'Kailash'
+                              : item.packageDetail?.rateBasis?.startsWith('Bali ')
+                              ? 'Bali'
+                              : item.destination || 'Package',
+                            bookingType: item.packageDetail?.bookingType,
+                            customerCategory: item.packageDetail?.customerCategory,
+                            currency: item.packageDetail?.currency,
+                          })}
                         </div>
                       )}
                     </td>

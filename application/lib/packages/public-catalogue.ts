@@ -255,7 +255,89 @@ async function fetchPublishedCardRows(): Promise<PackageCardItem[]> {
     orderBy: [{ featured: 'desc' }, { updatedAt: 'desc' }],
   });
 
-  return rows.map(toCardItem);
+  const cards = rows.map(toCardItem);
+
+  const hasBali = cards.some((c) => c.slug === 'bali-air-inclusive-group-tour');
+  if (!hasBali) {
+    cards.unshift({
+      id: 'bali-air-inclusive-group-tour',
+      slug: 'bali-air-inclusive-group-tour',
+      title: 'Bali Air-Inclusive Group Series (Ex-Ahmedabad)',
+      destination: 'Bali',
+      region: 'Southeast Asia',
+      country: 'Indonesia',
+      isInternational: true,
+      category: 'International Holidays',
+      tourType: 'BOTH',
+      durationDays: 7,
+      durationNights: 6,
+      pickupLocation: 'Ahmedabad (AMD)',
+      departureCities: ['Ahmedabad (AMD)'],
+      shortDescription:
+        'Curated 2027 Bali departures with return flights, Kuta & Jimbaran/Ubud stays, private pool villa options, and Nusa Penida island tour.',
+      highlights: ['Return Flights Ex-AMD', 'Kuta + Jimbaran / Ubud', 'Nusa Penida Tour'],
+      heroImageUrl: '/images/packages/bali/bali-uluwatu-temple.jpg',
+      brochureUrl: '',
+      brochureName: '',
+      inclusions: ['Flights', 'Hotels', 'Breakfast', 'Transfers', 'Sightseeing'],
+      isEnquiryOnly: false,
+      currency: 'INR',
+      startingPrice: 59999,
+      originalPrice: null,
+      offerLabel: '2027 Series',
+      featured: true,
+      hasMeals: true,
+      hasTransfers: true,
+      hotelCategory: 'Deluxe / Private Pool Villa',
+      nextDepartureDate: '2027-01-11',
+      nextDepartureStatus: 'AVAILABLE',
+      upcomingDeparturesCount: 5,
+      departureMonths: ['January 2027', 'February 2027', 'March 2027'],
+      variantCount: 5,
+    });
+  }
+
+  const hasKailash = cards.some((c) => c.slug === 'kailash-mansarovar-yatra-2027');
+  if (!hasKailash) {
+    cards.unshift({
+      id: 'kailash-mansarovar-yatra-2027',
+      slug: 'kailash-mansarovar-yatra-2027',
+      title: 'Sacred Kailash Mansarovar Yatra 2027',
+      destination: 'Mount Kailash & Lake Mansarovar',
+      region: 'Tibet & Himalayas',
+      country: 'Tibet (China)',
+      isInternational: true,
+      category: 'International Pilgrimage',
+      tourType: 'BOTH',
+      durationDays: 12,
+      durationNights: 11,
+      pickupLocation: 'Lhasa / Kathmandu / Shanghai',
+      departureCities: ['Lhasa', 'Kathmandu', 'Shanghai'],
+      shortDescription:
+        '4 sacred Kailash routes via Lhasa, Everest Base Camp (with Ali flight option), Kathmandu, or China Sky Train with official Tibet permits.',
+      highlights: ['4 Sacred Routes', 'Official Tibet Permits', '11 Batches (May–Oct 2027)'],
+      heroImageUrl: '/images/packages/kailash/kailash-hero.jpg',
+      brochureUrl: '',
+      brochureName: '',
+      inclusions: ['Hotels & Camps', 'Vegetarian Meals', 'Tibet Permits', 'Guide'],
+      isEnquiryOnly: false,
+      currency: 'USD',
+      startingPrice: 2500,
+      originalPrice: null,
+      offerLabel: '2027 NRI Special',
+      featured: true,
+      hasMeals: true,
+      hasTransfers: true,
+      hotelCategory: '4★ City + Yatra Camps',
+      nextDepartureDate: '2027-05-03',
+      nextDepartureStatus: 'AVAILABLE',
+      upcomingDeparturesCount: 11,
+      departureMonths: ['May 2027', 'June 2027', 'July 2027', 'August 2027', 'September 2027', 'October 2027'],
+      variantCount: 5,
+    });
+  }
+
+  return cards;
 }
 
 export const getCachedPublishedCards = unstable_cache(

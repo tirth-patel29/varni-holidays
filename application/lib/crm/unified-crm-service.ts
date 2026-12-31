@@ -2709,6 +2709,10 @@ export interface UnifiedInquiriesQuery {
   stage?: string;
   assignedUserId?: string;
   baliPackageNumber?: string;
+  destinationFilter?: string;
+  bookingTypeFilter?: string;
+  customerCategoryFilter?: string;
+  currencyFilter?: string;
   departureDate?: string;
   sortBy?: 'createdAt' | 'updatedAt' | 'travelStartDate' | 'stage';
   sortDir?: 'asc' | 'desc';
@@ -2747,6 +2751,45 @@ export async function getUnifiedInquiriesPaginated(
     where.packageDetail = {
       rateBasis: { startsWith: `Bali bali-pkg-${pkgNum}` },
     };
+  }
+
+  const extraAnd: Prisma.LeadWhereInput[] = [];
+  if (params.destinationFilter === 'BALI') {
+    extraAnd.push({
+      OR: [
+        { destination: { contains: 'Bali', mode: 'insensitive' } },
+        { packageDetail: { rateBasis: { startsWith: 'Bali ' } } },
+      ],
+    });
+  } else if (params.destinationFilter === 'KAILASH') {
+    extraAnd.push({
+      OR: [
+        { destination: { contains: 'Kailash', mode: 'insensitive' } },
+        { packageDetail: { rateBasis: { startsWith: 'Kailash ' } } },
+      ],
+    });
+  }
+
+  if (params.bookingTypeFilter && params.bookingTypeFilter !== 'ALL') {
+    extraAnd.push({
+      packageDetail: { bookingType: params.bookingTypeFilter },
+    });
+  }
+
+  if (params.customerCategoryFilter && params.customerCategoryFilter !== 'ALL') {
+    extraAnd.push({
+      packageDetail: { customerCategory: params.customerCategoryFilter },
+    });
+  }
+
+  if (params.currencyFilter && params.currencyFilter !== 'ALL') {
+    extraAnd.push({
+      packageDetail: { currency: params.currencyFilter },
+    });
+  }
+
+  if (extraAnd.length > 0) {
+    where.AND = [...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []), ...extraAnd];
   }
 
   if (params.departureDate && /^\d{4}-\d{2}-\d{2}$/.test(params.departureDate.trim())) {

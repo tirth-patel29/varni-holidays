@@ -549,6 +549,7 @@ export async function searchCustomersAndLeadsFromDbAndRepo(query: string) {
         ? {
             isDeleted: false,
             OR: [
+              { id: query.trim() },
               { referenceId: { contains: qLower, mode: 'insensitive' } },
               { customer: { fullName: { contains: qLower, mode: 'insensitive' } } },
               { customer: { phoneNumber: { contains: qLower } } },
