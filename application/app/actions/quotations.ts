@@ -23,6 +23,7 @@ import { googleSheetsSync } from '@/lib/integrations/google-sheets';
 import { recordCrmAuditEvent } from '@/lib/crm/unified-crm-service';
 import { requirePermission } from '@/lib/auth/rbac';
 import { createQuotationAccessToken } from '@/lib/quotations/access-token';
+import { ensureKailashPackageInDb } from '@/lib/packages/kailash-db-sync';
 import { checkRateLimit } from '@/lib/auth/rate-limit';
 
 /**
@@ -1365,11 +1366,15 @@ function mapDbPackageToCatalogueItem(pkg: any) {
       id: v.id,
       name: v.name,
       code: v.code,
+      currency: v.currency || pkg.currency || 'INR',
       startingPriceInr: Number(v.startingPrice ?? v.adultPrice ?? pkg.startingPrice ?? 0),
       hotelCategory: v.hotelCategory || null,
       mealPlan: v.mealPlan || null,
       transportType: v.transportType || null,
       hotelNames: Array.isArray(v.hotelNames) ? v.hotelNames : [],
+      inclusions: Array.isArray(v.inclusions) ? v.inclusions : [],
+      exclusions: Array.isArray(v.exclusions) ? v.exclusions : [],
+      itineraryDays: Array.isArray(v.itineraryOverridesJson) ? v.itineraryOverridesJson : undefined,
       notes: v.notes || null,
     })),
     accommodations: Array.isArray(pkg.accommodations)
@@ -1397,6 +1402,7 @@ function mapDbPackageToCatalogueItem(pkg: any) {
  */
 export async function getPackageCatalogueAction() {
   try {
+    await ensureKailashPackageInDb();
     const dbPackages = await prisma.package.findMany({
       where: {
         status: 'PUBLISHED',
@@ -1439,6 +1445,7 @@ export async function getPackageCatalogueItemAction(idOrSlug: string) {
     if (!idOrSlug?.trim()) {
       return { success: false, error: 'Package identifier is required' };
     }
+    await ensureKailashPackageInDb();
     const pkg = await prisma.package.findFirst({
       where: {
         status: 'PUBLISHED',

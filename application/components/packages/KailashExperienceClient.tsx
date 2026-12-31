@@ -625,7 +625,9 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
                   <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5">
                     <span className="text-[11px] font-medium text-slate-500">{cat.durationRange}</span>
                     <span className="text-sm font-bold text-[#0B2545]">
-                      From ${cat.startingPriceUsd.toLocaleString("en-US")}
+                      {customerCategory === "NRI"
+                        ? `From $${cat.startingPriceUsd.toLocaleString("en-US")} USD`
+                        : "Price on Request (INR)"}
                     </span>
                   </div>
                 </div>
@@ -673,12 +675,18 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
                       </p>
                     </div>
                     <div className="text-right shrink-0">
-                      <div className={`text-[11px] ${isVarSelected ? "text-[#E0F2FE]/80" : "text-slate-500"}`}>
-                        From
-                      </div>
-                      <div className="text-base font-bold">
-                        ${v.startingPriceUsd.toLocaleString("en-US")}
-                      </div>
+                      {customerCategory === "NRI" ? (
+                        <>
+                          <div className={`text-[11px] ${isVarSelected ? "text-[#E0F2FE]/80" : "text-slate-500"}`}>
+                            From
+                          </div>
+                          <div className="text-base font-bold">
+                            ${v.startingPriceUsd.toLocaleString("en-US")} USD
+                          </div>
+                        </>
+                      ) : (
+                        <div className="text-xs font-bold">Price on Request (INR)</div>
+                      )}
                     </div>
                   </button>
                 );
@@ -814,7 +822,9 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
                     <div className="flex items-center justify-between">
                       <span className="text-sm font-bold text-[#0B2545]">Fixed Group (SIC)</span>
                       <span className="text-sm font-bold text-[#0B2545]">
-                        ${activeVariant.sicPriceUsd.toLocaleString("en-US")}/pp
+                        {customerCategory === "NRI"
+                          ? `$${activeVariant.sicPriceUsd.toLocaleString("en-US")}/pp`
+                          : "Price on Request (INR)"}
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-slate-600">{activeVariant.sicLabel}</p>
@@ -834,7 +844,9 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
                       <span className="text-xs font-semibold text-[#C8A253]">Group Tiered</span>
                     </div>
                     <p className="mt-1 text-xs text-slate-600">
-                      Dedicated coach &amp; guide • From ${activeVariant.exclusiveTiers[activeVariant.exclusiveTiers.length - 1].pricePerPersonUsd.toLocaleString("en-US")}/pp
+                      {customerCategory === "NRI"
+                        ? `Dedicated coach & guide • From $${activeVariant.exclusiveTiers[activeVariant.exclusiveTiers.length - 1].pricePerPersonUsd.toLocaleString("en-US")}/pp`
+                        : "Dedicated coach & guide • Price on Request (INR)"}
                     </p>
                   </button>
                 </div>
@@ -855,7 +867,9 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
                         >
                           <div className="font-semibold">{t.label}</div>
                           <div className="mt-0.5 font-bold">
-                            ${t.pricePerPersonUsd.toLocaleString("en-US")} / adult
+                            {customerCategory === "NRI"
+                              ? `$${t.pricePerPersonUsd.toLocaleString("en-US")} / adult`
+                              : "Price on Request (INR)"}
                           </div>
                         </div>
                       );
@@ -953,7 +967,7 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
                     </div>
                   </div>
                   <span className="text-sm font-bold text-[#0B2545] shrink-0">
-                    +${activeVariant.singleRoomSupplementUsd}/room
+                    {customerCategory === "NRI" ? `+$${activeVariant.singleRoomSupplementUsd}/room` : "Quote in INR"}
                   </span>
                 </label>
 
@@ -982,7 +996,7 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
                       </div>
                     </div>
                     <span className="text-sm font-bold text-[#0B2545] shrink-0">
-                      +${activeVariant.hotSpringSupplementUsd}/pp
+                      {customerCategory === "NRI" ? `+$${activeVariant.hotSpringSupplementUsd}/pp` : "Quote in INR"}
                     </span>
                   </label>
                 )}
@@ -1012,7 +1026,7 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
                       </div>
                     </div>
                     <span className="text-sm font-bold text-[#0B2545] shrink-0">
-                      +${activeVariant.nriForeignSupplementUsd}/pp
+                      {customerCategory === "NRI" ? `+$${activeVariant.nriForeignSupplementUsd}/pp` : "Quote in INR"}
                     </span>
                   </label>
                 )}

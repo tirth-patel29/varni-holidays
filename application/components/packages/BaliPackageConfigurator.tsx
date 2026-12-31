@@ -301,6 +301,8 @@ export default function BaliPackageConfigurator({
 
   const bookingType = deriveBookingType(adultsCount);
   const priceHiddenUntilClassified = categoryHydrated && customerCategory === null;
+  const displayBaliCardPrice = (amountInr: number) =>
+    customerCategory === 'INDIAN_RESIDENT' ? formatBaliInr(amountInr) : 'Price on Request (USD)';
 
   return (
     <div className="min-h-screen bg-[#FBF9F5] text-[#0F2942] pb-24 lg:pb-16">
@@ -444,7 +446,7 @@ export default function BaliPackageConfigurator({
                         <div className="flex items-baseline justify-between pt-1">
                           <span className="text-[11px] text-[#64748B]">Starting from</span>
                           <span className="text-sm font-bold text-[#0F766E]">
-                            {formatBaliInr(month.startingPriceInr)}
+                            {displayBaliCardPrice(month.startingPriceInr)}
                           </span>
                         </div>
                       </div>
@@ -525,7 +527,7 @@ export default function BaliPackageConfigurator({
                                 isSelected ? 'text-[#FDBA74]' : 'text-[#0F766E]'
                               }`}
                             >
-                              {formatBaliInr(dep.startingPriceInr)}
+                              {displayBaliCardPrice(dep.startingPriceInr)}
                             </span>
                             <span
                               className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold ${
@@ -616,7 +618,7 @@ export default function BaliPackageConfigurator({
 
                         <div className="flex items-baseline gap-1.5">
                           <span className="text-xl font-bold text-[#0F2942]">
-                            {formatBaliInr(opt.pricePerPersonInr)}
+                            {displayBaliCardPrice(opt.pricePerPersonInr)}
                           </span>
                           <span className="text-[11px] text-[#64748B]">/ adult</span>
                         </div>
@@ -1127,7 +1129,7 @@ export default function BaliPackageConfigurator({
                   ) : (
                     <>
                       <span className="text-3xl sm:text-4xl font-bold tracking-tight">
-                        {formatBaliInr(quotation.estimatedTotalInr)}
+                        {displayBaliCardPrice(quotation.estimatedTotalInr)}
                       </span>
                       <span className="text-xs text-white/85">
                         ({adultsCount} {adultsCount === 1 ? 'adult' : 'adults'})
@@ -1211,13 +1213,13 @@ export default function BaliPackageConfigurator({
                   <div className="flex items-center justify-between">
                     <span className="text-[#5A6B7C]">Price per adult</span>
                     <span className="font-semibold text-[#0F2942]">
-                      {formatBaliInr(quotation.pricePerPersonInr)}
+                      {displayBaliCardPrice(quotation.pricePerPersonInr)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-[#5A6B7C]">Adult estimated total</span>
                     <span className="font-semibold text-[#0F2942]">
-                      {formatBaliInr(quotation.adultEstimatedTotalInr)}
+                      {displayBaliCardPrice(quotation.adultEstimatedTotalInr)}
                     </span>
                   </div>
                   {quotation.hasChildrenRequiringQuote && (
@@ -1235,7 +1237,7 @@ export default function BaliPackageConfigurator({
                   <div className="flex items-center justify-between pt-2 border-t border-[#E6E1D6] text-sm font-bold text-[#0F2942]">
                     <span>Estimated Total</span>
                     <span className="text-[#0F766E]">
-                      {formatBaliInr(quotation.estimatedTotalInr)}
+                      {displayBaliCardPrice(quotation.estimatedTotalInr)}
                     </span>
                   </div>
                 </div>
@@ -1362,11 +1364,11 @@ export default function BaliPackageConfigurator({
         <div className="flex items-center justify-between gap-3 max-w-lg mx-auto">
           <div>
             <div className="text-[11px] text-[#5A6B7C]">
-              {quotation.selectedDepartureDateDisplay} • {formatBaliInr(quotation.pricePerPersonInr)}
+              {quotation.selectedDepartureDateDisplay} • {displayBaliCardPrice(quotation.pricePerPersonInr)}
               /adult
             </div>
             <div className="text-base font-bold text-[#0F2942]">
-              {formatBaliInr(quotation.estimatedTotalInr)}{' '}
+              {displayBaliCardPrice(quotation.estimatedTotalInr)}{' '}
               <span className="text-[11px] font-normal text-[#64748B]">Est.</span>
             </div>
           </div>

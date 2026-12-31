@@ -421,9 +421,6 @@ function CreateQuotationContent() {
         lead.title;
       if (pkgTitle) setTitle(pkgTitle);
       if (lead.destination) setDestination(lead.destination);
-      if (p.packageSlug) {
-        handleSelectPackage(p.packageSlug);
-      }
       if (p.adultsCount) setAdultsCount(p.adultsCount);
       if (p.childrenWithBedCount || p.childrenNoBedCount) {
         setChildrenCount((p.childrenWithBedCount || 0) + (p.childrenNoBedCount || 0));
@@ -436,6 +433,14 @@ function CreateQuotationContent() {
       const catLabel = p.customerCategory || snap?.customerCategory || (enqCur === 'USD' ? 'NRI' : 'INDIAN_RESIDENT');
       const bkType = p.bookingType || snap?.bookingType || ((p.adultsCount || 2) >= 11 ? 'GROUP' : 'PERSONAL');
       setEnquiryClassificationBanner(`${bkType} • ${catLabel} • ${enqCur}`);
+
+      const targetSlug =
+        snap?.type === 'KAILASH' || p.rateBasis?.startsWith('Kailash ')
+          ? 'kailash-mansarovar-yatra-2027'
+          : p.packageSlug;
+      if (targetSlug) {
+        handleSelectPackage(targetSlug, snap?.variantSlug || undefined, true);
+      }
     }
     setCrmSearch('');
   };
@@ -451,36 +456,73 @@ function CreateQuotationContent() {
     setCrmSearch('');
   };
 
-  const applyPackageDataToForm = (pkg: any) => {
+  const applyPackageDataToForm = (
+    pkg: any,
+    preferredVariantCode?: string,
+    preservePricing = false
+  ) => {
     if (!pkg) return;
     setSelectedPackageId(pkg.id || '');
     setTitle(pkg.title || '');
     setDestination(pkg.destination || '');
     if (pkg.durationNights) setDurationNights(pkg.durationNights);
     if (pkg.durationDays) setDurationDays(pkg.durationDays);
-    if (typeof pkg.defaultPriceInr === 'number' && pkg.defaultPriceInr > 0) {
-      setBasePrice(pkg.defaultPriceInr);
-      setPricingBasis('PER_PERSON');
+    if (!preservePricing) {
+      if (pkg.currency === 'USD' || pkg.currency === 'INR') {
+        setQuotationCurrency(pkg.currency);
+      }
+      if (typeof pkg.defaultPriceInr === 'number' && pkg.defaultPriceInr > 0) {
+        setBasePrice(pkg.defaultPriceInr);
+        setPricingBasis('PER_PERSON');
+      }
     }
     if (pkg.hotelCategory) setHotelCategory(pkg.hotelCategory);
     if (pkg.mealPlan) setMealPlan(pkg.mealPlan);
     if (pkg.transportType) setTransportType(pkg.transportType);
-    setInclusions(Array.isArray(pkg.inclusions) ? [...pkg.inclusions] : []);
-    setExclusions(Array.isArray(pkg.exclusions) ? [...pkg.exclusions] : []);
-    setItineraryDays(
-      Array.isArray(pkg.itineraryDays)
-        ? pkg.itineraryDays.map((d: any) => ({
-            dayNumber: d.dayNumber,
-            title: d.title || '',
-            description: d.description || '',
-            meals: d.meals || '',
-            stayDestination: d.stayDestination || '',
-          }))
-        : []
-    );
-    setTaxPercent(5); // 5% GST standard for tour packages
     const opts = Array.isArray(pkg.packageOptions) ? pkg.packageOptions : [];
-    setSelectedPackageVariantId(opts[0]?.id || '');
+    const matchedOpt = preferredVariantCode
+      ? opts.find((o: any) => o.code === preferredVariantCode || o.id === preferredVariantCode) || opts[0]
+      : opts[0];
+
+    const activeInclusions =
+      Array.isArray(matchedOpt?.inclusions) && matchedOpt.inclusions.length > 0
+        ? matchedOpt.inclusions
+        : Array.isArray(pkg.inclusions)
+        ? pkg.inclusions
+        : [];
+    const activeExclusions =
+      Array.isArray(matchedOpt?.exclusions) && matchedOpt.exclusions.length > 0
+        ? matchedOpt.exclusions
+        : Array.isArray(pkg.exclusions)
+        ? pkg.exclusions
+        : [];
+    const activeItinerary =
+      Array.isArray(matchedOpt?.itineraryDays) && matchedOpt.itineraryDays.length > 0
+        ? matchedOpt.itineraryDays
+        : Array.isArray(pkg.itineraryDays)
+        ? pkg.itineraryDays
+        : [];
+
+    setInclusions([...activeInclusions]);
+    setExclusions([...activeExclusions]);
+    setItineraryDays(
+      activeItinerary.map((d: any) => ({
+        dayNumber: d.dayNumber,
+        title: d.title || '',
+        description: d.description || '',
+        meals: d.meals || '',
+        stayDestination: d.stayDestination || '',
+      }))
+    );
+    if (activeItinerary.length > 1) {
+      setDurationDays(activeItinerary.length);
+      setDurationNights(activeItinerary.length - 1);
+    }
+    setTaxPercent(5); // 5% GST standard for tour packages
+    setSelectedPackageVariantId(matchedOpt?.id || '');
+    if (matchedOpt && !preservePricing && typeof matchedOpt.startingPriceInr === 'number' && matchedOpt.startingPriceInr > 0) {
+      setBasePrice(matchedOpt.startingPriceInr);
+    }
     setSelectedPackageMeta({
       highlights: Array.isArray(pkg.highlights) ? pkg.highlights : [],
       accommodations: Array.isArray(pkg.accommodations) ? pkg.accommodations : [],
@@ -492,7 +534,11 @@ function CreateQuotationContent() {
   };
 
   // Handle Selecting a Tour Package from Catalogue (async, no page refresh, preserves customer fields)
-  const handleSelectPackage = async (slugOrId: string) => {
+  const handleSelectPackage = async (
+    slugOrId: string,
+    preferredVariantCode?: string,
+    preservePricing = false
+  ) => {
     setSelectedPackageSlug(slugOrId);
     if (!slugOrId) {
       setSelectedPackageId('');
@@ -503,14 +549,14 @@ function CreateQuotationContent() {
 
     const cachedPkg = packages.find((p) => p.slug === slugOrId || p.id === slugOrId);
     if (cachedPkg) {
-      applyPackageDataToForm(cachedPkg);
+      applyPackageDataToForm(cachedPkg, preferredVariantCode, preservePricing);
     }
 
     setLoadingPackageDetails(true);
     try {
       const res = await getPackageCatalogueItemAction(slugOrId);
       if (res.success && res.package) {
-        applyPackageDataToForm(res.package);
+        applyPackageDataToForm(res.package, preferredVariantCode, preservePricing);
       }
     } catch (err) {
       console.warn('Async package detail fetch warning:', err);
@@ -521,7 +567,7 @@ function CreateQuotationContent() {
 
   const handleSelectPackageVariant = (variantId: string) => {
     setSelectedPackageVariantId(variantId);
-    const opt = selectedPackageMeta?.packageOptions?.find((o) => o.id === variantId);
+    const opt: any = selectedPackageMeta?.packageOptions?.find((o) => o.id === variantId);
     if (!opt) return;
     if (typeof opt.startingPriceInr === 'number' && opt.startingPriceInr > 0) {
       setBasePrice(opt.startingPriceInr);
@@ -529,6 +575,25 @@ function CreateQuotationContent() {
     if (opt.hotelCategory) setHotelCategory(opt.hotelCategory);
     if (opt.mealPlan) setMealPlan(opt.mealPlan);
     if (opt.transportType) setTransportType(opt.transportType);
+    if (Array.isArray(opt.inclusions) && opt.inclusions.length > 0) {
+      setInclusions([...opt.inclusions]);
+    }
+    if (Array.isArray(opt.exclusions) && opt.exclusions.length > 0) {
+      setExclusions([...opt.exclusions]);
+    }
+    if (Array.isArray(opt.itineraryDays) && opt.itineraryDays.length > 0) {
+      setItineraryDays(
+        opt.itineraryDays.map((d: any) => ({
+          dayNumber: d.dayNumber,
+          title: d.title || '',
+          description: d.description || '',
+          meals: d.meals || '',
+          stayDestination: d.stayDestination || '',
+        }))
+      );
+      setDurationDays(opt.itineraryDays.length);
+      setDurationNights(opt.itineraryDays.length - 1);
+    }
   };
 
   // Handle Selecting a Hotel from Catalogue
@@ -1345,11 +1410,15 @@ function CreateQuotationContent() {
                       onChange={(e) => handleSelectPackageVariant(e.target.value)}
                       className="w-full h-9 px-2 text-xs bg-[#F8FAFC] border border-[#CBD5E1] text-[#153650] font-semibold rounded-none"
                     >
-                      {selectedPackageMeta.packageOptions.map((opt) => (
-                        <option key={opt.id} value={opt.id}>
-                          {opt.name} (₹{Number(opt.startingPriceInr || 0).toLocaleString('en-IN')})
-                        </option>
-                      ))}
+                      {selectedPackageMeta.packageOptions.map((opt: any) => {
+                        const cur = (opt.currency || quotationCurrency || 'INR').toUpperCase();
+                        return (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.name} ({cur === 'USD' ? '$' : '₹'}
+                            {Number(opt.startingPriceInr || 0).toLocaleString(cur === 'USD' ? 'en-US' : 'en-IN')} {cur})
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
                 )}
