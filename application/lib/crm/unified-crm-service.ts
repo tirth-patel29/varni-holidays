@@ -2878,6 +2878,14 @@ export async function getInquiryDossierById(leadId: string) {
       assignedTo: { select: { id: true, fullName: true, email: true, phone: true } },
       flightDetail: { include: { segments: { orderBy: { segmentOrder: 'asc' } } } },
       packageDetail: { include: { package: { select: { id: true, title: true, slug: true } } } },
+      kailashJourneySession: {
+        include: {
+          events: {
+            orderBy: { createdAt: 'asc' },
+            take: 60,
+          },
+        },
+      },
       visaDetail: true,
       customHolidayDetail: true,
       insuranceDetail: true,

@@ -397,6 +397,48 @@ export default function PackagesHomepage({
         </div>
       </section>
 
+      {/* Sacred Kailash Mansarovar Yatra 2027 Spotlight */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12">
+        <div className="relative overflow-hidden rounded-3xl bg-[#0B2545] text-white shadow-xl">
+          <div className="grid grid-cols-1 lg:grid-cols-12">
+            <div className="p-7 sm:p-10 lg:col-span-7 flex flex-col justify-center">
+              <div className="inline-flex w-fit items-center gap-1.5 rounded-full border border-[#C8A253]/40 bg-white/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#F6E2A8]">
+                <Sparkles className="h-3.5 w-3.5 text-[#C8A253]" />
+                2027 NRI Special • 4 Sacred Routes
+              </div>
+              <h2 className="mt-3 text-2xl sm:text-3xl font-extrabold tracking-tight">
+                Sacred Mount Kailash &amp; Lake Mansarovar Yatra
+              </h2>
+              <p className="mt-2.5 text-sm text-sky-100/90 leading-relaxed max-w-2xl">
+                Choose from 4 curated pilgrimage routes — via Lhasa, Everest Base Camp (with optional
+                Ali–Lhasa flight), Kathmandu, or the Qinghai–Tibet Sky Train across China. Includes
+                Tibet permits, pure vegetarian meals, and 11 scheduled 2027 departures.
+              </p>
+              <div className="mt-5 flex flex-wrap items-center gap-4">
+                <Link
+                  href="/packages/kailash"
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#C8A253] px-5 py-3 text-sm font-bold text-[#0B2545] hover:bg-[#d8b468] transition-colors shadow-md"
+                >
+                  <span>Explore Kailash Routes &amp; 2027 Dates</span>
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+                <span className="text-xs font-semibold text-sky-100">
+                  Starting from <strong className="text-white text-sm">$2,500 USD</strong>
+                </span>
+              </div>
+            </div>
+            <div className="relative min-h-[220px] lg:col-span-5">
+              <img
+                src="/images/packages/kailash/kailash-hero.jpg"
+                alt="Mount Kailash at sunset"
+                className="h-full w-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t lg:bg-gradient-to-r from-[#0B2545] via-[#0B2545]/30 to-transparent" />
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* 4. Featured Group Tours */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
         <div className="flex items-end justify-between gap-4 mb-7">

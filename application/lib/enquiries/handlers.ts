@@ -14,6 +14,7 @@ import {
 } from "@/lib/validation/schemas";
 import { calculateKeralaPrice } from "@/lib/pricing/kerala";
 import { BALI_PACKAGE_SLUG, calculateBaliQuotation } from "@/lib/pricing/bali";
+import { isKailashSlug, calculateKailashQuotation } from "@/lib/pricing/kailash";
 import { findPackageBySlug } from "@/lib/quotations/catalogue";
 import { calculatePublicPackagePriceEstimate } from "@/lib/packages/public-pricing";
 import { sendEnquiryConfirmationEmail, EnquiryConfirmationParams } from "@/lib/integrations/email-service";
@@ -625,8 +626,8 @@ export async function handlePackageEnquiry(
     });
 
     const catPkg = findPackageBySlug(data.packageSlug);
-    const packageName = dbPkgLookup?.title || catPkg?.title || data.packageTitle || "Curated Holiday Package";
-    const destinationLabel = dbPkgLookup?.destination || catPkg?.destination || data.destination || packageName;
+    let packageName = dbPkgLookup?.title || catPkg?.title || data.packageTitle || "Curated Holiday Package";
+    let destinationLabel = dbPkgLookup?.destination || catPkg?.destination || data.destination || packageName;
     const durationCode: "5N6D" | "6N7D" =
       data.duration === "5N/6D" || data.duration === "5N6D" ? "5N6D" : "6N7D";
 
@@ -702,6 +703,23 @@ export async function handlePackageEnquiry(
     const isBaliPkg =
       data.packageSlug === BALI_PACKAGE_SLUG ||
       Boolean(data.baliPackageId || data.baliOptionId);
+    const isKailashPkg =
+      isKailashSlug(data.packageSlug) || Boolean(data.kailashVariantSlug);
+
+    const kailashQuote = isKailashPkg
+      ? calculateKailashQuotation({
+          variantSlug: data.kailashVariantSlug || data.packageSlug,
+          departureCode: data.kailashDepartureCode || data.departureId,
+          tierType: data.kailashTierType,
+          adultsCount: data.adultsCount,
+          childrenCount: data.childrenWithBedCount + data.childrenNoBedCount,
+          infantsCount: data.infantsCount,
+          roomsCount: data.roomsCount,
+          singleRoomSupplement: data.kailashSingleRoomSupplement,
+          hotSpringSupplement: data.kailashHotSpringSupplement,
+          nriForeignSupplement: data.kailashNriForeignSupplement,
+        })
+      : null;
 
     const baliQuote = isBaliPkg
       ? calculateBaliQuotation({
@@ -720,13 +738,19 @@ export async function handlePackageEnquiry(
 
     if (baliQuote) {
       durationLabel = baliQuote.departure.durationCode;
+    } else if (kailashQuote) {
+      durationLabel = `${kailashQuote.variant.durationNights}N/${kailashQuote.variant.durationDays}D`;
+      packageName = kailashQuote.variant.title;
+      destinationLabel = "Mount Kailash & Lake Mansarovar, Tibet";
     }
 
-    const effectiveUnitPrice = baliQuote
+    const effectiveUnitPrice = kailashQuote
+      ? kailashQuote.unitPriceUsd
+      : baliQuote
       ? baliQuote.pricePerPersonInr
       : variantUnitPrice ?? data.selectedUnitPrice ?? (isKeralaPkg ? pricingResult.unitPricePerAdult : null);
     const publicEst =
-      !baliQuote && effectiveUnitPrice && effectiveUnitPrice > 0
+      !baliQuote && !kailashQuote && effectiveUnitPrice && effectiveUnitPrice > 0
         ? calculatePublicPackagePriceEstimate({
             adultsCount: data.adultsCount,
             childrenCount: data.childrenWithBedCount + data.childrenNoBedCount,
@@ -742,19 +766,25 @@ export async function handlePackageEnquiry(
           })
         : null;
 
-    const effectiveTotalEstimate = baliQuote
+    const effectiveTotalEstimate = kailashQuote
+      ? kailashQuote.estimatedTotalUsd
+      : baliQuote
       ? baliQuote.estimatedTotalInr
       : publicEst && publicEst.estimatedTotal !== null
       ? publicEst.estimatedTotal
       : isKeralaPkg
       ? pricingResult.totalEstimate
       : 0;
-    const effectiveRoomsCount = baliQuote
+    const effectiveRoomsCount = kailashQuote
+      ? kailashQuote.roomsCount
+      : baliQuote
       ? baliQuote.roomsCount
       : publicEst?.roomsNeeded ?? data.roomsCount ?? pricingResult.roomCount;
 
     const pkgPax = data.adultsCount + data.childrenWithBedCount + data.childrenNoBedCount + data.infantsCount;
-    const variantLabel = baliQuote
+    const variantLabel = kailashQuote
+      ? `${kailashQuote.variant.shortTitle} | ${kailashQuote.tierLabel}`
+      : baliQuote
       ? `${baliQuote.departure.title} | ${baliQuote.hotelOption.name}`
       : matchedVariant?.name || data.variantName || data.hotelTier;
     const occupancyLabel = data.occupancyType ? ` | Occupancy: ${data.occupancyType.replace('_', ' ')}` : '';
@@ -766,7 +796,18 @@ export async function handlePackageEnquiry(
     const baliHotelsSummary = baliQuote
       ? ` | Hotels: ${baliQuote.hotelOption.kutaStay.nights}N Kuta (${baliQuote.hotelOption.kutaStay.hotelName} - ${baliQuote.hotelOption.kutaStay.roomCategory}) + ${baliQuote.hotelOption.secondStay.nights}N ${baliQuote.hotelOption.secondLocation} (${baliQuote.hotelOption.secondStay.hotelName} - ${baliQuote.hotelOption.secondStay.roomCategory})`
       : '';
-    const description = `Package: ${packageName} (${variantLabel})${depCityLabel}${baliQuote ? ` | Departure: ${baliQuote.selectedDepartureDateDisplay}` : data.departureLabel ? ` | Departure: ${data.departureLabel}` : ""}${baliHotelsSummary}${occupancyLabel}${data.specialRequests ? ` | Remarks: ${data.specialRequests}` : ""}`;
+    const kailashSummary = kailashQuote
+      ? ` | Batch: ${kailashQuote.departure.code} (${kailashQuote.departure.startDateDisplay} – ${kailashQuote.departure.endDateDisplay}) | Est: $${kailashQuote.estimatedTotalUsd.toLocaleString("en-US")} USD`
+      : '';
+    const description = `Package: ${packageName} (${variantLabel})${depCityLabel}${kailashSummary}${baliQuote ? ` | Departure: ${baliQuote.selectedDepartureDateDisplay}` : !kailashQuote && data.departureLabel ? ` | Departure: ${data.departureLabel}` : ""}${baliHotelsSummary}${occupancyLabel}${data.specialRequests ? ` | Remarks: ${data.specialRequests}` : ""}`;
+
+    const kailashReturnDate = kailashQuote
+      ? (() => {
+          const d = new Date(kailashQuote.departure.startDateIso + "T00:00:00.000Z");
+          d.setUTCDate(d.getUTCDate() + kailashQuote.variant.durationNights);
+          return d;
+        })()
+      : null;
 
     const baliReturnDate = baliQuote
       ? (() => {
@@ -837,14 +878,18 @@ export async function handlePackageEnquiry(
             customerId,
             assignedUserId: assignedStaffId,
             title: packageName,
-            origin: baliQuote ? "AMD" : null,
+            origin: baliQuote ? "AMD" : kailashQuote ? kailashQuote.variant.entryExit : null,
             destination: destinationLabel,
-            travelStartDate: baliQuote
+            travelStartDate: kailashQuote
+              ? new Date(kailashQuote.departure.startDateIso + "T00:00:00.000Z")
+              : baliQuote
               ? new Date(baliQuote.selectedDepartureDate + "T00:00:00.000Z")
               : data.preferredTravelDate
               ? new Date(data.preferredTravelDate)
               : null,
-            travelEndDate: baliReturnDate
+            travelEndDate: kailashReturnDate
+              ? kailashReturnDate
+              : baliReturnDate
               ? baliReturnDate
               : data.preferredEndDate
               ? new Date(data.preferredEndDate)
@@ -857,24 +902,32 @@ export async function handlePackageEnquiry(
               ? {
                   create: {
                     packageId,
-                    pricingStatus: baliQuote
+                    pricingStatus: kailashQuote
+                      ? kailashQuote.pricingStatus
+                      : baliQuote
                       ? baliQuote.hasChildrenRequiringQuote || baliQuote.departure.isB2BOnly
                         ? "CUSTOM_QUOTATION_REQUIRED"
                         : "EXACT_MATCH"
                       : dbPkgLookup && !variantUnitPrice
                       ? "CUSTOM_QUOTATION_REQUIRED"
                       : pricingResult.pricingStatus,
-                    preferredTravelDate: baliQuote
+                    preferredTravelDate: kailashQuote
+                      ? new Date(kailashQuote.departure.startDateIso + "T00:00:00.000Z")
+                      : baliQuote
                       ? new Date(baliQuote.selectedDepartureDate + "T00:00:00.000Z")
                       : data.preferredTravelDate
                       ? new Date(data.preferredTravelDate)
                       : null,
-                    preferredEndDate: baliReturnDate
+                    preferredEndDate: kailashReturnDate
+                      ? kailashReturnDate
+                      : baliReturnDate
                       ? baliReturnDate
                       : data.preferredEndDate
                       ? new Date(data.preferredEndDate)
                       : null,
-                    preferredHotelCategory: baliQuote
+                    preferredHotelCategory: kailashQuote
+                      ? kailashQuote.tierLabel
+                      : baliQuote
                       ? `${baliQuote.hotelOption.optionCode}: ${baliQuote.hotelOption.kutaStay.hotelName} + ${baliQuote.hotelOption.secondStay.hotelName}`
                       : data.preferredHotelCategory || matchedVariant?.hotelCategory || null,
                     adultsCount: data.adultsCount,
@@ -883,20 +936,60 @@ export async function handlePackageEnquiry(
                     infantsCount: data.infantsCount,
                     childAges: data.childAges || [],
                     roomsCount: effectiveRoomsCount,
-                    vehicleType: baliQuote
+                    vehicleType: kailashQuote
+                      ? kailashQuote.variant.entryExit
+                      : baliQuote
                       ? baliQuote.departure.airline
                       : data.preferredTransport || pricingResult.matchedVehicleType,
                     quotedUnitPriceInr: effectiveUnitPrice,
                     quotedTotalPriceInr: effectiveTotalEstimate,
-                    currency: "INR",
-                    rateBasis: baliQuote
+                    currency: kailashQuote ? "USD" : "INR",
+                    rateBasis: kailashQuote
+                      ? `Kailash ${kailashQuote.variant.tourCode} / ${kailashQuote.departure.code} / ${kailashQuote.tierType}`
+                      : baliQuote
                       ? `Bali ${baliQuote.departure.id} / ${baliQuote.hotelOption.id}`
                       : matchedVariant
                       ? `Variant: ${matchedVariant.name}`
                       : pricingResult.rateBasis,
                     priceSnapshotJson: JSON.parse(
                       JSON.stringify(
-                        baliQuote
+                        kailashQuote
+                          ? {
+                              type: "KAILASH",
+                              categoryId: kailashQuote.variant.categoryId,
+                              variantSlug: kailashQuote.variant.slug,
+                              variantTitle: kailashQuote.variant.title,
+                              tourCode: kailashQuote.variant.tourCode,
+                              durationLabel: kailashQuote.variant.durationLabel,
+                              entryExit: kailashQuote.variant.entryExit,
+                              departureCode: kailashQuote.departure.code,
+                              departureDateIso: kailashQuote.departure.startDateIso,
+                              departureDateDisplay: kailashQuote.departure.startDateDisplay,
+                              endDateDisplay: kailashQuote.departure.endDateDisplay,
+                              tierType: kailashQuote.tierType,
+                              tierLabel: kailashQuote.tierLabel,
+                              adultsCount: kailashQuote.adultsCount,
+                              childrenCount: kailashQuote.childrenCount,
+                              infantsCount: kailashQuote.infantsCount,
+                              roomsCount: kailashQuote.roomsCount,
+                              singleRoomSupplement: kailashQuote.singleRoomSupplement,
+                              hotSpringSupplement: kailashQuote.hotSpringSupplement,
+                              nriForeignSupplement: kailashQuote.nriForeignSupplement,
+                              unitPriceUsd: kailashQuote.unitPriceUsd,
+                              baseTotalUsd: kailashQuote.baseTotalUsd,
+                              supplementsTotalUsd: kailashQuote.supplementsTotalUsd,
+                              estimatedTotalUsd: kailashQuote.estimatedTotalUsd,
+                              bookingDepositUsd: kailashQuote.bookingDepositUsd,
+                              bookingDepositInr: kailashQuote.bookingDepositInr,
+                              currency: "USD",
+                              pricingStatus: kailashQuote.pricingStatus,
+                              requiresManualConfirmation: kailashQuote.requiresManualConfirmation,
+                              confirmationReasons: kailashQuote.confirmationReasons,
+                              breakdown: kailashQuote.breakdown,
+                              enquiryTimestamp: new Date().toISOString(),
+                              enquirySource: data.enquirySource || "KAILASH_CONFIGURATOR",
+                            }
+                          : baliQuote
                           ? {
                               ...baliQuote,
                               additionalChargesInr: 0,
@@ -952,6 +1045,60 @@ export async function handlePackageEnquiry(
       };
     }
 
+    if (kailashQuote && data.kailashJourneySessionKey) {
+      try {
+        const session = await prisma.kailashJourneySession.upsert({
+          where: { sessionKey: data.kailashJourneySessionKey },
+          create: {
+            sessionKey: data.kailashJourneySessionKey,
+            leadId: result.lead.id,
+            selectedCategory: kailashQuote.variant.categoryId,
+            selectedVariantSlug: kailashQuote.variant.slug,
+            selectedDepartureCode: kailashQuote.departure.code,
+            selectedTierType: kailashQuote.tierType,
+            adultsCount: kailashQuote.adultsCount,
+            childrenCount: kailashQuote.childrenCount,
+            infantsCount: kailashQuote.infantsCount,
+            roomsCount: kailashQuote.roomsCount,
+            singleRoomSupplement: kailashQuote.singleRoomSupplement,
+            hotSpringSupplement: kailashQuote.hotSpringSupplement,
+            nriForeignSupplement: kailashQuote.nriForeignSupplement,
+            status: "SUBMITTED",
+          },
+          update: {
+            leadId: result.lead.id,
+            selectedCategory: kailashQuote.variant.categoryId,
+            selectedVariantSlug: kailashQuote.variant.slug,
+            selectedDepartureCode: kailashQuote.departure.code,
+            selectedTierType: kailashQuote.tierType,
+            adultsCount: kailashQuote.adultsCount,
+            childrenCount: kailashQuote.childrenCount,
+            infantsCount: kailashQuote.infantsCount,
+            roomsCount: kailashQuote.roomsCount,
+            singleRoomSupplement: kailashQuote.singleRoomSupplement,
+            hotSpringSupplement: kailashQuote.hotSpringSupplement,
+            nriForeignSupplement: kailashQuote.nriForeignSupplement,
+            status: "SUBMITTED",
+          },
+        });
+        await prisma.kailashJourneyEvent.create({
+          data: {
+            sessionId: session.id,
+            eventType: "ENQUIRY_SUBMITTED",
+            label: `Submitted enquiry ${referenceId} ($${kailashQuote.estimatedTotalUsd.toLocaleString("en-US")} USD)`,
+            payloadJson: {
+              referenceId,
+              leadId: result.lead.id,
+              estimatedTotalUsd: kailashQuote.estimatedTotalUsd,
+              departureCode: kailashQuote.departure.code,
+            },
+          },
+        });
+      } catch (journeyErr) {
+        console.warn("Non-fatal: failed to link Kailash journey session:", journeyErr);
+      }
+    }
+
     const postSubmitTasks: Promise<void>[] = [
       syncInboxSafely(
         result.lead,
@@ -1001,23 +1148,30 @@ export async function handlePackageEnquiry(
             serviceType: "PACKAGE",
             details: {
               packageName,
-              hotelTier: baliQuote
+              hotelTier: kailashQuote
+                ? kailashQuote.tierLabel
+                : baliQuote
                 ? `${baliQuote.hotelOption.name} (${baliQuote.hotelOption.floatingBreakfastLabel})`
                 : matchedVariant?.hotelCategory || data.hotelTier,
               duration: durationLabel,
-              travelDates: baliQuote
+              travelDates: kailashQuote
+                ? `${kailashQuote.departure.code}: ${kailashQuote.departure.startDateDisplay} – ${kailashQuote.departure.endDateDisplay}`
+                : baliQuote
                 ? `${baliQuote.selectedDepartureDateDisplay} (${baliQuote.departure.monthYear})`
                 : data.preferredTravelDate || undefined,
               adultsCount: data.adultsCount,
               childrenCount: (data.childrenWithBedCount || 0) + (data.childrenNoBedCount || 0),
               infantsCount: data.infantsCount,
               roomsCount: effectiveRoomsCount,
-              vehicleType: baliQuote
+              vehicleType: kailashQuote
+                ? kailashQuote.variant.entryExit
+                : baliQuote
                 ? baliQuote.departure.airline
                 : isKeralaPkg
                 ? pricingResult.matchedVehicleType || undefined
                 : undefined,
               totalEstimate: effectiveTotalEstimate || undefined,
+              currency: kailashQuote ? "USD" : "INR",
               specialRequirements: data.specialRequests,
             },
           },
@@ -1028,7 +1182,9 @@ export async function handlePackageEnquiry(
 
     await Promise.allSettled(postSubmitTasks);
 
-    const finalPricingStatus = baliQuote
+    const finalPricingStatus = kailashQuote
+      ? kailashQuote.pricingStatus
+      : baliQuote
       ? baliQuote.hasChildrenRequiringQuote || baliQuote.departure.isB2BOnly
         ? "CUSTOM_QUOTATION_REQUIRED"
         : "EXACT_MATCH"
@@ -1038,8 +1194,11 @@ export async function handlePackageEnquiry(
     return {
       success: true,
       referenceId,
-      message:
-        finalPricingStatus === "EXACT_MATCH"
+      message: kailashQuote
+        ? finalPricingStatus === "EXACT_MATCH"
+          ? `Kailash Yatra enquiry submitted! Reference: ${referenceId}. Estimated Total: $${kailashQuote.estimatedTotalUsd.toLocaleString("en-US")} USD. Our Kailash specialist will contact you shortly.`
+          : `Kailash Yatra enquiry submitted! Reference: ${referenceId}. Our specialist will confirm your custom quotation shortly.`
+        : finalPricingStatus === "EXACT_MATCH"
           ? `Package enquiry submitted! Reference: ${referenceId}. Total Estimate: ₹${(effectiveTotalEstimate || pricingResult.totalEstimate || 0).toLocaleString("en-IN")}. Our tour coordinator will connect with you on WhatsApp.`
           : `Custom proposal request submitted! Reference: ${referenceId}. Our tour specialists will prepare your tailor-made itinerary and quotation shortly.`,
     };

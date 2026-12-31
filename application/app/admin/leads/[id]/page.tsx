@@ -548,6 +548,104 @@ export default function AdminLeadDetailPage() {
           {(() => {
             const pd = dossier.packageDetail;
             const snap = pd?.priceSnapshotJson as any;
+            const isKailash =
+              snap?.type === 'KAILASH' ||
+              pd?.rateBasis?.startsWith('Kailash ') ||
+              Boolean(dossier.kailashJourneySession);
+            if (!isKailash || !pd) return null;
+
+            const journeyEvents = Array.isArray(dossier.kailashJourneySession?.events)
+              ? dossier.kailashJourneySession.events
+              : [];
+            const breakdown = Array.isArray(snap?.breakdown) ? snap.breakdown : [];
+            const unitUsd = Number(snap?.unitPriceUsd ?? pd.quotedUnitPriceInr ?? 0);
+            const totalUsd = Number(snap?.estimatedTotalUsd ?? pd.quotedTotalPriceInr ?? 0);
+
+            return (
+              <div className="bg-white border-2 border-[#0B2545]/40 p-4 space-y-3 shadow-xs">
+                <div className="flex items-center justify-between border-b border-[#E5E8ED] pb-2">
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-[#0B2545]">
+                    Kailash Yatra Configuration &amp; Journey
+                  </h2>
+                  <span className="px-2 py-0.5 text-[10px] font-bold bg-[#E0F2FE] text-[#0B2545]">
+                    {snap?.departureCode || pd.rateBasis}
+                  </span>
+                </div>
+
+                <div className="text-xs space-y-1">
+                  <div className="font-bold text-slate-900">
+                    {snap?.variantTitle || pd.packageNameSnapshot || 'Kailash Mansarovar Yatra'}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px] text-slate-700 pt-1">
+                    <div>
+                      <span className="text-slate-400 block">Batch &amp; Dates</span>
+                      <span className="font-semibold">
+                        {snap?.departureCode} ({snap?.departureDateDisplay || '—'} – {snap?.endDateDisplay || '—'})
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">Tour Mode / Tier</span>
+                      <span className="font-semibold">{snap?.tierLabel || pd.preferredHotelCategory || '—'}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">Travellers &amp; Rooms</span>
+                      <span className="font-semibold">
+                        {pd.adultsCount}A
+                        {pd.childrenWithBedCount + pd.childrenNoBedCount > 0 ? ` · ${pd.childrenWithBedCount + pd.childrenNoBedCount}C` : ''}
+                        {pd.infantsCount > 0 ? ` · ${pd.infantsCount}I` : ''} · {pd.roomsCount} Room(s)
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">Authoritative Total</span>
+                      <span className="font-bold text-emerald-700">
+                        ${totalUsd.toLocaleString('en-US')} USD (${unitUsd.toLocaleString('en-US')}/adult)
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {breakdown.length > 0 && (
+                  <div className="pt-2 border-t border-[#E5E8ED] space-y-1 text-[11px]">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Pricing Breakdown Snapshot
+                    </div>
+                    {breakdown.map((b: any, idx: number) => (
+                      <div key={idx} className="flex items-center justify-between text-slate-700">
+                        <span>{b.label} ({b.quantityLabel})</span>
+                        <span className="font-semibold">
+                          {b.totalUsd !== null && b.totalUsd !== undefined ? `$${Number(b.totalUsd).toLocaleString('en-US')}` : b.note || 'Quote req.'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {journeyEvents.length > 0 && (
+                  <div className="pt-2 border-t border-[#E5E8ED] space-y-1.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#0B2545]">
+                      Customer Selection Journey ({journeyEvents.length} actions)
+                    </div>
+                    <div className="max-h-44 overflow-y-auto space-y-1 pr-1">
+                      {journeyEvents.map((ev: any) => (
+                        <div key={ev.id} className="flex items-start justify-between gap-2 text-[11px] bg-slate-50 px-2 py-1 rounded">
+                          <span className="text-slate-700">
+                            <strong className="text-[#0B2545]">{ev.eventType}:</strong> {ev.label || '—'}
+                          </span>
+                          <span className="text-[10px] text-slate-400 shrink-0">
+                            {ev.createdAt ? new Date(ev.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {(() => {
+            const pd = dossier.packageDetail;
+            const snap = pd?.priceSnapshotJson as any;
             const isBali =
               pd?.rateBasis?.startsWith('Bali ') ||
               snap?.packageSlug === 'bali-air-inclusive-group-tour';

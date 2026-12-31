@@ -473,6 +473,7 @@ model Lead {
   updatedAt            DateTime               @updatedAt
   WhatsAppConversation WhatsAppConversation[]
   staffTasks           StaffTask[]
+  kailashJourneySession KailashJourneySession?
 
   @@index([stage])
   @@index([serviceType])
@@ -2276,6 +2277,49 @@ model SiteVisitSession {
 
   @@index([expiresAt])
   @@map("site_visit_sessions")
+}
+
+// ====================================================
+// KAILASH TOURS — PERSISTENT JOURNEY & SELECTION TRACKING
+// ====================================================
+model KailashJourneySession {
+  id                    String   @id @default(uuid())
+  sessionKey            String   @unique
+  leadId                String?  @unique
+  lead                  Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  selectedCategory      String?
+  selectedVariantSlug   String?
+  selectedDepartureCode String?
+  selectedTierType      String?  @default("SIC")
+  adultsCount           Int      @default(2)
+  childrenCount         Int      @default(0)
+  infantsCount          Int      @default(0)
+  roomsCount            Int      @default(1)
+  singleRoomSupplement  Boolean  @default(false)
+  hotSpringSupplement   Boolean  @default(false)
+  nriForeignSupplement  Boolean  @default(false)
+  snapshotJson          Json?
+  status                String   @default("BROWSING") // BROWSING | CONFIGURING | SUBMITTED
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  events KailashJourneyEvent[]
+
+  @@index([status, updatedAt(sort: Desc)])
+  @@map("kailash_journey_sessions")
+}
+
+model KailashJourneyEvent {
+  id          String                @id @default(uuid())
+  sessionId   String
+  session     KailashJourneySession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  eventType   String
+  label       String?
+  payloadJson Json?
+  createdAt   DateTime              @default(now())
+
+  @@index([sessionId, createdAt(sort: Asc)])
+  @@map("kailash_journey_events")
 }
 
 
