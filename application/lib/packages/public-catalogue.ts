@@ -2,6 +2,10 @@ import { unstable_cache } from 'next/cache';
 import { prisma } from '@/lib/prisma';
 import { serializePackage } from './package-service';
 import { getVariantDisplayPrice } from './schema';
+import {
+  resolveDestinationFallbackImage,
+  resolvePackageCardPresentation,
+} from './package-images';
 
 const DEFAULT_HERO_IMAGE =
   'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=1400&q=80';
@@ -144,15 +148,22 @@ function toCardItem(pkg: any): PackageCardItem {
       ? 'BOTH'
       : 'PERSONAL';
 
+  const presentation = resolvePackageCardPresentation({
+    slug: pkg.slug,
+    destination: pkg.destination,
+    category: pkg.category,
+    heroImageUrl: pkg.heroImageUrl,
+  });
+
   return {
     id: pkg.id,
     slug: pkg.slug,
     title: pkg.title,
-    destination: pkg.destination,
+    destination: presentation.locationLabel || pkg.destination,
     region: pkg.region,
     country: pkg.country || 'India',
     isInternational: isPackageInternational(pkg),
-    category: pkg.category || 'Holiday Package',
+    category: presentation.categoryLabel || pkg.category || 'Holiday Package',
     tourType,
     durationDays: pkg.durationDays,
     durationNights: pkg.durationNights,
@@ -160,7 +171,7 @@ function toCardItem(pkg: any): PackageCardItem {
     departureCities: Array.from(depCities),
     shortDescription: pkg.shortDescription || '',
     highlights: Array.isArray(pkg.highlights) ? pkg.highlights.slice(0, 4) : [],
-    heroImageUrl: pkg.heroImageUrl || DEFAULT_HERO_IMAGE,
+    heroImageUrl: presentation.imageUrl,
     brochureUrl: pkg.brochureUrl || '',
     brochureName: pkg.brochureName || '',
     inclusions: Array.isArray(pkg.inclusions) ? pkg.inclusions.slice(0, 5) : [],
@@ -371,7 +382,10 @@ async function fetchDestinationsWithCounts(): Promise<DestinationItem[]> {
         region: d.region,
         isInternational: d.isInternational,
         description: d.description || '',
-        coverImageUrl: d.coverImageUrl || DEFAULT_HERO_IMAGE,
+        coverImageUrl:
+          d.coverImageUrl && !d.coverImageUrl.includes('photo-1469854523086')
+            ? d.coverImageUrl
+            : resolveDestinationFallbackImage(d.name, d.region),
         featured: d.featured,
         packageCount: count,
       };

@@ -529,10 +529,10 @@ export default function CatalogueListingView({
           </aside>
 
           {/* Package Grid */}
-          <div className="lg:col-span-9">
+          <div className="lg:col-span-9 min-w-0">
             {items.length > 0 ? (
               <>
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 min-w-0">
                   {items.map((pkg) => (
                     <PackageCard
                       key={pkg.id}
