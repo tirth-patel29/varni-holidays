@@ -27,6 +27,7 @@ import type {
   PackageCardItem,
 } from '@/lib/packages/public-catalogue';
 import PackageCard from './PackageCard';
+import BaliHeroShowcase from './BaliHeroShowcase';
 import PackageEnquiryModal, { PackageModalInfo } from '@/components/PackageEnquiryModal';
 
 interface PackagesHomepageProps {
@@ -133,112 +134,122 @@ export default function PackagesHomepage({
         <div className="absolute inset-0 bg-gradient-to-b from-[#153650]/85 via-[#153650]/80 to-[#0F2438]" />
 
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="max-w-3xl">
-            <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/20 text-xs font-semibold text-[#E9B95E] mb-5">
-              <Sparkles className="w-3.5 h-3.5" />
-              Varni Holidays — Curated Travel Experiences
-            </span>
-            <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight leading-tight">
-              Discover Your Next Journey.
-            </h1>
-            <p className="mt-4 text-base sm:text-lg text-white/85 leading-relaxed max-w-2xl">
-              Exceptional holidays, thoughtfully planned around you. Choose fixed-departure Group Tours, private Personal Holidays, or a 100% Customized itinerary.
-            </p>
-          </div>
-
-          {/* Search Bar */}
-          <div className="mt-8 max-w-3xl relative">
-            <form
-              onSubmit={handleSearchSubmit}
-              className="flex flex-col sm:flex-row gap-2 bg-white p-2 rounded-2xl shadow-2xl"
-            >
-              <div className="relative flex-1 flex items-center">
-                <Search className="w-5 h-5 text-[#64748B] ml-3 shrink-0" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  onFocus={() => setSearchFocused(true)}
-                  onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
-                  placeholder="Search destination, package, country, or region..."
-                  className="w-full px-3 py-3 text-sm text-[#153650] placeholder:text-[#94A3B8] focus:outline-none bg-transparent"
-                  aria-label="Search holiday packages"
-                />
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+            <div className="lg:col-span-6 min-w-0">
+              <div className="max-w-3xl">
+                <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/20 text-xs font-semibold text-[#E9B95E] mb-5">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Varni Holidays — Curated Travel Experiences
+                </span>
+                <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight leading-tight">
+                  Discover Your Next Journey.
+                </h1>
+                <p className="mt-4 text-base sm:text-lg text-white/85 leading-relaxed max-w-2xl">
+                  Exceptional holidays, thoughtfully planned around you. Choose fixed-departure Group Tours, private Personal Holidays, or a 100% Customized itinerary.
+                </p>
               </div>
-              <button
-                type="submit"
-                className="px-6 py-3 rounded-xl bg-[#153650] text-white text-sm font-bold hover:bg-[#24689B] transition-colors shrink-0 inline-flex items-center justify-center gap-2"
-              >
-                <span>Explore Packages</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </form>
 
-            {/* Live Search Suggestions */}
-            {searchFocused && searchSuggestions.length > 0 && (
-              <div className="absolute left-0 right-0 mt-2 bg-white rounded-2xl shadow-2xl border border-[#E5E8ED] overflow-hidden z-30">
-                {searchSuggestions.map((item) => {
-                  const href =
-                    item.tourType === 'GROUP'
-                      ? `/packages/group/${item.slug}`
-                      : `/packages/personal/${item.slug}`;
-                  return (
-                    <Link
-                      key={item.id}
-                      href={href}
-                      className="flex items-center justify-between px-4 py-3 hover:bg-[#F8FAFC] border-b border-[#F1F5F9] last:border-b-0"
-                    >
-                      <div>
-                        <div className="text-sm font-bold text-[#153650]">{item.title}</div>
-                        <div className="text-xs text-[#64748B]">
-                          {item.destination} • {item.durationNights}N/{item.durationDays}D
-                        </div>
-                      </div>
-                      <span className="text-xs font-semibold text-[#24689B]">
-                        {item.tourType === 'GROUP' ? 'Group' : 'Personal'} →
-                      </span>
-                    </Link>
-                  );
-                })}
+              {/* Search Bar */}
+              <div className="mt-8 max-w-3xl relative">
+                <form
+                  onSubmit={handleSearchSubmit}
+                  className="flex flex-col sm:flex-row gap-2 bg-white p-2 rounded-2xl shadow-2xl"
+                >
+                  <div className="relative flex-1 flex items-center">
+                    <Search className="w-5 h-5 text-[#64748B] ml-3 shrink-0" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      onFocus={() => setSearchFocused(true)}
+                      onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
+                      placeholder="Search destination, package, country, or region..."
+                      className="w-full px-3 py-3 text-sm text-[#153650] placeholder:text-[#94A3B8] focus:outline-none bg-transparent"
+                      aria-label="Search holiday packages"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="px-6 py-3 rounded-xl bg-[#153650] text-white text-sm font-bold hover:bg-[#24689B] transition-colors shrink-0 inline-flex items-center justify-center gap-2"
+                  >
+                    <span>Explore Packages</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </form>
+
+                {/* Live Search Suggestions */}
+                {searchFocused && searchSuggestions.length > 0 && (
+                  <div className="absolute left-0 right-0 mt-2 bg-white rounded-2xl shadow-2xl border border-[#E5E8ED] overflow-hidden z-30">
+                    {searchSuggestions.map((item) => {
+                      const href =
+                        item.tourType === 'GROUP'
+                          ? `/packages/group/${item.slug}`
+                          : `/packages/personal/${item.slug}`;
+                      return (
+                        <Link
+                          key={item.id}
+                          href={href}
+                          className="flex items-center justify-between px-4 py-3 hover:bg-[#F8FAFC] border-b border-[#F1F5F9] last:border-b-0"
+                        >
+                          <div>
+                            <div className="text-sm font-bold text-[#153650]">{item.title}</div>
+                            <div className="text-xs text-[#64748B]">
+                              {item.destination} • {item.durationNights}N/{item.durationDays}D
+                            </div>
+                          </div>
+                          <span className="text-xs font-semibold text-[#24689B]">
+                            {item.tourType === 'GROUP' ? 'Group' : 'Personal'} →
+                          </span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
 
-          {/* India / International / Experience Discovery Pills */}
-          <div className="mt-6 flex flex-wrap items-center gap-3">
-            <Link
-              href="/packages/group"
-              className="px-4 py-2 rounded-full bg-[#E9B95E] text-[#153650] text-xs font-bold hover:bg-[#f2c874] transition-colors inline-flex items-center gap-1.5"
-            >
-              <Users className="w-3.5 h-3.5" />
-              Group Tours
-            </Link>
-            <Link
-              href="/packages/personal"
-              className="px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold border border-white/20 transition-colors inline-flex items-center gap-1.5"
-            >
-              <UserCheck className="w-3.5 h-3.5" />
-              Personal Tours
-            </Link>
-            <Link
-              href="/packages/customized"
-              className="px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold border border-white/20 transition-colors inline-flex items-center gap-1.5"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              Customize a Trip
-            </Link>
-            <Link
-              href="/packages/personal/india"
-              className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white/90 text-xs font-medium transition-colors"
-            >
-              Explore India ({counts.india})
-            </Link>
-            <Link
-              href="/packages/personal/international"
-              className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white/90 text-xs font-medium transition-colors"
-            >
-              Explore International ({counts.international})
-            </Link>
+              {/* India / International / Experience Discovery Pills */}
+              <div className="mt-6 flex flex-wrap items-center gap-3">
+                <Link
+                  href="/packages/group"
+                  className="px-4 py-2 rounded-full bg-[#E9B95E] text-[#153650] text-xs font-bold hover:bg-[#f2c874] transition-colors inline-flex items-center gap-1.5"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  Group Tours
+                </Link>
+                <Link
+                  href="/packages/personal"
+                  className="px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold border border-white/20 transition-colors inline-flex items-center gap-1.5"
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  Personal Tours
+                </Link>
+                <Link
+                  href="/packages/customized"
+                  className="px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-semibold border border-white/20 transition-colors inline-flex items-center gap-1.5"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  Customize a Trip
+                </Link>
+                <Link
+                  href="/packages/personal/india"
+                  className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white/90 text-xs font-medium transition-colors"
+                >
+                  Explore India ({counts.india})
+                </Link>
+                <Link
+                  href="/packages/personal/international"
+                  className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white/90 text-xs font-medium transition-colors"
+                >
+                  Explore International ({counts.international})
+                </Link>
+              </div>
+            </div>
+
+            <div className="lg:col-span-6 min-w-0">
+              <BaliHeroShowcase
+                baliPackage={allCards.find((c) => c.slug === 'bali-air-inclusive-group-tour')}
+              />
+            </div>
           </div>
         </div>
       </section>
