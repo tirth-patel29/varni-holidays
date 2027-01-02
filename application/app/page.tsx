@@ -3,11 +3,13 @@ import Image from "next/image";
 import Link from "next/link";
 import DynamicPricingCalculator from "@/components/DynamicPricingCalculator";
 import VisaEnquirySection from "@/components/VisaEnquirySection";
+import CinematicBaliIntro from "@/components/CinematicBaliIntro";
 import { COMPANY_CONTACT } from "@/lib/config/contact";
 
 export default function HomePage() {
   return (
     <div className="flex flex-col w-full">
+      <CinematicBaliIntro />
       
       {/* ==================================================== */}
       {/* SECTION 1: HERO & TACTILE CLAY VISUAL SHOWCASE       */}
