@@ -790,6 +790,10 @@ export async function handlePackageEnquiry(
         })
       : null;
 
+    const baliRateCfg = isBaliPkg
+      ? await getApprovedTemporaryUsdToInrRate()
+      : null;
+
     const baliQuote = isBaliPkg
       ? calculateBaliQuotation({
           packageId: data.baliPackageId,
@@ -803,6 +807,7 @@ export async function handlePackageEnquiry(
           roomsCount: data.roomsCount,
           occupancyType: data.occupancyType,
           allowB2B: false,
+          usdToInrRate: baliRateCfg?.rate ?? null,
         })
       : null;
 
@@ -827,7 +832,9 @@ export async function handlePackageEnquiry(
         ? kailashQuote.unitPriceInr
         : kailashQuote.unitPriceUsd
       : baliQuote
-      ? baliQuote.pricePerPersonInr
+      ? baliQuote.isUsdConversion
+        ? (baliQuote.pricePerPersonUsd ?? baliQuote.pricePerPersonInr)
+        : baliQuote.pricePerPersonInr
       : ayodhyaQuote
       ? ayodhyaQuote.pricePerPersonInr
       : andamanQuote
@@ -855,7 +862,9 @@ export async function handlePackageEnquiry(
         ? (kailashQuote.estimatedTotalInr ?? 0)
         : kailashQuote.estimatedTotalUsd
       : baliQuote
-      ? baliQuote.estimatedTotalInr
+      ? baliQuote.isUsdConversion
+        ? (baliQuote.estimatedTotalUsd ?? baliQuote.estimatedTotalInr)
+        : baliQuote.estimatedTotalInr
       : ayodhyaQuote
       ? (ayodhyaQuote.estimatedTotalInr ?? 0)
       : andamanQuote
@@ -1119,6 +1128,9 @@ export async function handlePackageEnquiry(
                               bookingType: authoritativeBookingType,
                               additionalChargesInr: 0,
                               currency: authoritativeCurrency,
+                              appliedExchangeRate: baliQuote.appliedExchangeRate,
+                              exchangeRateProvider: baliRateCfg?.provider ?? null,
+                              exchangeRateTimestamp: baliRateCfg?.lastFetchedAt ?? null,
                               enquiryTimestamp: new Date().toISOString(),
                               enquirySource: authoritativeBookingType === "GROUP" ? "GROUP_TOUR" : "PERSONAL_TOUR",
                             }

@@ -1,10 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { calculateBaliQuotation, BaliQuotationInput } from '@/lib/pricing/bali';
+import { getUsdToInrExchangeRate } from '@/lib/pricing/exchange-rate';
 
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as BaliQuotationInput;
-    const result = calculateBaliQuotation(body);
+    const rateCfg = await getUsdToInrExchangeRate();
+    const result = calculateBaliQuotation({
+      ...body,
+      usdToInrRate: rateCfg.rate,
+    });
     return NextResponse.json({ success: true, data: result });
   } catch (error: any) {
     return NextResponse.json(
@@ -26,6 +31,7 @@ export async function GET(req: NextRequest) {
     ? parseInt(searchParams.get('rooms') || '1', 10)
     : undefined;
 
+  const rateCfg = await getUsdToInrExchangeRate();
   const result = calculateBaliQuotation({
     packageId,
     hotelOptionId,
@@ -34,6 +40,7 @@ export async function GET(req: NextRequest) {
     adultsCount,
     childrenCount,
     roomsCount,
+    usdToInrRate: rateCfg.rate,
   });
 
   return NextResponse.json({ success: true, data: result });

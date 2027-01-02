@@ -35,6 +35,7 @@ import {
   DEFAULT_BALI_PACKAGE_ID,
   calculateBaliQuotation,
   formatBaliInr,
+  formatBaliUsd,
   getBaliHotelStayImage,
 } from '@/lib/pricing/bali';
 import { safeSubmitPackageEnquiry } from '@/lib/enquirySubmitter';
@@ -57,6 +58,7 @@ const BALI_CATEGORY_SESSION_KEY = 'varni_booking_category_v1';
 
 interface BaliPackageConfiguratorProps {
   similarTours?: PackageCardItem[];
+  initialExchangeRate?: number;
 }
 
 const OCCUPANCY_OPTIONS: Array<{ key: BaliOccupancyType; label: string }> = [
@@ -68,7 +70,11 @@ const OCCUPANCY_OPTIONS: Array<{ key: BaliOccupancyType; label: string }> = [
 
 export default function BaliPackageConfigurator({
   similarTours = [],
+  initialExchangeRate,
 }: BaliPackageConfiguratorProps) {
+  const [usdToInrRate, setUsdToInrRate] = useState<number | null>(
+    typeof initialExchangeRate === 'number' && initialExchangeRate > 0 ? initialExchangeRate : null
+  );
   const defaultDeparture =
     BALI_PUBLIC_DEPARTURES.find((d) => d.id === DEFAULT_BALI_PACKAGE_ID) ||
     BALI_PUBLIC_DEPARTURES[0];
@@ -126,6 +132,14 @@ export default function BaliPackageConfigurator({
       // Ignore storage errors
     }
     setCategoryHydrated(true);
+    fetch('/api/pricing/exchange-rate')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.success && typeof d.rate === 'number' && d.rate > 0) {
+          setUsdToInrRate(d.rate);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const handleSelectCustomerCategory = (cat: CustomerCategory) => {
@@ -157,6 +171,7 @@ export default function BaliPackageConfigurator({
         roomsCount,
         occupancyType,
         allowB2B: false,
+        usdToInrRate,
       }),
     [
       selectedPackageId,
@@ -172,6 +187,7 @@ export default function BaliPackageConfigurator({
       infantAges,
       roomsCount,
       occupancyType,
+      usdToInrRate,
     ]
   );
 
@@ -324,8 +340,15 @@ export default function BaliPackageConfigurator({
 
   const bookingType = deriveBookingType(adultsCount);
   const priceHiddenUntilClassified = categoryHydrated && customerCategory === null;
-  const displayBaliCardPrice = (amountInr: number) =>
-    customerCategory === 'INDIAN_RESIDENT' ? formatBaliInr(amountInr) : 'Price on Request (USD)';
+  const displayBaliCardPrice = (amountInr: number) => {
+    if (customerCategory === 'NRI' && usdToInrRate && usdToInrRate > 0) {
+      return formatBaliUsd(Math.round(amountInr / usdToInrRate + Number.EPSILON));
+    }
+    if (customerCategory === 'NRI') {
+      return 'Price on Request (USD)';
+    }
+    return formatBaliInr(amountInr);
+  };
 
   return (
     <div className="min-h-screen bg-[#FBF9F5] text-[#0F2942] pb-24 lg:pb-16">
@@ -1226,8 +1249,12 @@ export default function BaliPackageConfigurator({
                   {!customerCategory
                     ? 'Choose Indian Resident or NRI to view pricing'
                     : !quotation.priceAvailable
-                    ? `NRI (USD) rate not published • ${bookingType} (${adultsCount} Adults) • Submit for confirmed USD quote`
-                    : `${formatBaliInr(quotation.pricePerPersonInr)} per adult • ${bookingType} • ${quotation.pricingDisclaimer}`}
+                    ? `NRI (USD) rate unavailable • ${bookingType} (${adultsCount} Adults) • Submit for confirmed USD quote`
+                    : `${
+                        quotation.isUsdConversion && quotation.pricePerPersonUsd !== null
+                          ? formatBaliUsd(quotation.pricePerPersonUsd)
+                          : formatBaliInr(quotation.pricePerPersonInr)
+                      } per adult • ${bookingType} • ${quotation.pricingDisclaimer}`}
                 </p>
               </div>
 

@@ -3,6 +3,7 @@ import { Metadata } from 'next';
 import BaliPackageConfigurator from '@/components/packages/BaliPackageConfigurator';
 import { getPublicPackageDetailWithSimilar } from '@/lib/packages/public-catalogue';
 import { BALI_PACKAGE_SLUG } from '@/lib/pricing/bali';
+import { getUsdToInrExchangeRate } from '@/lib/pricing/exchange-rate';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +17,15 @@ export const metadata: Metadata = {
 };
 
 export default async function BaliPackageConfiguratorPage() {
-  const data = await getPublicPackageDetailWithSimilar(BALI_PACKAGE_SLUG).catch(() => null);
+  const [data, rateCfg] = await Promise.all([
+    getPublicPackageDetailWithSimilar(BALI_PACKAGE_SLUG).catch(() => null),
+    getUsdToInrExchangeRate(),
+  ]);
 
-  return <BaliPackageConfigurator similarTours={data?.similarTours || []} />;
+  return (
+    <BaliPackageConfigurator
+      similarTours={data?.similarTours || []}
+      initialExchangeRate={rateCfg.rate}
+    />
+  );
 }

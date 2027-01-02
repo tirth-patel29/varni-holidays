@@ -140,6 +140,7 @@ export interface BaliQuotationInput {
   roomsCount?: number;
   occupancyType?: BaliOccupancyType;
   allowB2B?: boolean;
+  usdToInrRate?: number | null;
 }
 
 export interface BaliQuotation {
@@ -169,6 +170,11 @@ export interface BaliQuotation {
   pricePerPersonInr: number;
   adultEstimatedTotalInr: number;
   estimatedTotalInr: number;
+  pricePerPersonUsd: number | null;
+  adultEstimatedTotalUsd: number | null;
+  estimatedTotalUsd: number | null;
+  isUsdConversion: boolean;
+  appliedExchangeRate: number | null;
   hasChildrenRequiringQuote: boolean;
   hasInfantsRequiringQuote: boolean;
   pricingDisclaimer: string;
@@ -1199,6 +1205,10 @@ export function formatBaliInr(amount: number): string {
   return `₹${Math.round(amount).toLocaleString('en-IN')}`;
 }
 
+export function formatBaliUsd(amount: number): string {
+  return `$${Math.round(amount).toLocaleString('en-US')} USD`;
+}
+
 export function getBaliDepartureById(packageId?: string, allowB2B = false): BaliDeparture {
   const pool = allowB2B ? BALI_DEPARTURES : BALI_PUBLIC_DEPARTURES;
   return (
@@ -1279,21 +1289,38 @@ export function calculateBaliQuotation(input: BaliQuotationInput): BaliQuotation
     departureMode === 'PRIVATE_FLEXIBLE' &&
     Boolean(input.departureDate && /^\d{4}-\d{2}-\d{2}$/.test(input.departureDate));
 
-  // Bali matrix publishes INR rates for Indian Residents only; do not invent USD prices for NRI.
-  const hasUnpublishedCategoryPricing = customerCategory === 'NRI';
+  const validUsdRate =
+    typeof input.usdToInrRate === 'number' && Number.isFinite(input.usdToInrRate) && input.usdToInrRate > 0
+      ? input.usdToInrRate
+      : null;
+
+  const isUsdConversion = customerCategory === 'NRI' && validUsdRate !== null;
+  const hasUnpublishedCategoryPricing = customerCategory === 'NRI' && !isUsdConversion;
   const priceAvailable = !hasUnpublishedCategoryPricing;
 
-  const pricePerPersonInr = priceAvailable ? hotelOption.pricePerPersonInr : 0;
+  const pricePerPersonInr = hotelOption.pricePerPersonInr;
   const adultEstimatedTotalInr = pricePerPersonInr * adultsCount;
   const estimatedTotalInr = adultEstimatedTotalInr;
+
+  const pricePerPersonUsd = isUsdConversion
+    ? Math.round(pricePerPersonInr / validUsdRate + Number.EPSILON)
+    : null;
+  const adultEstimatedTotalUsd =
+    pricePerPersonUsd !== null ? pricePerPersonUsd * adultsCount : null;
+  const estimatedTotalUsd = adultEstimatedTotalUsd;
+
   const hasChildrenRequiringQuote = childrenCount > 0;
   const hasInfantsRequiringQuote = infantsCount > 0;
   const hasUnconfirmedSoloSupplement = isSolo;
 
   const summaryNotes: string[] = [];
-  if (hasUnpublishedCategoryPricing) {
+  if (isUsdConversion && validUsdRate) {
     summaryNotes.push(
-      'NRI (USD) pricing is not published in the Bali Group Series tariff. Submit your enquiry for a confirmed USD quotation.'
+      `USD estimate converted from INR tariff using live rate ₹${validUsdRate}/USD (subject to final confirmation).`
+    );
+  } else if (hasUnpublishedCategoryPricing) {
+    summaryNotes.push(
+      'NRI (USD) pricing is temporarily unavailable. Submit your enquiry for a confirmed USD quotation.'
     );
   }
   if (hasUnconfirmedSoloSupplement) {
@@ -1354,10 +1381,17 @@ export function calculateBaliQuotation(input: BaliQuotationInput): BaliQuotation
     pricePerPersonInr,
     adultEstimatedTotalInr,
     estimatedTotalInr,
+    pricePerPersonUsd,
+    adultEstimatedTotalUsd,
+    estimatedTotalUsd,
+    isUsdConversion,
+    appliedExchangeRate: isUsdConversion ? validUsdRate : null,
     hasChildrenRequiringQuote,
     hasInfantsRequiringQuote,
     pricingDisclaimer: !priceAvailable
       ? 'Price on Request (USD) — Confirmed quotation required'
+      : isUsdConversion && validUsdRate
+      ? `Converted @ ₹${validUsdRate}/USD • Subject to confirmation`
       : hasUnconfirmedSoloSupplement
       ? 'Base reference only — Solo single-room supplement requires confirmation'
       : 'Final quotation subject to confirmation',
