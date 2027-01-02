@@ -669,7 +669,7 @@ export default function VisaApplicationDetailPage() {
           <div className="lg:col-span-2 space-y-6">
             {/* Status Transition Control Card */}
             <div className="bg-[#FFFFFF] border border-[#E5E8ED] p-5 rounded-none shadow-xs">
-              <div className="border-b border-[#E5E8ED] pb-3 flex items-center justify-between mb-4">
+              <div className="border-b border-[#E5E8ED] pb-3 flex flex-wrap items-center justify-between gap-2 mb-4">
                 <div className="flex items-center gap-2">
                   <Clock size={15} className="text-[#24689B]" />
                   <h2 className="text-xs font-bold text-[#153650] uppercase tracking-wider font-mono">
@@ -749,7 +749,7 @@ export default function VisaApplicationDetailPage() {
 
             {/* Document Vault Section */}
             <div className="bg-[#FFFFFF] border border-[#E5E8ED] p-5 rounded-none shadow-xs">
-              <div className="border-b border-[#E5E8ED] pb-3 flex items-center justify-between mb-4">
+              <div className="border-b border-[#E5E8ED] pb-3 flex flex-wrap items-center justify-between gap-2 mb-4">
                 <div className="flex items-center gap-2">
                   <FileCheck size={15} className="text-[#168653]" />
                   <h2 className="text-xs font-bold text-[#153650] uppercase tracking-wider font-mono">
@@ -826,7 +826,7 @@ export default function VisaApplicationDetailPage() {
 
             {/* Status History Timeline */}
             <div className="bg-[#FFFFFF] border border-[#E5E8ED] p-5 rounded-none shadow-xs">
-              <div className="border-b border-[#E5E8ED] pb-3 flex items-center justify-between mb-4">
+              <div className="border-b border-[#E5E8ED] pb-3 flex flex-wrap items-center justify-between gap-2 mb-4">
                 <div className="flex items-center gap-2">
                   <Clock size={15} className="text-[#A0AEC0]" />
                   <h2 className="text-xs font-bold text-[#153650] uppercase tracking-wider font-mono">
@@ -923,7 +923,7 @@ export default function VisaApplicationDetailPage() {
 
             {/* Communication History & Email Logs */}
             <div className="bg-[#FFFFFF] border border-[#E5E8ED] p-5 rounded-none shadow-xs">
-              <div className="border-b border-[#E5E8ED] pb-3 flex items-center justify-between mb-4">
+              <div className="border-b border-[#E5E8ED] pb-3 flex flex-wrap items-center justify-between gap-2 mb-4">
                 <div className="flex items-center gap-2">
                   <Mail size={15} className="text-[#24689B]" />
                   <h2 className="text-xs font-bold text-[#153650] uppercase tracking-wider font-mono">
@@ -1001,7 +1001,7 @@ export default function VisaApplicationDetailPage() {
         {activeModal === 'DOCUMENT_UPLOAD' && (
           <div className="fixed inset-0 z-50 bg-[#002037]/75 backdrop-blur-xs flex items-center justify-center p-4 overflow-hidden">
             <div className="bg-[#FFFFFF] border border-[#E5E8ED] max-w-md w-full p-6 shadow-2xl space-y-4">
-              <div className="flex items-center justify-between border-b border-[#E5E8ED] pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E8ED] pb-3">
                 <h3 className="font-headline text-base font-bold text-[#153650]">
                   Upload Dossier Document
                 </h3>
@@ -1083,7 +1083,7 @@ export default function VisaApplicationDetailPage() {
           <div className="fixed inset-0 z-50 bg-[#002037]/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-hidden">
             <div className="bg-[#FFFFFF] border border-[#E5E8ED] max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl rounded-none">
               {/* Fixed Header */}
-              <div className="shrink-0 p-4 sm:p-5 border-b border-[#E5E8ED] flex items-center justify-between">
+              <div className="shrink-0 p-4 sm:p-5 border-b border-[#E5E8ED] flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="font-headline text-base sm:text-lg font-bold text-[#153650]">
                     Compose Official Visa Email
@@ -1365,7 +1365,7 @@ export default function VisaApplicationDetailPage() {
               </div>
 
               {/* Fixed Footer Actions - Transitions smoothly without overlapping */}
-              <div className="shrink-0 p-4 sm:p-5 border-t border-[#E5E8ED] bg-[#F8FAFC] flex items-center justify-between">
+              <div className="shrink-0 p-4 sm:p-5 border-t border-[#E5E8ED] bg-[#F8FAFC] flex flex-wrap items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={() => setActiveModal('NONE')}

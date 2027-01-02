@@ -757,7 +757,7 @@ export default function AdminCustomerProfilePage() {
             {/* TAB 2 (MERGED INTO OVERVIEW): TRAVEL PREFERENCES & CRM */}
             {activeTab === 'OVERVIEW' && (
               <div className="space-y-6 mt-8 pt-6 border-t border-[#E5E8ED]">
-                <div className="flex items-center justify-between border-b border-[#E5E8ED] pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E8ED] pb-3">
                   <div>
                     <h3 className="text-xs font-bold uppercase tracking-wider text-[#153650] font-mono">
                       Client Travel Preferences & Staff Intelligence
@@ -1008,7 +1008,7 @@ export default function AdminCustomerProfilePage() {
             {/* FLIGHT HOLDS & PNRS (GROUPED WITH BOOKINGS) */}
             {activeTab === 'BOOKINGS' && (
               <div className="space-y-4 mt-8 pt-6 border-t border-[#E5E8ED]">
-                <div className="flex items-center justify-between border-b border-[#E5E8ED] pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E8ED] pb-3">
                   <div>
                     <h3 className="text-xs font-bold uppercase tracking-wider text-[#153650] font-mono">
                       Flight Hold & Ticket Issuance Records
@@ -1108,7 +1108,7 @@ export default function AdminCustomerProfilePage() {
             {/* TAB 4: ENQUIRIES & LEADS */}
             {activeTab === 'ENQUIRIES' && (
               <div className="space-y-4">
-                <div className="flex items-center justify-between border-b border-[#E5E8ED] pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E8ED] pb-3">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[#153650] font-mono">
                     All Enquiries & Pipeline Deals ({leads.length})
                   </h3>
@@ -1224,7 +1224,7 @@ export default function AdminCustomerProfilePage() {
             {/* QUOTATIONS (GROUPED WITH ENQUIRIES) */}
             {activeTab === 'ENQUIRIES' && (
               <div className="space-y-4 mt-8 pt-6 border-t border-[#E5E8ED]">
-                <div className="flex items-center justify-between border-b border-[#E5E8ED] pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E8ED] pb-3">
                   <div>
                     <h3 className="text-xs font-bold uppercase tracking-wider text-[#153650] font-mono">
                       Client Quotations & Travel Proposals ({quotations.length})
@@ -1335,7 +1335,7 @@ export default function AdminCustomerProfilePage() {
               <div className="space-y-6">
                 {/* FOLLOW-UPS SECTION */}
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between border-b border-[#E5E8ED] pb-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E8ED] pb-3">
                     <div>
                       <h3 className="text-xs font-bold uppercase tracking-wider text-[#153650] font-mono">
                         Client Follow-ups ({followUps.length})
@@ -1530,7 +1530,7 @@ export default function AdminCustomerProfilePage() {
             {/* TAB 7: WHATSAPP ENQUIRIES */}
             {activeTab === 'WHATSAPP' && (
               <div className="space-y-4">
-                <div className="flex items-center justify-between border-b border-[#E5E8ED] pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E8ED] pb-3">
                   <div>
                     <h3 className="text-xs font-bold uppercase tracking-wider text-[#153650] font-mono">
                       WhatsApp Direct Inquiries ({inboxConversations.length})
@@ -1648,7 +1648,7 @@ export default function AdminCustomerProfilePage() {
             {/* TAB 8: BOOKINGS */}
             {activeTab === 'BOOKINGS' && (
               <div className="space-y-4">
-                <div className="flex items-center justify-between border-b border-[#E5E8ED] pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E8ED] pb-3">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[#153650] font-mono">
                     Confirmed Holiday & Flight Bookings ({bookings.length})
                   </h3>
@@ -1829,7 +1829,7 @@ export default function AdminCustomerProfilePage() {
       {showMsgModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#153650]/50 backdrop-blur-xs">
           <div className="bg-[#FFFFFF] border border-[#E5E8ED] w-full max-w-lg shadow-2xl rounded-none flex flex-col overflow-hidden">
-            <div className="h-12 px-4 border-b border-[#E5E8ED] flex items-center justify-between bg-[#F8FAFC]">
+            <div className="min-h-12 px-4 py-2 border-b border-[#E5E8ED] flex flex-wrap items-center justify-between gap-2 bg-[#F8FAFC]">
               <span className="text-xs font-bold uppercase text-[#153650] font-mono">
                 Message {customer.fullName}
               </span>
@@ -1908,7 +1908,7 @@ export default function AdminCustomerProfilePage() {
       {showFollowUpModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#153650]/50 backdrop-blur-xs">
           <div className="bg-[#FFFFFF] border border-[#E5E8ED] w-full max-w-md shadow-2xl rounded-none flex flex-col overflow-hidden">
-            <div className="h-12 px-4 border-b border-[#E5E8ED] flex items-center justify-between bg-[#F8FAFC]">
+            <div className="min-h-12 px-4 py-2 border-b border-[#E5E8ED] flex flex-wrap items-center justify-between gap-2 bg-[#F8FAFC]">
               <span className="text-xs font-bold uppercase text-[#153650] font-mono">
                 Schedule Follow-up with {customer.fullName}
               </span>
@@ -1986,7 +1986,7 @@ export default function AdminCustomerProfilePage() {
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#153650]/50 backdrop-blur-xs">
             <div className="bg-[#FFFFFF] border border-[#E5E8ED] w-full max-w-2xl shadow-2xl rounded-none flex flex-col overflow-hidden max-h-[90vh]">
-              <div className="h-12 px-4 border-b border-[#E5E8ED] flex items-center justify-between bg-[#F8FAFC]">
+              <div className="min-h-12 px-4 py-2 border-b border-[#E5E8ED] flex flex-wrap items-center justify-between gap-2 bg-[#F8FAFC]">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-bold uppercase text-[#153650] font-mono">
                     Enquiry Detail • {inspectedLead.referenceId}

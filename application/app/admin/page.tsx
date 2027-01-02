@@ -413,7 +413,7 @@ export default function AdminDashboardPage() {
                   {/* Today's Schedule (1 col) */}
                   <div className="bg-[#FFFFFF] border border-[#E5E8ED] rounded-none p-5 sm:p-6 shadow-xs flex flex-col justify-between">
                     <div>
-                      <div className="flex items-center justify-between pb-3 border-b border-[#E5E8ED] mb-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E5E8ED] mb-3">
                         <div className="flex items-center gap-2">
                           <Calendar size={16} className="text-[#24689B]" />
                           <h2 className="text-sm font-bold text-[#153650] uppercase tracking-wider font-mono">
@@ -662,7 +662,7 @@ export default function AdminDashboardPage() {
             {activeTab === 'tasks' && (
               <div className="space-y-6">
                 <div className="bg-[#FFFFFF] border border-[#E5E8ED] p-5 sm:p-6 shadow-xs">
-                  <div className="flex items-center justify-between pb-3 border-b border-[#E5E8ED] mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E5E8ED] mb-4">
                     <div>
                       <h2 className="text-sm font-bold text-[#153650] uppercase tracking-wider font-mono">
                         My Assigned Follow-ups & Reminders
@@ -826,7 +826,7 @@ export default function AdminDashboardPage() {
                ========================================================================= */}
             {activeTab === 'activity' && (
               <div className="bg-[#FFFFFF] border border-[#E5E8ED] p-5 sm:p-6 shadow-xs">
-                <div className="flex items-center justify-between pb-3 border-b border-[#E5E8ED] mb-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E5E8ED] mb-4">
                   <div className="flex items-center gap-2">
                     <Activity size={16} className="text-[#24689B]" />
                     <h2 className="text-sm font-bold text-[#153650] uppercase tracking-wider font-mono">

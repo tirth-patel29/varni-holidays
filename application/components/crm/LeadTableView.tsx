@@ -43,7 +43,7 @@ export default function LeadTableView({ leads, onRefresh }: LeadTableViewProps) 
   };
 
   return (
-    <div className="bg-[#17191D] rounded-lg overflow-hidden border border-[#2A2E34]">
+    <div className="bg-[#17191D] rounded-none overflow-hidden border border-[#2A2E34]">
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead className="bg-[#101113] text-[#666E79] uppercase text-[10px] font-medium tracking-wider border-b border-[#2A2E34]">

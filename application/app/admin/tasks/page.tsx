@@ -628,7 +628,7 @@ export default function StaffTasksPage() {
         {showCreateModal && (
           <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
             <div className="bg-white border border-[#E5E8ED] w-full max-w-lg shadow-xl animate-in fade-in zoom-in-95 duration-100">
-              <div className="bg-[#153650] text-white p-3.5 flex items-center justify-between">
+              <div className="bg-[#153650] text-white p-3.5 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-bold text-xs uppercase tracking-wider flex items-center gap-1.5">
                   <Plus size={14} className="text-[#E9B95E]" />
                   <span>Create Operational Staff Task</span>
@@ -804,7 +804,7 @@ export default function StaffTasksPage() {
         {statusItem && (
           <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
             <div className="bg-white border border-[#E5E8ED] w-full max-w-md shadow-xl">
-              <div className="bg-[#153650] text-white p-3.5 flex items-center justify-between">
+              <div className="bg-[#153650] text-white p-3.5 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-bold text-xs uppercase tracking-wider">
                   Update Task Status: {statusItem.taskNumber}
                 </h3>
@@ -870,7 +870,7 @@ export default function StaffTasksPage() {
         {reassignItem && (
           <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
             <div className="bg-white border border-[#E5E8ED] w-full max-w-md shadow-xl">
-              <div className="bg-[#153650] text-white p-3.5 flex items-center justify-between">
+              <div className="bg-[#153650] text-white p-3.5 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-bold text-xs uppercase tracking-wider">
                   Reassign Task: {reassignItem.taskNumber}
                 </h3>

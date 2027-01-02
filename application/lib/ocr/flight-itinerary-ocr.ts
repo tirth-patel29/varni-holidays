@@ -317,24 +317,44 @@ function isValidDay(dayNum: number): boolean {
   return Number.isInteger(dayNum) && dayNum >= 1 && dayNum <= 31;
 }
 
-function normalizeFlightDate(raw: string): string {
-  const s = raw.trim().toUpperCase().replace(/,/g, ' ').replace(/\s+/g, ' ');
-  // YYYY-MM-DD
-  let m = s.match(/(\d{4})[\/\-](\d{2})[\/\-](\d{2})/);
-  if (m && isValidDay(Number(m[3]))) return `${m[1]}-${m[2]}-${m[3]}`;
+export function normalizeFlightDate(raw: string): string {
+  const s = raw
+    .trim()
+    .toUpperCase()
+    .replace(/\b(20|19)([O0])([0-9O]{2})\b/g, (_, p1, _o, p3) => `${p1}0${p3.replace(/O/g, '0')}`)
+    .replace(/['’]/g, ' ')
+    .replace(/[,]+/g, ' ')
+    .replace(/\s+/g, ' ');
 
-  // DD/MM/YYYY or DD-MM-YYYY
-  m = s.match(/\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})\b/);
-  if (m && isValidDay(Number(m[1]))) {
+  // YYYY-MM-DD or YYYY/MM/DD or YYYY.MM.DD
+  let m = s.match(/(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})/);
+  if (m && isValidDay(Number(m[3])) && Number(m[2]) >= 1 && Number(m[2]) <= 12) {
+    return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  }
+
+  // DD/MM/YYYY or DD-MM-YYYY or DD.MM.YYYY
+  m = s.match(/\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})\b/);
+  if (m && isValidDay(Number(m[1])) && Number(m[2]) >= 1 && Number(m[2]) <= 12) {
     return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
   }
 
-  // DD MMM YYYY / DD Month YYYY (with optional weekday prefix already or OCR noise)
-  m = s.match(/\b(\d{1,2})\s*([A-Z]{3,9})\s*(\d{2,4})\b/);
-  if (m && MONTH_MAP[m[2]] && isValidDay(Number(m[1]))) {
-    const dd = m[1].padStart(2, '0');
-    const yyyy = m[3].length === 2 ? `20${m[3]}` : m[3];
-    return `${yyyy}-${MONTH_MAP[m[2]]}-${dd}`;
+  // DD MMM YYYY / DD-MMM-YYYY / DD Month YYYY (with optional weekday prefix or trailing time)
+  m = s.match(/(?:^|[^0-9])(\d{1,2})[\s.\-\/]+([A-Z]{3,9})[\s.\-\/]+(\d{2,4})(?=$|[^0-9])/);
+  if (m && isValidDay(Number(m[1]))) {
+    const monKey = m[2]
+      .replace(/^JSN$|^JAU$|^JAM$|^1AN$|^IAN$/, 'JAN')
+      .replace(/^[P0]EC$/, 'DEC');
+    if (MONTH_MAP[monKey]) {
+      const dd = m[1].padStart(2, '0');
+      const yyyy = m[3].length === 2 ? `20${m[3]}` : m[3];
+      return `${yyyy}-${MONTH_MAP[monKey]}-${dd}`;
+    }
+  }
+
+  // MMM DD YYYY (e.g. Jan 25, 2027)
+  m = s.match(/(?:^|[^A-Z])([A-Z]{3,9})[\s.\-\/]+(\d{1,2})[\s.\-\/]+(\d{4})(?=$|[^0-9])/);
+  if (m && MONTH_MAP[m[1]] && isValidDay(Number(m[2]))) {
+    return `${m[3]}-${MONTH_MAP[m[1]]}-${m[2].padStart(2, '0')}`;
   }
   return '';
 }
@@ -376,19 +396,33 @@ function parseTerminalFromCell(cellText: string): string {
   return m ? m[1].toUpperCase() : '';
 }
 
+export function parseDateAndTimeFromCell(cellText: string): { date: string; time: string } {
+  const time = parseTimeFromCell(cellText);
+  const date = parseDateFromCell(cellText);
+  return { date, time };
+}
+
 function parseDateFromCell(cellText: string): string {
-  // Standard full/short month match
-  const dateMatch = cellText.match(
-    /\b(\d{4}[\/\-]\d{2}[\/\-]\d{2}|\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4}|\d{1,2}\s*[A-Za-z]{3,9}\s*\d{2,4})\b/
+  // 1. Combined weekday + date + optional time (handles missing space before HH:mm or punctuation noise)
+  const combinedMatch = cellText.match(
+    /(?:(?:Mon|Tue|Tues|Wed|Thu|Thur|Fri|Sat|Sun)[a-z]*[.,\s]*)?(\d{4}[\/\-.]\d{1,2}[\/\-.]\d{1,2}|\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{4}|\d{1,2}[\s.\-\/]+[A-Za-z0-9]{3,9}[\s.,\-\/'’]+\d{2,4}|[A-Za-z]{3,9}[\s.\-\/]+\d{1,2}[,\s.\-\/]+\d{4})/i
   );
-  if (dateMatch) {
-    const normalized = normalizeFlightDate(dateMatch[1]);
+  if (combinedMatch) {
+    const normalized = normalizeFlightDate(combinedMatch[1]);
     if (normalized) return normalized;
   }
-  // Handle mild OCR noise on month names like "pec 2026" -> "Dec 2026"
-  const fuzzyMonth = cellText.match(/\b(\d{1,2})\s*(Dec|Pec|0ec|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov)\s*(20\d{2})\b/i);
+
+  // 2. Fallback: pass full cellText to normalizeFlightDate
+  const direct = normalizeFlightDate(cellText);
+  if (direct) return direct;
+
+  // 3. Handle mild OCR noise on month names like "pec 2026" -> "Dec 2026"
+  const fuzzyMonth = cellText.match(/(\d{1,2})\s*(Dec|Pec|0ec|Jan|Jsn|Jau|Jam|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov)\s*(20\d{2})/i);
   if (fuzzyMonth && isValidDay(Number(fuzzyMonth[1]))) {
-    const rawMon = fuzzyMonth[2].toUpperCase().replace(/^[P0]/, 'D');
+    const rawMon = fuzzyMonth[2]
+      .toUpperCase()
+      .replace(/^[P0]/, 'D')
+      .replace(/^J(?:SN|AU|AM)$/, 'JAN');
     if (MONTH_MAP[rawMon]) {
       return `${fuzzyMonth[3]}-${MONTH_MAP[rawMon]}-${fuzzyMonth[1].padStart(2, '0')}`;
     }
@@ -661,18 +695,26 @@ function parseSingleFixedTable(
     ...colWords.arrival,
     ...colWords.baggage,
   ];
-  const leftBands = groupWordsIntoRowBands(leftWords, 14);
+  // Use a tighter vertical band tolerance (8px) for layover detection so bottom date/time lines
+  // of the preceding flight cell never get merged into the layover row's bounding box.
+  const tightLeftBands = groupWordsIntoRowBands(leftWords, 8);
 
   // Identify layover bands first — they act as exact horizontal dividers between flight rows!
   const layoverMarkers: Array<{ cy: number; y0: number; y1: number; duration: string }> = [];
-  for (const band of leftBands) {
+  for (const band of tightLeftBands) {
     if (/layover/i.test(band.text)) {
-      const dm = band.text.match(/(\d{1,2}\s*H\s*[:\s]*\d{1,2}\s*M)/i);
+      const layoverWord = band.words.find((w) => /layover/i.test(w.text));
+      const anchorCy = layoverWord ? layoverWord.cy : band.cy;
+      const pureLayoverWords = band.words.filter((w) => Math.abs(w.cy - anchorCy) <= 8);
+      const y0 = pureLayoverWords.length > 0 ? Math.min(...pureLayoverWords.map((w) => w.y0)) : band.y0;
+      const y1 = pureLayoverWords.length > 0 ? Math.max(...pureLayoverWords.map((w) => w.y1)) : band.y1;
+      const pureText = pureLayoverWords.map((w) => w.text).join(' ');
+      const dm = pureText.match(/(\d{1,2}\s*H\s*[:\s]*\d{1,2}\s*M)/i);
       layoverMarkers.push({
-        cy: band.cy,
-        y0: band.y0,
-        y1: band.y1,
-        duration: dm ? normalizeDuration(dm[1]) : band.text.replace(/layover\s*time\s*[:\-]?/i, '').trim(),
+        cy: anchorCy,
+        y0,
+        y1,
+        duration: dm ? normalizeDuration(dm[1]) : pureText.replace(/layover\s*time\s*[:\-]?/i, '').trim(),
       });
     }
   }
@@ -745,8 +787,11 @@ function parseSingleFixedTable(
 
   for (let sIdx = 0; sIdx < sliceBounds.length; sIdx++) {
     const { yMin, yMax } = sliceBounds[sIdx];
+    const isDateOrTimeToken = (t: string) =>
+      /\b(?:Mon|Tue|Tues|Wed|Thu|Thur|Fri|Sat|Sun|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\b|\d{1,2}:\d{2}|\b20\d{2}\b/i.test(t);
     const inLayoverBand = (w: OcrWordBox) =>
-      layoverMarkers.some((l) => w.cy >= l.y0 - 6 && w.cy <= l.y1 + 6);
+      !isDateOrTimeToken(w.text) &&
+      layoverMarkers.some((l) => w.cy >= l.y0 - 4 && w.cy <= l.y1 + 4);
     const inSlice = (w: OcrWordBox) =>
       w.cy >= yMin && w.cy < yMax && !inLayoverBand(w) && !/layover/i.test(w.text);
 
@@ -812,10 +857,12 @@ function parseSingleFixedTable(
     const arrAirport = resolveAirportFromText(rText);
     const originTerminal = parseTerminalFromCell(dText);
     const destinationTerminal = parseTerminalFromCell(rText);
-    const depTime = parseTimeFromCell(dText);
-    const arrTime = parseTimeFromCell(rText);
-    let depDate = parseDateFromCell(dText);
-    const rawArrDate = parseDateFromCell(rText);
+    const depDateTime = parseDateAndTimeFromCell(dText);
+    const arrDateTime = parseDateAndTimeFromCell(rText);
+    const depTime = depDateTime.time;
+    const arrTime = arrDateTime.time;
+    let depDate = depDateTime.date;
+    const rawArrDate = arrDateTime.date;
     const arrDate = rawArrDate || depDate;
     if (!depDate && rawArrDate && depTime && arrTime && depTime < arrTime) {
       depDate = rawArrDate;
@@ -1006,7 +1053,7 @@ export function parseFlightItineraryText(rawText: string): ExtractedFlightItiner
   const routeArrowRegex = /\b([A-Z]{3})\b\s*(?:->|→|TO|-|–|—)\s*\b([A-Z]{3})\b/;
   const iataRegex = /\b([A-Z]{3})\b/g;
   const timeRegex = /\b([01]?\d|2[0-3]):([0-5]\d)\b/g;
-  const dateRegex = /\b(\d{4}[\/\-]\d{2}[\/\-]\d{2}|\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4}|\d{1,2}\s*[A-Za-z]{3,9}\s*\d{2,4})\b/g;
+  const dateRegex = /\b(\d{4}[\/\-.]\d{1,2}[\/\-.]\d{1,2}|\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{4}|\d{1,2}[\s.\-\/]+[A-Za-z]{3,9}[,\s.\-\/]+\d{2,4}|[A-Za-z]{3,9}[\s.\-\/]+\d{1,2}[,\s.\-\/]+\d{4})\b/g;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];

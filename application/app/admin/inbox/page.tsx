@@ -464,7 +464,7 @@ function UnifiedInboxContent() {
           {activeConversation ? (
             <>
               {/* Thread Header */}
-              <div className="p-3.5 bg-white border-b border-[#E5E8ED] flex items-center justify-between gap-4">
+              <div className="p-3.5 bg-white border-b border-[#E5E8ED] flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-9 h-9 rounded-full bg-[#153650] text-white flex items-center justify-center font-bold text-xs uppercase shrink-0">
                     {activeConversation.senderName?.slice(0, 2) || 'VN'}

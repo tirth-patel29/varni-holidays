@@ -2,6 +2,10 @@ import React from "react";
 import type { Metadata } from "next";
 import KailashExperienceClient from "@/components/packages/KailashExperienceClient";
 
+import { getUsdToInrExchangeRate } from "@/lib/pricing/exchange-rate";
+
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Sacred Kailash Mansarovar Yatra 2027 — NRI Special | Varni Holidays",
   description:
@@ -17,6 +21,7 @@ export const metadata: Metadata = {
   },
 };
 
-export default function KailashPackagesPage() {
-  return <KailashExperienceClient />;
+export default async function KailashPackagesPage() {
+  const rateCfg = await getUsdToInrExchangeRate();
+  return <KailashExperienceClient initialExchangeRate={rateCfg.rate} />;
 }

@@ -984,7 +984,7 @@ export default function QuickActionModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#153650]/50 backdrop-blur-xs animate-in fade-in duration-150">
       <div className="bg-[#FFFFFF] border border-[#E5E8ED] w-full max-w-2xl shadow-2xl rounded-none flex flex-col max-h-[90vh] overflow-hidden select-none">
         {/* Modal Header */}
-        <div className="h-14 px-5 border-b border-[#E5E8ED] flex items-center justify-between shrink-0 bg-[#F8FAFC]">
+        <div className="min-h-14 px-4 sm:px-5 py-2.5 border-b border-[#E5E8ED] flex flex-wrap items-center justify-between gap-2 shrink-0 bg-[#F8FAFC]">
           <div className="flex items-center gap-2.5">
             <div className="w-7 h-7 bg-[#153650] text-[#E9B95E] flex items-center justify-center rounded-none font-bold text-sm">
               +
@@ -1452,7 +1452,7 @@ export default function QuickActionModal({
                               next[idx].departureDate = e.target.value;
                               setExtraSegments(next);
                             }}
-                            className="h-10 px-2 text-xs bg-white border border-[#E8E3D8] rounded-lg"
+                            className="h-10 px-2 text-xs bg-white border border-[#E5E8ED] rounded-none"
                           />
                         </div>
                       ))}

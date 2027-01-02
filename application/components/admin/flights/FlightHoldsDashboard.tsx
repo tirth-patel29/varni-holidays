@@ -662,7 +662,7 @@ export default function FlightHoldsDashboard({
               onClick={handleRunScheduler}
               disabled={loading}
               title="Run expiration & reminder engine"
-              className="inline-flex items-center gap-2 px-3 py-2 bg-white text-[#153650] border border-[#D0D5DD] rounded-lg text-xs font-semibold hover:bg-[#F1F5F9] transition-colors shadow-sm cursor-pointer"
+              className="inline-flex items-center gap-2 px-3 py-2 bg-white text-[#153650] border border-[#D0D5DD] rounded-none text-xs font-semibold hover:bg-[#F1F5F9] transition-colors shadow-sm cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               Sync Queue
@@ -674,7 +674,7 @@ export default function FlightHoldsDashboard({
                 setCreateHoldPlacedIso(new Date().toISOString());
                 setIsCreateOpen(true);
               }}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-[#153650] hover:bg-[#0E2537] text-white text-xs font-bold rounded-lg shadow-sm transition-colors border border-[#153650] cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-[#153650] hover:bg-[#0E2537] text-white text-xs font-bold rounded-none shadow-sm transition-colors border border-[#153650] cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               New Hold Booking
@@ -685,7 +685,7 @@ export default function FlightHoldsDashboard({
 
       {/* Success banner if scheduler ran */}
       {formSuccess && (
-        <div className="mx-6 mt-4 p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium rounded-lg flex items-center justify-between">
+        <div className="mx-6 mt-4 p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium rounded-none flex items-center justify-between">
           <span>{formSuccess}</span>
           <button onClick={() => setFormSuccess(null)}>
             <X className="w-4 h-4 text-emerald-600 cursor-pointer" />
@@ -699,7 +699,7 @@ export default function FlightHoldsDashboard({
           {/* 1. Active Holds */}
           <div
             onClick={() => setActiveTab('HOLD_QUEUE')}
-            className={`cursor-pointer bg-white p-4 rounded-xl border transition-all shadow-xs ${
+            className={`cursor-pointer bg-white p-4 rounded-none border transition-all shadow-xs ${
               activeTab === 'HOLD_QUEUE'
                 ? 'border-[#153650] ring-2 ring-[#153650]/10'
                 : 'border-[#E2E8F0] hover:border-slate-300'
@@ -709,7 +709,7 @@ export default function FlightHoldsDashboard({
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 Active Hold PNRs
               </span>
-              <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center">
+              <div className="w-7 h-7 rounded-none bg-blue-50 text-blue-700 flex items-center justify-center">
                 <Clock className="w-4 h-4" />
               </div>
             </div>
@@ -724,7 +724,7 @@ export default function FlightHoldsDashboard({
           {/* 2. Expiring in <= 10 Hours */}
           <div
             onClick={() => setActiveTab('REMINDERS')}
-            className={`cursor-pointer bg-white p-4 rounded-xl border transition-all shadow-xs ${
+            className={`cursor-pointer bg-white p-4 rounded-none border transition-all shadow-xs ${
               activeTab === 'REMINDERS'
                 ? 'border-amber-500 ring-2 ring-amber-500/10'
                 : 'border-[#E2E8F0] hover:border-amber-300'
@@ -732,10 +732,10 @@ export default function FlightHoldsDashboard({
           >
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
-                Expiring ≤ 10 Hours
+                Expiring â‰¤ 10 Hours
               </span>
               <div
-                className={`w-7 h-7 rounded-lg flex items-center justify-center ${
+                className={`w-7 h-7 rounded-none flex items-center justify-center ${
                   stats.urgentCount > 0
                     ? 'bg-amber-500 text-white animate-pulse'
                     : 'bg-amber-100 text-amber-700'
@@ -755,7 +755,7 @@ export default function FlightHoldsDashboard({
           {/* 3. Issued PNRs */}
           <div
             onClick={() => setActiveTab('ISSUED')}
-            className={`cursor-pointer bg-white p-4 rounded-xl border transition-all shadow-xs ${
+            className={`cursor-pointer bg-white p-4 rounded-none border transition-all shadow-xs ${
               activeTab === 'ISSUED'
                 ? 'border-emerald-600 ring-2 ring-emerald-600/10'
                 : 'border-[#E2E8F0] hover:border-slate-300'
@@ -765,7 +765,7 @@ export default function FlightHoldsDashboard({
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 Issued PNRs
               </span>
-              <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center">
+              <div className="w-7 h-7 rounded-none bg-emerald-50 text-emerald-700 flex items-center justify-center">
                 <CheckCircle2 className="w-4 h-4" />
               </div>
             </div>
@@ -780,7 +780,7 @@ export default function FlightHoldsDashboard({
           {/* 4. Cancelled PNRs */}
           <div
             onClick={() => setActiveTab('CANCELLED')}
-            className={`cursor-pointer bg-white p-4 rounded-xl border transition-all shadow-xs ${
+            className={`cursor-pointer bg-white p-4 rounded-none border transition-all shadow-xs ${
               activeTab === 'CANCELLED'
                 ? 'border-rose-500 ring-2 ring-rose-500/10'
                 : 'border-[#E2E8F0] hover:border-slate-300'
@@ -790,7 +790,7 @@ export default function FlightHoldsDashboard({
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 Cancelled PNRs
               </span>
-              <div className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
+              <div className="w-7 h-7 rounded-none bg-rose-50 text-rose-600 flex items-center justify-center">
                 <XCircle className="w-4 h-4" />
               </div>
             </div>
@@ -805,7 +805,7 @@ export default function FlightHoldsDashboard({
           {/* 5. Released - No Action */}
           <div
             onClick={() => setActiveTab('RELEASED')}
-            className={`cursor-pointer bg-white p-4 rounded-xl border transition-all shadow-xs col-span-2 md:col-span-1 ${
+            className={`cursor-pointer bg-white p-4 rounded-none border transition-all shadow-xs col-span-2 md:col-span-1 ${
               activeTab === 'RELEASED'
                 ? 'border-slate-500 ring-2 ring-slate-500/10'
                 : 'border-[#E2E8F0] hover:border-slate-300'
@@ -815,7 +815,7 @@ export default function FlightHoldsDashboard({
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 Released (No Action)
               </span>
-              <div className="w-7 h-7 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center">
+              <div className="w-7 h-7 rounded-none bg-slate-100 text-slate-600 flex items-center justify-center">
                 <AlertCircle className="w-4 h-4" />
               </div>
             </div>
@@ -838,7 +838,7 @@ export default function FlightHoldsDashboard({
               e.preventDefault();
               setActiveTab('ALL');
             }}
-            className={`px-3 py-2 text-xs font-semibold rounded-lg shrink-0 transition-colors ${
+            className={`px-3 py-2 text-xs font-semibold rounded-none shrink-0 transition-colors ${
               activeTab === 'ALL'
                 ? 'bg-[#153650] text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -853,7 +853,7 @@ export default function FlightHoldsDashboard({
               e.preventDefault();
               setActiveTab('HOLD_QUEUE');
             }}
-            className={`px-3 py-2 text-xs font-semibold rounded-lg shrink-0 flex items-center gap-2 transition-colors ${
+            className={`px-3 py-2 text-xs font-semibold rounded-none shrink-0 flex items-center gap-2 transition-colors ${
               activeTab === 'HOLD_QUEUE'
                 ? 'bg-[#153650] text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -873,7 +873,7 @@ export default function FlightHoldsDashboard({
               e.preventDefault();
               setActiveTab('REMINDERS');
             }}
-            className={`px-3 py-2 text-xs font-semibold rounded-lg shrink-0 flex items-center gap-2 transition-colors ${
+            className={`px-3 py-2 text-xs font-semibold rounded-none shrink-0 flex items-center gap-2 transition-colors ${
               activeTab === 'REMINDERS'
                 ? 'bg-amber-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-amber-800 hover:bg-amber-50'
@@ -893,7 +893,7 @@ export default function FlightHoldsDashboard({
               e.preventDefault();
               setActiveTab('ISSUED');
             }}
-            className={`px-3 py-2 text-xs font-semibold rounded-lg shrink-0 flex items-center gap-2 transition-colors ${
+            className={`px-3 py-2 text-xs font-semibold rounded-none shrink-0 flex items-center gap-2 transition-colors ${
               activeTab === 'ISSUED'
                 ? 'bg-emerald-700 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -909,7 +909,7 @@ export default function FlightHoldsDashboard({
               e.preventDefault();
               setActiveTab('CANCELLED');
             }}
-            className={`px-3 py-2 text-xs font-semibold rounded-lg shrink-0 flex items-center gap-2 transition-colors ${
+            className={`px-3 py-2 text-xs font-semibold rounded-none shrink-0 flex items-center gap-2 transition-colors ${
               activeTab === 'CANCELLED'
                 ? 'bg-rose-700 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -925,7 +925,7 @@ export default function FlightHoldsDashboard({
               e.preventDefault();
               setActiveTab('RELEASED');
             }}
-            className={`px-3 py-2 text-xs font-semibold rounded-lg shrink-0 flex items-center gap-2 transition-colors ${
+            className={`px-3 py-2 text-xs font-semibold rounded-none shrink-0 flex items-center gap-2 transition-colors ${
               activeTab === 'RELEASED'
                 ? 'bg-slate-700 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
@@ -939,13 +939,13 @@ export default function FlightHoldsDashboard({
 
       {/* 4. Released Queue Legal / Operational Disclaimer */}
       {activeTab === 'RELEASED' && (
-        <div className="mx-4 sm:mx-6 mt-4 p-3.5 bg-slate-100 border border-slate-300 rounded-lg text-slate-700 text-xs flex items-start gap-2.5">
+        <div className="mx-4 sm:mx-6 mt-4 p-3.5 bg-slate-100 border border-slate-300 rounded-none text-slate-700 text-xs flex items-start gap-2.5">
           <ShieldAlert className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
           <div>
             <strong className="font-semibold text-slate-900">
               Internal Queue Status Clarification:
             </strong>{' '}
-            PNRs listed under "Released – No Action Taken on Time" reflect records where the
+            PNRs listed under "Released â€“ No Action Taken on Time" reflect records where the
             internal agency hold deadline expired without staff issuing or cancelling the
             booking. This represents an internal queue state and{' '}
             <em>does not constitute automatic confirmation of cancellation with the airline or GDS platform</em>.
@@ -963,12 +963,12 @@ export default function FlightHoldsDashboard({
             placeholder="Search PNR, passenger, phone, route, ticket #..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 bg-white border border-[#D0D5DD] rounded-lg text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#153650]"
+            className="w-full pl-9 pr-4 py-2 bg-white border border-[#D0D5DD] rounded-none text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#153650]"
           />
         </form>
 
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 bg-white border border-[#D0D5DD] rounded-lg px-2.5 py-1.5 text-xs text-slate-600">
+          <div className="flex items-center gap-1.5 bg-white border border-[#D0D5DD] rounded-none px-2.5 py-1.5 text-xs text-slate-600">
             <Filter className="w-3.5 h-3.5 text-slate-400" />
             <span className="font-medium">Platform:</span>
             <select
@@ -989,7 +989,7 @@ export default function FlightHoldsDashboard({
 
       {/* 6. Active Queue Table / Card View */}
       <div className="px-4 sm:px-6 pb-12 flex-1">
-        <div className="bg-white border border-[#E2E8F0] rounded-xl shadow-xs overflow-hidden">
+        <div className="bg-white border border-[#E2E8F0] rounded-none shadow-xs overflow-hidden">
           {loading ? (
             <div className="p-12 text-center text-slate-500 text-xs flex flex-col items-center justify-center">
               <RefreshCw className="w-6 h-6 animate-spin text-[#153650] mb-2" />
@@ -1058,7 +1058,7 @@ export default function FlightHoldsDashboard({
                         {/* 2. Passenger & Route & Contact */}
                         <td className="py-3 px-4">
                           <div className="font-semibold text-slate-900 flex items-center gap-1.5">
-                            <span>{item.passengerName || '—'}</span>
+                            <span>{item.passengerName || 'â€”'}</span>
                             <button
                               onClick={() => handleOpenEditContact(item)}
                               title="Edit Guest Name / Phone / Email"
@@ -1161,7 +1161,7 @@ export default function FlightHoldsDashboard({
                         <td className="py-3 px-4 whitespace-nowrap">
                           {item.status === 'ON_HOLD' ? (
                             <span
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold ${
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-none text-[11px] font-bold ${
                                 isUrgent
                                   ? 'bg-amber-100 text-amber-800 border border-amber-300 animate-pulse'
                                   : isExpired
@@ -1174,10 +1174,10 @@ export default function FlightHoldsDashboard({
                             </span>
                           ) : item.status === 'ISSUED' ? (
                             <span className="text-emerald-700 font-semibold text-[11px]">
-                              ₹{item.issuanceAmountInr?.toLocaleString('en-IN')}
+                              â‚¹{item.issuanceAmountInr?.toLocaleString('en-IN')}
                             </span>
                           ) : (
-                            <span className="text-slate-400 text-[11px]">—</span>
+                            <span className="text-slate-400 text-[11px]">â€”</span>
                           )}
                         </td>
 
@@ -1227,7 +1227,7 @@ export default function FlightHoldsDashboard({
                                 setActionType('HISTORY');
                               }}
                               title="Audit History"
-                              className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+                              className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-none transition-colors cursor-pointer"
                             >
                               <History className="w-3.5 h-3.5" />
                             </button>
@@ -1243,13 +1243,13 @@ export default function FlightHoldsDashboard({
                                 </button>
                                 <button
                                   onClick={() => handleOpenIssue(item)}
-                                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold rounded-md transition-colors shadow-xs cursor-pointer"
+                                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold rounded-none transition-colors shadow-xs cursor-pointer"
                                 >
                                   Issue
                                 </button>
                                 <button
                                   onClick={() => handleOpenCancel(item)}
-                                  className="px-2 py-1 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 text-[11px] font-semibold rounded-md transition-colors cursor-pointer"
+                                  className="px-2 py-1 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 text-[11px] font-semibold rounded-none transition-colors cursor-pointer"
                                 >
                                   Cancel
                                 </button>
@@ -1274,12 +1274,12 @@ export default function FlightHoldsDashboard({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-xs">
           <form
             onSubmit={handleCreateSubmit}
-            className="bg-white rounded-lg shadow-2xl border border-slate-200 w-full max-w-[min(920px,calc(100vw-24px))] sm:max-w-[min(920px,calc(100vw-48px))] max-h-[min(90vh,820px)] flex flex-col overflow-hidden animate-in fade-in-50 zoom-in-95 duration-150"
+            className="bg-white rounded-none shadow-2xl border border-slate-200 w-full max-w-[min(920px,calc(100vw-24px))] sm:max-w-[min(920px,calc(100vw-48px))] max-h-[min(90vh,820px)] flex flex-col overflow-hidden animate-in fade-in-50 zoom-in-95 duration-150"
           >
             {/* Header (Sticky / Fixed at Top) */}
-            <div className="flex items-center justify-between px-6 py-4.5 border-b border-slate-200 bg-white shrink-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-4 border-b border-slate-200 bg-white shrink-0">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-md bg-[#153650]/10 flex items-center justify-center text-[#153650] shrink-0">
+                <div className="w-9 h-9 rounded-none bg-[#153650]/10 flex items-center justify-center text-[#153650] shrink-0">
                   <Plane className="w-5 h-5" />
                 </div>
                 <div>
@@ -1290,7 +1290,7 @@ export default function FlightHoldsDashboard({
               <button
                 type="button"
                 onClick={() => setIsCreateOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-none transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1299,7 +1299,7 @@ export default function FlightHoldsDashboard({
             {/* Scrollable Form Body (Only content area scrolls vertically if needed) */}
             <div className="flex-1 overflow-y-auto overflow-x-hidden p-5 sm:p-6 md:p-7 space-y-4 md:space-y-5">
               {formError && (
-                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium rounded-md">
+                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium rounded-none">
                   {formError}
                 </div>
               )}
@@ -1319,7 +1319,7 @@ export default function FlightHoldsDashboard({
                     onChange={(e) =>
                       setCreateForm({ ...createForm, pnr: e.target.value.toUpperCase() })
                     }
-                    className="w-full h-10 px-3.5 border border-slate-300 rounded-md text-sm font-mono font-bold uppercase text-slate-900 bg-white focus:ring-2 focus:ring-[#153650] focus:border-[#153650] focus:outline-none transition-all"
+                    className="w-full h-10 px-3.5 border border-slate-300 rounded-none text-sm font-mono font-bold uppercase text-slate-900 bg-white focus:ring-2 focus:ring-[#153650] focus:border-[#153650] focus:outline-none transition-all"
                   />
                 </div>
 
@@ -1333,7 +1333,7 @@ export default function FlightHoldsDashboard({
                     required
                     value={createForm.travelDate}
                     onChange={(e) => setCreateForm({ ...createForm, travelDate: e.target.value })}
-                    className="w-full h-10 px-3.5 border border-slate-300 rounded-md text-sm font-medium text-slate-900 bg-white focus:ring-2 focus:ring-[#153650] focus:border-[#153650] focus:outline-none transition-all"
+                    className="w-full h-10 px-3.5 border border-slate-300 rounded-none text-sm font-medium text-slate-900 bg-white focus:ring-2 focus:ring-[#153650] focus:border-[#153650] focus:outline-none transition-all"
                   />
                 </div>
 
@@ -1349,7 +1349,7 @@ export default function FlightHoldsDashboard({
                     onChange={(e) =>
                       setCreateForm({ ...createForm, passengerName: e.target.value })
                     }
-                    className="w-full h-10 px-3.5 border border-slate-300 rounded-md text-sm font-medium text-slate-900 bg-white focus:ring-2 focus:ring-[#153650] focus:border-[#153650] focus:outline-none transition-all placeholder:text-slate-400"
+                    className="w-full h-10 px-3.5 border border-slate-300 rounded-none text-sm font-medium text-slate-900 bg-white focus:ring-2 focus:ring-[#153650] focus:border-[#153650] focus:outline-none transition-all placeholder:text-slate-400"
                   />
                 </div>
 
@@ -1363,7 +1363,7 @@ export default function FlightHoldsDashboard({
                       value={createPhone.dialCode}
                       onChange={(e) => setCreatePhone({ ...createPhone, dialCode: e.target.value })}
                       style={{ backgroundColor: '#ffffff', color: '#0f172a' }}
-                      className="w-28 md:w-32 h-10 px-2.5 border border-slate-300 rounded-md text-xs font-semibold text-slate-900 bg-white focus:ring-2 focus:ring-[#153650] focus:border-[#153650] focus:outline-none cursor-pointer shrink-0"
+                      className="w-28 md:w-32 h-10 px-2.5 border border-slate-300 rounded-none text-xs font-semibold text-slate-900 bg-white focus:ring-2 focus:ring-[#153650] focus:border-[#153650] focus:outline-none cursor-pointer shrink-0"
                     >
                       {COUNTRY_CODES.map((c) => (
                         <option key={`${c.code}-${c.dialCode}`} value={c.dialCode} style={{ backgroundColor: '#ffffff', color: '#0f172a' }}>
@@ -1377,7 +1377,7 @@ export default function FlightHoldsDashboard({
                       placeholder="98980 12345"
                       value={createPhone.nationalNumber}
                       onChange={(e) => setCreatePhone({ ...createPhone, nationalNumber: e.target.value })}
-                      className="flex-1 min-w-0 h-10 px-3.5 border border-slate-300 rounded-md text-sm font-medium text-slate-900 bg-white focus:ring-2 focus:ring-[#153650] focus:border-[#153650] focus:outline-none transition-all placeholder:text-slate-400"
+                      className="flex-1 min-w-0 h-10 px-3.5 border border-slate-300 rounded-none text-sm font-medium text-slate-900 bg-white focus:ring-2 focus:ring-[#153650] focus:border-[#153650] focus:outline-none transition-all placeholder:text-slate-400"
                     />
                   </div>
                 </div>
@@ -1396,7 +1396,7 @@ export default function FlightHoldsDashboard({
                       onChange={(e) =>
                         setCreateForm({ ...createForm, passengerEmail: e.target.value })
                       }
-                      className="w-full h-10 pl-9 pr-3.5 border border-slate-300 rounded-md text-sm font-medium text-slate-900 bg-white focus:ring-2 focus:ring-[#153650] focus:border-[#153650] focus:outline-none transition-all placeholder:text-slate-400"
+                      className="w-full h-10 pl-9 pr-3.5 border border-slate-300 rounded-none text-sm font-medium text-slate-900 bg-white focus:ring-2 focus:ring-[#153650] focus:border-[#153650] focus:outline-none transition-all placeholder:text-slate-400"
                     />
                     <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
                   </div>
@@ -1412,7 +1412,7 @@ export default function FlightHoldsDashboard({
                     placeholder="e.g. BOM - DXB - BOM"
                     value={createForm.travelRoute}
                     onChange={(e) => setCreateForm({ ...createForm, travelRoute: e.target.value })}
-                    className="w-full h-10 px-3.5 border border-slate-300 rounded-md text-sm font-medium text-slate-900 bg-white focus:ring-2 focus:ring-[#153650] focus:border-[#153650] focus:outline-none transition-all placeholder:text-slate-400"
+                    className="w-full h-10 px-3.5 border border-slate-300 rounded-none text-sm font-medium text-slate-900 bg-white focus:ring-2 focus:ring-[#153650] focus:border-[#153650] focus:outline-none transition-all placeholder:text-slate-400"
                   />
                 </div>
 
@@ -1430,7 +1430,7 @@ export default function FlightHoldsDashboard({
                       })
                     }
                     style={{ backgroundColor: '#ffffff', color: '#0f172a' }}
-                    className="w-full h-10 px-3.5 border border-slate-300 rounded-md text-sm font-semibold text-slate-900 bg-white focus:ring-2 focus:ring-[#153650] focus:border-[#153650] focus:outline-none cursor-pointer"
+                    className="w-full h-10 px-3.5 border border-slate-300 rounded-none text-sm font-semibold text-slate-900 bg-white focus:ring-2 focus:ring-[#153650] focus:border-[#153650] focus:outline-none cursor-pointer"
                   >
                     <option value="AMADEUS">Amadeus</option>
                     <option value="CT">CT (Cleartrip)</option>
@@ -1454,7 +1454,7 @@ export default function FlightHoldsDashboard({
                       onChange={(e) =>
                         setCreateForm({ ...createForm, platformOtherName: e.target.value })
                       }
-                      className="w-full h-10 px-3.5 border border-slate-300 rounded-md text-sm font-medium text-slate-900 bg-white focus:ring-2 focus:ring-[#153650] focus:border-[#153650] focus:outline-none transition-all"
+                      className="w-full h-10 px-3.5 border border-slate-300 rounded-none text-sm font-medium text-slate-900 bg-white focus:ring-2 focus:ring-[#153650] focus:border-[#153650] focus:outline-none transition-all"
                     />
                   </div>
                 )}
@@ -1495,7 +1495,7 @@ export default function FlightHoldsDashboard({
                     onChange={(e) =>
                       setCreateForm({ ...createForm, internalNotes: e.target.value })
                     }
-                    className="w-full px-3.5 py-2.5 border border-slate-300 rounded-md text-sm font-medium text-slate-900 bg-white focus:ring-2 focus:ring-[#153650] focus:border-[#153650] focus:outline-none transition-all resize-none placeholder:text-slate-400"
+                    className="w-full px-3.5 py-2.5 border border-slate-300 rounded-none text-sm font-medium text-slate-900 bg-white focus:ring-2 focus:ring-[#153650] focus:border-[#153650] focus:outline-none transition-all resize-none placeholder:text-slate-400"
                   />
                 </div>
               </div>
@@ -1506,14 +1506,14 @@ export default function FlightHoldsDashboard({
               <button
                 type="button"
                 onClick={() => setIsCreateOpen(false)}
-                className="h-10 px-5 text-sm font-semibold rounded-md text-slate-700 hover:bg-slate-100 hover:text-slate-900 border border-slate-300 bg-white transition-colors cursor-pointer"
+                className="h-10 px-5 text-sm font-semibold rounded-none text-slate-700 hover:bg-slate-100 hover:text-slate-900 border border-slate-300 bg-white transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSubmittingHold}
-                className="h-10 px-6 text-sm font-bold rounded-md bg-[#153650] hover:bg-[#0E2537] text-white shadow-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="h-10 px-6 text-sm font-bold rounded-none bg-[#153650] hover:bg-[#0E2537] text-white shadow-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isSubmittingHold ? 'Submitting...' : 'Create Flight Hold'}
               </button>
@@ -1529,16 +1529,16 @@ export default function FlightHoldsDashboard({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-xs">
           <form
             onSubmit={handleExtendSubmit}
-            className="bg-white rounded-lg shadow-2xl border border-slate-200 w-full max-w-[540px] max-h-[min(90vh,600px)] flex flex-col overflow-hidden animate-in fade-in-50 zoom-in-95 duration-150"
+            className="bg-white rounded-none shadow-2xl border border-slate-200 w-full max-w-[540px] max-h-[min(90vh,600px)] flex flex-col overflow-hidden animate-in fade-in-50 zoom-in-95 duration-150"
           >
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-white shrink-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-4 border-b border-slate-200 bg-white shrink-0">
               <h3 className="font-bold text-slate-900 text-base">
                 Extend Hold Deadline: PNR {activeHoldForAction.pnr}
               </h3>
               <button
                 type="button"
                 onClick={() => setActionType(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-none transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1546,12 +1546,12 @@ export default function FlightHoldsDashboard({
 
             <div className="flex-1 overflow-y-auto p-6 space-y-4">
               {formError && (
-                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium rounded-md">
+                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium rounded-none">
                   {formError}
                 </div>
               )}
 
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-600">
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-none text-xs text-slate-600">
                 Current Deadline:{' '}
                 <strong className="text-slate-900 font-mono font-bold">
                   {formatIST24(activeHoldForAction.holdTillDateTime)} IST
@@ -1578,7 +1578,7 @@ export default function FlightHoldsDashboard({
                   placeholder="Airline granted waiver, passenger paying in evening..."
                   value={extendReason}
                   onChange={(e) => setExtendReason(e.target.value)}
-                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-md text-sm font-medium text-slate-900 bg-white focus:ring-2 focus:ring-[#153650] focus:border-[#153650] focus:outline-none transition-all resize-none"
+                  className="w-full px-3.5 py-2.5 border border-slate-300 rounded-none text-sm font-medium text-slate-900 bg-white focus:ring-2 focus:ring-[#153650] focus:border-[#153650] focus:outline-none transition-all resize-none"
                 />
               </div>
             </div>
@@ -1587,7 +1587,7 @@ export default function FlightHoldsDashboard({
               <button
                 type="button"
                 onClick={() => setActionType(null)}
-                className="h-10 px-5 text-sm font-semibold rounded-md text-slate-700 hover:bg-slate-100 border border-slate-300 bg-white transition-colors cursor-pointer"
+                className="h-10 px-5 text-sm font-semibold rounded-none text-slate-700 hover:bg-slate-100 border border-slate-300 bg-white transition-colors cursor-pointer"
               >
                 Cancel
               </button>
@@ -1609,12 +1609,12 @@ export default function FlightHoldsDashboard({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-xs">
           <form
             onSubmit={handleIssueSubmit}
-            className="bg-white rounded-lg shadow-2xl border border-slate-200 w-full max-w-[min(880px,calc(100vw-24px))] max-h-[min(92vh,860px)] flex flex-col overflow-hidden animate-in fade-in-50 zoom-in-95 duration-150"
+            className="bg-white rounded-none shadow-2xl border border-slate-200 w-full max-w-[min(880px,calc(100vw-24px))] max-h-[min(92vh,860px)] flex flex-col overflow-hidden animate-in fade-in-50 zoom-in-95 duration-150"
           >
             {/* Header */}
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-white shrink-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-4 border-b border-slate-200 bg-white shrink-0">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-md bg-emerald-500/10 flex items-center justify-center text-emerald-600 shrink-0">
+                <div className="w-9 h-9 rounded-none bg-emerald-500/10 flex items-center justify-center text-emerald-600 shrink-0">
                   <CheckCircle2 className="w-5 h-5" />
                 </div>
                 <div>
@@ -1629,7 +1629,7 @@ export default function FlightHoldsDashboard({
               <button
                 type="button"
                 onClick={() => setActionType(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-none transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1638,13 +1638,13 @@ export default function FlightHoldsDashboard({
             {/* Scrollable Form Body */}
             <div className="flex-1 overflow-y-auto overflow-x-hidden p-5 sm:p-6 space-y-5">
               {formError && (
-                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium rounded-md">
+                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium rounded-none">
                   {formError}
                 </div>
               )}
 
               {/* Section 1: Financial & Platform Source */}
-              <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-3.5">
+              <div className="bg-slate-50 border border-slate-200 rounded-none p-4 space-y-3.5">
                 <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
                   <CreditCard className="w-4 h-4 text-[#153650]" />
                   <span>1. Financial & Issuance Source</span>
@@ -1665,7 +1665,7 @@ export default function FlightHoldsDashboard({
                         })
                       }
                       style={{ backgroundColor: '#ffffff', color: '#0f172a' }}
-                      className="w-full h-10 px-3 border border-slate-300 rounded-md text-xs font-semibold text-slate-900 bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-none cursor-pointer"
+                      className="w-full h-10 px-3 border border-slate-300 rounded-none text-xs font-semibold text-slate-900 bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-none cursor-pointer"
                     >
                       <option value="BANK_TRANSFER">Bank Transfer / NEFT / RTGS</option>
                       <option value="UPI">UPI</option>
@@ -1683,7 +1683,7 @@ export default function FlightHoldsDashboard({
                       Issuance Amount (INR) *
                     </label>
                     <div className="relative">
-                      <span className="absolute left-3 top-2.5 text-sm font-bold text-slate-400">₹</span>
+                      <span className="absolute left-3 top-2.5 text-sm font-bold text-slate-400">â‚¹</span>
                       <input
                         type="number"
                         step="0.01"
@@ -1694,7 +1694,7 @@ export default function FlightHoldsDashboard({
                         onChange={(e) =>
                           setIssueForm({ ...issueForm, issuanceAmountInr: e.target.value })
                         }
-                        className="w-full h-10 pl-7 pr-3.5 border border-slate-300 rounded-md text-sm font-bold text-emerald-800 bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-none"
+                        className="w-full h-10 pl-7 pr-3.5 border border-slate-300 rounded-none text-sm font-bold text-emerald-800 bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-none"
                       />
                     </div>
                   </div>
@@ -1713,7 +1713,7 @@ export default function FlightHoldsDashboard({
                       onChange={(e) =>
                         setIssueForm({ ...issueForm, paymentModeOther: e.target.value })
                       }
-                      className="w-full h-10 px-3.5 border border-slate-300 rounded-md text-sm bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-none"
+                      className="w-full h-10 px-3.5 border border-slate-300 rounded-none text-sm bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-none"
                     />
                   </div>
                 )}
@@ -1735,7 +1735,7 @@ export default function FlightHoldsDashboard({
                         });
                       }}
                       style={{ backgroundColor: '#ffffff', color: '#0f172a' }}
-                      className="w-full h-10 px-3 border border-slate-300 rounded-md text-xs font-semibold text-slate-900 bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-none cursor-pointer"
+                      className="w-full h-10 px-3 border border-slate-300 rounded-none text-xs font-semibold text-slate-900 bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-none cursor-pointer"
                     >
                       <option value="Amadeus">Amadeus</option>
                       <option value="CT">CT (Cleartrip)</option>
@@ -1758,13 +1758,13 @@ export default function FlightHoldsDashboard({
                       onChange={(e) =>
                         setIssueForm({ ...issueForm, airlineTicketNumber: e.target.value })
                       }
-                      className="w-full h-10 px-3.5 border border-slate-300 rounded-md text-sm font-mono font-medium bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-none"
+                      className="w-full h-10 px-3.5 border border-slate-300 rounded-none text-sm font-mono font-medium bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-none"
                     />
                   </div>
                 </div>
 
                 {issueForm.issuedFrom === 'Other' && (
-                  <div className="p-3 bg-amber-50/60 border border-amber-200 rounded-md">
+                  <div className="p-3 bg-amber-50/60 border border-amber-200 rounded-none">
                     <label className="block text-xs font-semibold text-slate-800 uppercase mb-1">
                       Specify Other Platform / Supplier Name *
                     </label>
@@ -1776,14 +1776,14 @@ export default function FlightHoldsDashboard({
                       onChange={(e) =>
                         setIssueForm({ ...issueForm, issuedFromOther: e.target.value })
                       }
-                      className="w-full h-9 px-3 border border-amber-300 rounded-md text-xs font-semibold text-slate-900 bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-none"
+                      className="w-full h-9 px-3 border border-amber-300 rounded-none text-xs font-semibold text-slate-900 bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-none"
                     />
                   </div>
                 )}
               </div>
 
               {/* Section 2: Passenger Travel Care & Customer Notifications */}
-              <div className="border border-sky-200 bg-sky-50/30 rounded-lg p-4 space-y-4">
+              <div className="border border-sky-200 bg-sky-50/30 rounded-none p-4 space-y-4">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-bold text-sky-950 uppercase tracking-wider flex items-center gap-2">
                     <Send className="w-4 h-4 text-sky-700" />
@@ -1809,7 +1809,7 @@ export default function FlightHoldsDashboard({
                         onChange={(e) =>
                           setIssueForm({ ...issueForm, passengerEmail: e.target.value })
                         }
-                        className="w-full h-10 pl-9 pr-3.5 border border-slate-300 rounded-md text-sm font-medium bg-white focus:ring-2 focus:ring-sky-600 focus:outline-none"
+                        className="w-full h-10 pl-9 pr-3.5 border border-slate-300 rounded-none text-sm font-medium bg-white focus:ring-2 focus:ring-sky-600 focus:outline-none"
                       />
                       <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
                     </div>
@@ -1820,7 +1820,7 @@ export default function FlightHoldsDashboard({
                     <label className="block text-xs font-semibold text-slate-700 uppercase mb-1.5">
                       Passenger WhatsApp Number
                     </label>
-                    <div className="h-10 px-3.5 border border-slate-200 bg-slate-100 rounded-md text-sm font-mono font-medium text-slate-700 flex items-center gap-2">
+                    <div className="h-10 px-3.5 border border-slate-200 bg-slate-100 rounded-none text-sm font-mono font-medium text-slate-700 flex items-center gap-2">
                       <Phone className="w-4 h-4 text-slate-400" />
                       <span>{activeHoldForAction.passengerPhone || 'Not set'}</span>
                     </div>
@@ -1828,7 +1828,7 @@ export default function FlightHoldsDashboard({
                 </div>
 
                 {/* Flight Segment Details (Optional / Enhancements) */}
-                <div className="p-3 bg-white border border-slate-200 rounded-md space-y-3">
+                <div className="p-3 bg-white border border-slate-200 rounded-none space-y-3">
                   <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wide flex items-center gap-1.5">
                     <Plane className="w-3.5 h-3.5 text-slate-500" />
                     <span>Flight Segment Details (for Checklist & Web Check-in)</span>
@@ -1896,16 +1896,16 @@ export default function FlightHoldsDashboard({
                       <FileText className="w-3.5 h-3.5 text-slate-500" />
                       Attach E-Ticket PDF Document (Optional)
                     </span>
-                    <span className="text-[10px] text-slate-400 font-normal lowercase">max 10MB • PDF only</span>
+                    <span className="text-[10px] text-slate-400 font-normal lowercase">max 10MB â€¢ PDF only</span>
                   </label>
 
                   {ticketPdfFile ? (
-                    <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-lg flex items-center justify-between">
+                    <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-none flex items-center justify-between">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <FileCheck className="w-5 h-5 text-emerald-600 shrink-0" />
                         <div className="truncate">
                           <div className="text-xs font-bold text-slate-900 truncate">{ticketPdfFile.name}</div>
-                          <div className="text-[10px] text-slate-500">{(ticketPdfFile.size / 1024).toFixed(1)} KB • Valid PDF Document</div>
+                          <div className="text-[10px] text-slate-500">{(ticketPdfFile.size / 1024).toFixed(1)} KB â€¢ Valid PDF Document</div>
                         </div>
                       </div>
                       <button
@@ -1918,7 +1918,7 @@ export default function FlightHoldsDashboard({
                       </button>
                     </div>
                   ) : (
-                    <div className="relative border-2 border-dashed border-slate-300 hover:border-sky-500 rounded-lg p-4 text-center bg-white transition-colors">
+                    <div className="relative border-2 border-dashed border-slate-300 hover:border-sky-500 rounded-none p-4 text-center bg-white transition-colors">
                       <input
                         type="file"
                         accept="application/pdf,.pdf"
@@ -1997,7 +1997,7 @@ export default function FlightHoldsDashboard({
             </div>
 
             {/* Footer */}
-            <div className="px-6 py-4 border-t border-slate-200 shrink-0 flex items-center justify-between bg-slate-50/75">
+            <div className="px-4 sm:px-6 py-4 border-t border-slate-200 shrink-0 flex flex-wrap items-center justify-between gap-2 bg-slate-50/75">
               <span className="text-[11px] text-slate-500 hidden sm:inline">
                 Core ticket issuance is guaranteed; notifications run safely in background.
               </span>
@@ -2005,13 +2005,13 @@ export default function FlightHoldsDashboard({
                 <button
                   type="button"
                   onClick={() => setActionType(null)}
-                  className="h-10 px-5 text-sm font-semibold rounded-md text-slate-700 hover:bg-slate-100 border border-slate-300 bg-white transition-colors cursor-pointer"
+                  className="h-10 px-5 text-sm font-semibold rounded-none text-slate-700 hover:bg-slate-100 border border-slate-300 bg-white transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="h-10 px-6 text-sm font-bold rounded-md bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-colors cursor-pointer flex items-center gap-2"
+                  className="h-10 px-6 text-sm font-bold rounded-none bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-colors cursor-pointer flex items-center gap-2"
                 >
                   <CheckCircle2 className="w-4 h-4" />
                   <span>Confirm Issuance & Notify</span>
@@ -2027,7 +2027,7 @@ export default function FlightHoldsDashboard({
       {/* ======================================================== */}
       {actionType === 'CANCEL' && activeHoldForAction && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="bg-white rounded-xl shadow-xl border border-slate-200 max-w-md w-full p-5">
+          <div className="bg-white rounded-none shadow-xl border border-slate-200 max-w-md w-full p-5">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <XCircle className="w-5 h-5 text-rose-600" />
@@ -2045,7 +2045,7 @@ export default function FlightHoldsDashboard({
 
             <form onSubmit={handleCancelSubmit} className="mt-4 space-y-3">
               {formError && (
-                <div className="p-2 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-lg">
+                <div className="p-2 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-none">
                   {formError}
                 </div>
               )}
@@ -2062,7 +2062,7 @@ export default function FlightHoldsDashboard({
                   onChange={(e) =>
                     setCancelForm({ ...cancelForm, cancellationReason: e.target.value })
                   }
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-rose-500"
+                  className="w-full px-3 py-1.5 border border-slate-300 rounded-none text-xs focus:ring-2 focus:ring-rose-500"
                 />
               </div>
 
@@ -2076,7 +2076,7 @@ export default function FlightHoldsDashboard({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg shadow-xs cursor-pointer"
+                  className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-none shadow-xs cursor-pointer"
                 >
                   Confirm Cancellation
                 </button>
@@ -2091,7 +2091,7 @@ export default function FlightHoldsDashboard({
       {/* ======================================================== */}
       {actionType === 'HISTORY' && activeHoldForAction && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="bg-white rounded-xl shadow-xl border border-slate-200 max-w-lg w-full max-h-[85vh] flex flex-col">
+          <div className="bg-white rounded-none shadow-xl border border-slate-200 max-w-lg w-full max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between p-4 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <History className="w-5 h-5 text-[#153650]" />
@@ -2116,7 +2116,7 @@ export default function FlightHoldsDashboard({
                 activeHoldForAction.actionHistory.map((log: any) => (
                   <div
                     key={log.id}
-                    className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                    className="p-3 bg-slate-50 border border-slate-200 rounded-none text-xs"
                   >
                     <div className="flex items-center justify-between text-[11px] mb-1">
                       <span className="font-bold text-[#153650]">{log.actionType}</span>
@@ -2138,7 +2138,7 @@ export default function FlightHoldsDashboard({
             <div className="p-3 border-t border-slate-200 flex justify-end">
               <button
                 onClick={() => setActionType(null)}
-                className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg cursor-pointer"
+                className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-none cursor-pointer"
               >
                 Close
               </button>
@@ -2152,7 +2152,7 @@ export default function FlightHoldsDashboard({
       {/* ======================================================== */}
       {actionType === 'EDIT_CONTACT' && activeHoldForAction && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <div className="bg-white rounded-xl shadow-xl border border-slate-200 max-w-md w-full p-5">
+          <div className="bg-white rounded-none shadow-xl border border-slate-200 max-w-md w-full p-5">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <Phone className="w-5 h-5 text-[#153650]" />
@@ -2170,7 +2170,7 @@ export default function FlightHoldsDashboard({
 
             <form onSubmit={handleUpdateContactSubmit} className="mt-4 space-y-3.5">
               {formError && (
-                <div className="p-2 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-lg">
+                <div className="p-2 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-none">
                   {formError}
                 </div>
               )}
@@ -2186,7 +2186,7 @@ export default function FlightHoldsDashboard({
                     setEditContactForm({ ...editContactForm, passengerName: e.target.value })
                   }
                   placeholder="Passenger / Guest Name"
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-[#153650]"
+                  className="w-full px-3 py-1.5 border border-slate-300 rounded-none text-xs focus:ring-2 focus:ring-[#153650]"
                 />
               </div>
 
@@ -2202,7 +2202,7 @@ export default function FlightHoldsDashboard({
                     setEditContactForm({ ...editContactForm, passengerPhone: e.target.value })
                   }
                   placeholder="e.g. +91 98980 12345"
-                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold focus:ring-2 focus:ring-[#153650]"
+                  className="w-full px-3 py-1.5 border border-slate-300 rounded-none text-xs font-semibold focus:ring-2 focus:ring-[#153650]"
                 />
               </div>
 
@@ -2219,7 +2219,7 @@ export default function FlightHoldsDashboard({
                       setEditContactForm({ ...editContactForm, passengerEmail: e.target.value })
                     }
                     placeholder="passenger@example.com"
-                    className="w-full pl-8 pr-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-[#153650]"
+                    className="w-full pl-8 pr-3 py-1.5 border border-slate-300 rounded-none text-xs focus:ring-2 focus:ring-[#153650]"
                   />
                   <Mail className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2 pointer-events-none" />
                 </div>
@@ -2235,7 +2235,7 @@ export default function FlightHoldsDashboard({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 bg-[#153650] hover:bg-[#0E2537] text-white text-xs font-bold rounded-lg shadow-xs cursor-pointer"
+                  className="px-4 py-1.5 bg-[#153650] hover:bg-[#0E2537] text-white text-xs font-bold rounded-none shadow-xs cursor-pointer"
                 >
                   Save Changes
                 </button>

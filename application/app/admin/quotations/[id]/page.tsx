@@ -877,12 +877,13 @@ export default function QuotationDetailsPage() {
             ) : (
               <>
             {/* Itemized Pricing Breakdown Table */}
-            <div className="bg-[#FFFFFF] border border-[#E5E8ED] p-5 shadow-xs space-y-3">
+            <div className="bg-[#FFFFFF] border border-[#E5E8ED] p-4 sm:p-5 shadow-xs space-y-3 min-w-0">
               <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#718096] block border-b border-[#E5E8ED] pb-2">
-                ITEMIZED FINANCIAL BREAKDOWN (INR)
+                ITEMIZED FINANCIAL BREAKDOWN ({(q.currency || 'INR').toUpperCase()})
               </span>
 
-              <table className="w-full text-xs text-left">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left min-w-[540px]">
                 <thead>
                   <tr className="border-b border-[#E5E8ED] text-[10px] uppercase text-[#718096] bg-[#F8FAFC]">
                     <th className="px-3 py-2">#</th>
@@ -899,8 +900,8 @@ export default function QuotationDetailsPage() {
                         <td className="px-3 py-2 text-[#718096] font-mono">{item.itemOrder || idx + 1}</td>
                         <td className="px-3 py-2 font-medium text-[#153650]">{item.description}</td>
                         <td className="px-3 py-2 text-center font-mono">{item.quantity}</td>
-                        <td className="px-3 py-2 text-right font-mono">₹{Number(item.unitPriceInr).toLocaleString('en-IN')}</td>
-                        <td className="px-3 py-2 text-right font-mono font-bold">₹{Number(item.totalAmountInr).toLocaleString('en-IN')}</td>
+                        <td className="px-3 py-2 text-right font-mono">{q.currency?.toUpperCase() === 'USD' ? '$' : '₹'}{Number(item.unitPriceInr).toLocaleString(q.currency?.toUpperCase() === 'USD' ? 'en-US' : 'en-IN')}</td>
+                        <td className="px-3 py-2 text-right font-mono font-bold">{q.currency?.toUpperCase() === 'USD' ? '$' : '₹'}{Number(item.totalAmountInr).toLocaleString(q.currency?.toUpperCase() === 'USD' ? 'en-US' : 'en-IN')}</td>
                       </tr>
                     ))
                   ) : (
@@ -908,32 +909,33 @@ export default function QuotationDetailsPage() {
                       <td className="px-3 py-2 text-[#718096] font-mono">1</td>
                       <td className="px-3 py-2 font-medium text-[#153650]">Base Accommodation & Tour Plan</td>
                       <td className="px-3 py-2 text-center font-mono">1</td>
-                      <td className="px-3 py-2 text-right font-mono">₹{Number(q.basePriceInr || q.subtotalInr).toLocaleString('en-IN')}</td>
-                      <td className="px-3 py-2 text-right font-mono font-bold">₹{Number(q.basePriceInr || q.subtotalInr).toLocaleString('en-IN')}</td>
+                      <td className="px-3 py-2 text-right font-mono">{q.currency?.toUpperCase() === 'USD' ? '$' : '₹'}{Number(q.basePriceInr || q.subtotalInr).toLocaleString(q.currency?.toUpperCase() === 'USD' ? 'en-US' : 'en-IN')}</td>
+                      <td className="px-3 py-2 text-right font-mono font-bold">{q.currency?.toUpperCase() === 'USD' ? '$' : '₹'}{Number(q.basePriceInr || q.subtotalInr).toLocaleString(q.currency?.toUpperCase() === 'USD' ? 'en-US' : 'en-IN')}</td>
                     </tr>
                   )}
                 </tbody>
               </table>
+              </div>
 
               {/* Financial Totals */}
               <div className="pt-3 border-t border-[#E5E8ED] space-y-1.5 text-xs">
                 <div className="flex justify-between text-[#718096]">
                   <span>Gross Subtotal:</span>
-                  <span className="font-mono">₹{Number(q.subtotalInr || 0).toLocaleString('en-IN')}</span>
+                  <span className="font-mono">{q.currency?.toUpperCase() === 'USD' ? '$' : '₹'}{Number(q.subtotalInr || 0).toLocaleString(q.currency?.toUpperCase() === 'USD' ? 'en-US' : 'en-IN')}</span>
                 </div>
                 {q.discountInr > 0 && (
                   <div className="flex justify-between text-[#D54747]">
                     <span>Discount Applied:</span>
-                    <span className="font-mono">- ₹{Number(q.discountInr).toLocaleString('en-IN')}</span>
+                    <span className="font-mono">- {q.currency?.toUpperCase() === 'USD' ? '$' : '₹'}{Number(q.discountInr).toLocaleString(q.currency?.toUpperCase() === 'USD' ? 'en-US' : 'en-IN')}</span>
                   </div>
                 )}
                 <div className="flex justify-between text-[#718096]">
                   <span>Goods & Services Tax (GST @ {q.taxPercent || 5}%):</span>
-                  <span className="font-mono">+ ₹{Number(q.taxesInr || 0).toLocaleString('en-IN')}</span>
+                  <span className="font-mono">+ {q.currency?.toUpperCase() === 'USD' ? '$' : '₹'}{Number(q.taxesInr || 0).toLocaleString(q.currency?.toUpperCase() === 'USD' ? 'en-US' : 'en-IN')}</span>
                 </div>
                 <div className="flex justify-between font-bold text-sm text-[#153650] pt-2 border-t border-[#E5E8ED]">
                   <span>Total Amount Payable:</span>
-                  <span className="font-mono text-base text-[#168653]">₹{Number(q.totalAmountInr || 0).toLocaleString('en-IN')}</span>
+                  <span className="font-mono text-base text-[#168653]">{q.currency?.toUpperCase() === 'USD' ? '$' : '₹'}{Number(q.totalAmountInr || 0).toLocaleString(q.currency?.toUpperCase() === 'USD' ? 'en-US' : 'en-IN')}</span>
                 </div>
               </div>
             </div>

@@ -299,14 +299,14 @@ export default function UnifiedInquiriesView({
 
       {/* Filters Bar */}
       <div className="bg-white border border-[#E5E8ED] p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
-        <div className="relative lg:col-span-2">
-          <Search size={13} className="text-slate-400 absolute left-2.5 top-2.5" />
+        <div className="relative sm:col-span-2">
+          <Search size={13} className="text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchInput}
             onChange={(e) => handleSearchChange(e.target.value)}
             placeholder="Search reference, customer, phone, destination..."
-            className="w-full pl-8 pr-3 py-1.5 text-xs bg-[#F8FAFC] border border-[#E5E8ED] focus:outline-none focus:border-[#153650]"
+            className="h-9 w-full pl-8 pr-3 text-xs bg-[#F8FAFC] border border-[#E5E8ED] rounded-none focus:outline-none focus:border-[#153650]"
           />
         </div>
 
@@ -316,7 +316,7 @@ export default function UnifiedInquiriesView({
             setSource(e.target.value);
             setPage(1);
           }}
-          className="h-8 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-700 focus:outline-none"
+          className="h-9 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] rounded-none text-slate-700 focus:outline-none focus:border-[#153650]"
         >
           <option value="ALL">All Sources</option>
           <option value="WHATSAPP_ALL">WhatsApp (All)</option>
@@ -330,7 +330,7 @@ export default function UnifiedInquiriesView({
             setDestinationFilter(e.target.value);
             setPage(1);
           }}
-          className="h-8 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-700 focus:outline-none"
+          className="h-9 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] rounded-none text-slate-700 focus:outline-none focus:border-[#153650]"
         >
           <option value="ALL">All Destinations</option>
           <option value="BALI">Bali</option>
@@ -343,7 +343,7 @@ export default function UnifiedInquiriesView({
             setBookingTypeFilter(e.target.value);
             setPage(1);
           }}
-          className="h-8 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-700 focus:outline-none"
+          className="h-9 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] rounded-none text-slate-700 focus:outline-none focus:border-[#153650]"
         >
           <option value="ALL">All Booking Types</option>
           <option value="PERSONAL">Personal (1–10)</option>
@@ -356,7 +356,7 @@ export default function UnifiedInquiriesView({
             setCustomerCategoryFilter(e.target.value);
             setPage(1);
           }}
-          className="h-8 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-700 focus:outline-none"
+          className="h-9 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] rounded-none text-slate-700 focus:outline-none focus:border-[#153650]"
         >
           <option value="ALL">All Categories</option>
           <option value="INDIAN_RESIDENT">Indian Resident</option>
@@ -369,7 +369,7 @@ export default function UnifiedInquiriesView({
             setCurrencyFilter(e.target.value);
             setPage(1);
           }}
-          className="h-8 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-700 focus:outline-none"
+          className="h-9 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] rounded-none text-slate-700 focus:outline-none focus:border-[#153650]"
         >
           <option value="ALL">All Currencies</option>
           <option value="INR">INR (₹)</option>
@@ -382,7 +382,7 @@ export default function UnifiedInquiriesView({
             setServiceType(e.target.value);
             setPage(1);
           }}
-          className="h-8 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-700 focus:outline-none"
+          className="h-9 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] rounded-none text-slate-700 focus:outline-none focus:border-[#153650]"
         >
           <option value="ALL">All Services</option>
           <option value="PACKAGE">Tour Package</option>
@@ -400,7 +400,7 @@ export default function UnifiedInquiriesView({
             setStage(e.target.value);
             setPage(1);
           }}
-          className="h-8 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-700 focus:outline-none"
+          className="h-9 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] rounded-none text-slate-700 focus:outline-none focus:border-[#153650]"
         >
           <option value="ALL">All Stages</option>
           <option value="NEW">New</option>
@@ -417,7 +417,7 @@ export default function UnifiedInquiriesView({
             setAssignedUserId(e.target.value);
             setPage(1);
           }}
-          className="h-8 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-700 focus:outline-none"
+          className="h-9 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] rounded-none text-slate-700 focus:outline-none focus:border-[#153650]"
         >
           <option value="ALL">All Assignees</option>
           <option value="UNASSIGNED">Unassigned Only</option>
@@ -435,7 +435,7 @@ export default function UnifiedInquiriesView({
             setBaliPackageNumber(e.target.value);
             setPage(1);
           }}
-          className="h-8 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-700 focus:outline-none"
+          className="h-9 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] rounded-none text-slate-700 focus:outline-none focus:border-[#153650]"
         >
           <option value="ALL">All Bali Packages</option>
           <option value="1">Bali Pkg 1 (Jan 2027 • 6N/7D)</option>
@@ -445,7 +445,7 @@ export default function UnifiedInquiriesView({
           <option value="5">Bali Pkg 5 (Mar • 7N/8D)</option>
         </select>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 min-w-0">
           <input
             type="date"
             aria-label="Filter by Departure Date"
@@ -454,7 +454,7 @@ export default function UnifiedInquiriesView({
               setDepartureDate(e.target.value);
               setPage(1);
             }}
-            className="h-8 w-full px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] text-slate-700 focus:outline-none"
+            className="h-9 w-full min-w-0 px-2 text-xs bg-[#F8FAFC] border border-[#E5E8ED] rounded-none text-slate-700 focus:outline-none focus:border-[#153650]"
             title="Filter by Departure Date"
           />
           {departureDate && (
@@ -464,7 +464,7 @@ export default function UnifiedInquiriesView({
                 setDepartureDate('');
                 setPage(1);
               }}
-              className="h-8 px-2 text-[10px] font-semibold bg-slate-100 border border-[#E5E8ED] text-slate-600 hover:bg-slate-200"
+              className="h-9 px-2.5 shrink-0 text-[10px] font-semibold bg-slate-100 border border-[#E5E8ED] rounded-none text-slate-600 hover:bg-slate-200"
             >
               Clear
             </button>

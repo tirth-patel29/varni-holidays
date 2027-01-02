@@ -410,9 +410,8 @@ function CreateQuotationContent() {
       setOriginalEnquiryCurrency(enqCur);
       setQuotationCurrency(enqCur);
       setCurrencyOverrideReason('');
-      setExchangeRateUsed('');
-
       const snap = p.priceSnapshotJson as any;
+      setExchangeRateUsed(snap?.appliedExchangeRate ? String(snap.appliedExchangeRate) : '');
       const pkgTitle =
         p.packageNameSnapshot ||
         snap?.variantTitle ||
@@ -949,7 +948,7 @@ function CreateQuotationContent() {
           {/* STEP 2: CUSTOMER & CRM INTEGRATION */}
           {/* ========================================= */}
           <div className="bg-[#FFFFFF] border border-[#E5E8ED] p-5 shadow-xs space-y-4">
-            <div className="border-b border-[#E5E8ED] pb-2 flex items-center justify-between">
+            <div className="border-b border-[#E5E8ED] pb-2 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#718096] block">
                   STEP 2 • CUSTOMER & CRM INTEGRATION
@@ -1126,7 +1125,7 @@ function CreateQuotationContent() {
           {/* STEP 3: TOUR PACKAGE OR HOTEL SELECTION */}
           {/* ========================================= */}
           <div className="bg-[#FFFFFF] border border-[#E5E8ED] p-5 shadow-xs space-y-4">
-            <div className="border-b border-[#E5E8ED] pb-2 flex items-center justify-between">
+            <div className="border-b border-[#E5E8ED] pb-2 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#718096] block">
                   STEP 3 • {quotationType === 'PACKAGE' ? 'TOUR PACKAGE' : 'HOTEL STAY'} SPECIFICATIONS
@@ -1970,7 +1969,7 @@ function CreateQuotationContent() {
           )}
 
           {/* Action Buttons */}
-          <div className="flex items-center justify-between pt-4 border-t border-[#E5E8ED]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-[#E5E8ED]">
             <Link
               href="/admin/quotations"
               className="px-4 py-2 border border-[#CBD5E1] text-xs font-semibold text-[#718096] hover:text-[#153650] hover:bg-white"

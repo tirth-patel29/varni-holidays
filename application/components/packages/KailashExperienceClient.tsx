@@ -51,6 +51,7 @@ const CATEGORY_SESSION_KEY = "varni_booking_category_v1";
 
 interface Props {
   initialVariantSlug?: KailashVariantSlug;
+  initialExchangeRate?: number;
 }
 
 function getOrCreateSessionKey(): string {
@@ -69,7 +70,7 @@ function getOrCreateSessionKey(): string {
   }
 }
 
-export default function KailashExperienceClient({ initialVariantSlug }: Props) {
+export default function KailashExperienceClient({ initialVariantSlug, initialExchangeRate }: Props) {
   const defaultVariant =
     initialVariantSlug && initialVariantSlug in KAILASH_VARIANTS
       ? KAILASH_VARIANTS[initialVariantSlug]
@@ -113,7 +114,9 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
   const [submitSuccess, setSubmitSuccess] = useState<{ referenceId: string; message: string } | null>(null);
 
   // Server quote sync state
-  const [approvedUsdToInrRate, setApprovedUsdToInrRate] = useState<number | null>(null);
+  const [approvedUsdToInrRate, setApprovedUsdToInrRate] = useState<number | null>(
+    typeof initialExchangeRate === "number" && initialExchangeRate > 0 ? initialExchangeRate : null
+  );
   const [serverQuoteLoading, setServerQuoteLoading] = useState(false);
   const [serverTotalUsd, setServerTotalUsd] = useState<number | null>(null);
   const [serverTotalInr, setServerTotalInr] = useState<number | null>(null);

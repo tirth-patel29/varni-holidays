@@ -29,13 +29,13 @@ export default function CrmHeader({ title, subtitle, actions }: CrmHeaderProps) 
         {actions}
 
         {/* Anand HQ Desk indicator */}
-        <div className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#17191D] border border-[#2A2E34] text-xs text-[#969CA5] font-medium">
+        <div className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-none bg-[#17191D] border border-[#2A2E34] text-xs text-[#969CA5] font-medium">
           <span className="w-1.5 h-1.5 rounded-full bg-[#E9B95E]" />
           <span>Anand HQ</span>
         </div>
 
         {/* Active User Badge */}
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#1D2025] border border-[#2A2E34] text-xs font-medium text-[#F4F4F2]">
+        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-none bg-[#1D2025] border border-[#2A2E34] text-xs font-medium text-[#F4F4F2]">
           <span className="w-5 h-5 rounded-full bg-[#2A2E34] text-[#E9B95E] flex items-center justify-center text-[10px] font-bold">
             {currentUser.fullName.charAt(0)}
           </span>

@@ -824,7 +824,13 @@ export async function handlePackageEnquiry(
       ? ` | Hotels: ${baliQuote.hotelOption.kutaStay.nights}N Kuta (${baliQuote.hotelOption.kutaStay.hotelName} - ${baliQuote.hotelOption.kutaStay.roomCategory}) + ${baliQuote.hotelOption.secondStay.nights}N ${baliQuote.hotelOption.secondLocation} (${baliQuote.hotelOption.secondStay.hotelName} - ${baliQuote.hotelOption.secondStay.roomCategory})`
       : '';
     const kailashSummary = kailashQuote
-      ? ` | Batch: ${kailashQuote.departure.code} (${kailashQuote.departure.startDateDisplay} – ${kailashQuote.departure.endDateDisplay}) | ${authoritativeBookingType} | ${authoritativeCustomerCategory} | ${authoritativeCurrency}${kailashQuote.priceAvailable ? ` ($${kailashQuote.estimatedTotalUsd.toLocaleString("en-US")} USD)` : " (Price on Request)"}`
+      ? ` | Batch: ${kailashQuote.departure.code} (${kailashQuote.departure.startDateDisplay} – ${kailashQuote.departure.endDateDisplay}) | ${authoritativeBookingType} | ${authoritativeCustomerCategory} | ${authoritativeCurrency}${
+          kailashQuote.isTemporaryConversion && kailashQuote.estimatedTotalInr
+            ? ` (₹${kailashQuote.estimatedTotalInr.toLocaleString("en-IN")} INR @ ₹${kailashQuote.appliedExchangeRate}/USD | $${kailashQuote.estimatedTotalUsd.toLocaleString("en-US")} USD)`
+            : kailashQuote.priceAvailable
+            ? ` ($${kailashQuote.estimatedTotalUsd.toLocaleString("en-US")} USD)`
+            : " (Price on Request)"
+        }`
       : '';
     const classificationTag =
       isBaliPkg || isKailashPkg
@@ -925,8 +931,16 @@ export async function handlePackageEnquiry(
               : data.preferredEndDate
               ? new Date(data.preferredEndDate)
               : null,
-            expectedValueInr: baliQuote ? effectiveTotalEstimate : null,
-            estimatedBudgetInr: baliQuote ? effectiveTotalEstimate : null,
+            expectedValueInr: baliQuote
+              ? effectiveTotalEstimate
+              : kailashQuote?.isTemporaryConversion
+              ? (kailashQuote.estimatedTotalInr ?? null)
+              : null,
+            estimatedBudgetInr: baliQuote
+              ? effectiveTotalEstimate
+              : kailashQuote?.isTemporaryConversion
+              ? (kailashQuote.estimatedTotalInr ?? null)
+              : null,
             passengerCount: pkgPax,
             description,
             packageDetail: packageId
@@ -1016,6 +1030,8 @@ export async function handlePackageEnquiry(
                               estimatedTotalInr: kailashQuote.estimatedTotalInr,
                               isTemporaryConversion: kailashQuote.isTemporaryConversion,
                               appliedExchangeRate: kailashQuote.appliedExchangeRate,
+                              exchangeRateProvider: kailashRateCfg?.provider ?? null,
+                              exchangeRateTimestamp: kailashRateCfg?.lastFetchedAt ?? null,
                               pricingVersion: kailashQuote.pricingVersion,
                               bookingDepositUsd: kailashQuote.bookingDepositUsd,
                               bookingDepositInr: kailashQuote.bookingDepositInr,
@@ -1236,7 +1252,9 @@ export async function handlePackageEnquiry(
       referenceId,
       message: kailashQuote
         ? finalPricingStatus === "EXACT_MATCH"
-          ? `Kailash Yatra enquiry submitted! Reference: ${referenceId}. Estimated Total: $${kailashQuote.estimatedTotalUsd.toLocaleString("en-US")} USD. Our Kailash specialist will contact you shortly.`
+          ? kailashQuote.isTemporaryConversion && kailashQuote.estimatedTotalInr
+            ? `Kailash Yatra enquiry submitted! Reference: ${referenceId}. Estimated Total: ₹${kailashQuote.estimatedTotalInr.toLocaleString("en-IN")} INR. Our Kailash specialist will contact you shortly.`
+            : `Kailash Yatra enquiry submitted! Reference: ${referenceId}. Estimated Total: $${kailashQuote.estimatedTotalUsd.toLocaleString("en-US")} USD. Our Kailash specialist will contact you shortly.`
           : `Kailash Yatra enquiry submitted! Reference: ${referenceId}. Our specialist will confirm your custom quotation shortly.`
         : finalPricingStatus === "EXACT_MATCH"
           ? `Package enquiry submitted! Reference: ${referenceId}. Total Estimate: ₹${(effectiveTotalEstimate || pricingResult.totalEstimate || 0).toLocaleString("en-IN")}. Our tour coordinator will connect with you on WhatsApp.`

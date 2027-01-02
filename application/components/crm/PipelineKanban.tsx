@@ -102,7 +102,7 @@ export default function PipelineKanban({ leads, onRefresh }: PipelineKanbanProps
         return (
           <div
             key={stage.code}
-            className="w-72 shrink-0 flex flex-col bg-[#17191D] rounded-lg p-3 border border-[#2A2E34]"
+            className="w-72 shrink-0 flex flex-col bg-[#17191D] rounded-none p-3 border border-[#2A2E34]"
           >
             {/* Column Header */}
             <div className="flex items-center justify-between px-2 py-1.5 mb-2.5">
@@ -110,7 +110,7 @@ export default function PipelineKanban({ leads, onRefresh }: PipelineKanbanProps
                 <span className={`w-2 h-2 rounded-full ${stage.dotColor}`} />
                 <h3 className="font-medium text-xs text-[#F4F4F2]">{stage.label}</h3>
               </div>
-              <span className="text-[10px] font-mono text-[#969CA5] px-1.5 py-0.5 rounded bg-[#1D2025] border border-[#2A2E34]">
+              <span className="text-[10px] font-mono text-[#969CA5] px-1.5 py-0.5 rounded-none bg-[#1D2025] border border-[#2A2E34]">
                 {stageLeads.length}
               </span>
             </div>
@@ -118,7 +118,7 @@ export default function PipelineKanban({ leads, onRefresh }: PipelineKanbanProps
             {/* Cards Container */}
             <div className="space-y-2.5 flex-1 overflow-y-auto max-h-[calc(100vh-250px)] pr-0.5 crm-scrollbar">
               {stageLeads.length === 0 ? (
-                <div className="p-6 text-center rounded-md border border-dashed border-[#2A2E34] text-xs text-[#666E79]">
+                <div className="p-6 text-center rounded-none border border-dashed border-[#2A2E34] text-xs text-[#666E79]">
                   No leads in {stage.label.toLowerCase()}
                 </div>
               ) : (
@@ -126,12 +126,12 @@ export default function PipelineKanban({ leads, onRefresh }: PipelineKanbanProps
                   return (
                     <div
                       key={lead.id}
-                      className="bg-[#1D2025] rounded-md p-3.5 border border-[#2A2E34] hover:border-[#383E47] transition-all flex flex-col justify-between"
+                      className="bg-[#1D2025] rounded-none p-3.5 border border-[#2A2E34] hover:border-[#383E47] transition-all flex flex-col justify-between"
                     >
                       <div>
                         {/* Top Meta: Service & Priority */}
                         <div className="flex items-center justify-between mb-2">
-                          <span className="text-[10px] font-medium tracking-wide uppercase px-1.5 py-0.5 rounded bg-[#17191D] text-[#969CA5] border border-[#2A2E34]">
+                          <span className="text-[10px] font-medium tracking-wide uppercase px-1.5 py-0.5 rounded-none bg-[#17191D] text-[#969CA5] border border-[#2A2E34]">
                             {lead.serviceType}
                           </span>
 
@@ -312,8 +312,8 @@ export default function PipelineKanban({ leads, onRefresh }: PipelineKanbanProps
       {/* Call Logger Modal */}
       {callModalLead && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="bg-[#17191D] rounded-lg border border-[#2A2E34] p-5 w-full max-w-md space-y-4 shadow-xl">
-            <div className="flex items-center justify-between pb-3 border-b border-[#2A2E34]">
+          <div className="bg-[#17191D] rounded-none border border-[#2A2E34] p-5 w-full max-w-md space-y-4 shadow-xl">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#2A2E34]">
               <div>
                 <h3 className="text-sm font-semibold text-[#F4F4F2]">Log Phone Consultation</h3>
                 <p className="text-xs text-[#969CA5]">

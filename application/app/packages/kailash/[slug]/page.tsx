@@ -3,6 +3,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import KailashExperienceClient from "@/components/packages/KailashExperienceClient";
 import { KAILASH_VARIANTS, type KailashVariantSlug } from "@/lib/data/kailashCatalog";
+import { getUsdToInrExchangeRate } from "@/lib/pricing/exchange-rate";
+
+export const dynamic = "force-dynamic";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -28,5 +31,11 @@ export default async function KailashVariantPage({ params }: PageProps) {
   if (!(slug in KAILASH_VARIANTS)) {
     notFound();
   }
-  return <KailashExperienceClient initialVariantSlug={slug as KailashVariantSlug} />;
+  const rateCfg = await getUsdToInrExchangeRate();
+  return (
+    <KailashExperienceClient
+      initialVariantSlug={slug as KailashVariantSlug}
+      initialExchangeRate={rateCfg.rate}
+    />
+  );
 }
