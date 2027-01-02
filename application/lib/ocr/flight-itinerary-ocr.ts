@@ -436,10 +436,11 @@ function parseTimeFromCell(cellText: string): string {
 }
 
 function parseBaggageFromCell(cellText: string): string {
-  const m = cellText.match(/(\d{1,2})\s*(KG|KGS|PC|PIECES?)\b/i);
+  const m = cellText.match(/(\d{1,2}|[Il|])\s*(KG|KGS|PC|PE|PIECES?)\b/i);
   if (!m) return '';
+  const qty = /^[Il|]$/.test(m[1]) ? '1' : m[1];
   const unit = m[2].toUpperCase().startsWith('K') ? 'KG' : 'PC';
-  return `${m[1]} ${unit}`;
+  return `${qty} ${unit}`;
 }
 
 export function parseTsvWords(tsv: string): OcrWordBox[] {
@@ -927,6 +928,7 @@ function parseSingleFixedTable(
     if (!s.originIata) uncertainFields.push(`Segment #${idx + 1} Origin IATA`);
     if (!s.destinationIata) uncertainFields.push(`Segment #${idx + 1} Destination IATA`);
     if (!s.departureDate) uncertainFields.push(`Segment #${idx + 1} Departure Date`);
+    if (!s.arrivalDate) uncertainFields.push(`Segment #${idx + 1} Arrival Date`);
     if (!s.departureTime) uncertainFields.push(`Segment #${idx + 1} Departure Time`);
     if (!s.arrivalTime) uncertainFields.push(`Segment #${idx + 1} Arrival Time`);
     if (!s.checkInBaggage) uncertainFields.push(`Segment #${idx + 1} Baggage`);
@@ -1152,6 +1154,7 @@ export function parseFlightItineraryText(rawText: string): ExtractedFlightItiner
     if (!s.airlineName) uncertainFields.push(`Segment #${idx + 1} Airline`);
     if (!s.flightNumber) uncertainFields.push(`Segment #${idx + 1} Flight No.`);
     if (!s.departureDate) uncertainFields.push(`Segment #${idx + 1} Departure Date`);
+    if (!s.arrivalDate) uncertainFields.push(`Segment #${idx + 1} Arrival Date`);
     if (!s.departureTime) uncertainFields.push(`Segment #${idx + 1} Departure Time`);
     if (!s.arrivalTime) uncertainFields.push(`Segment #${idx + 1} Arrival Time`);
     if (!s.checkInBaggage) uncertainFields.push(`Segment #${idx + 1} Baggage`);

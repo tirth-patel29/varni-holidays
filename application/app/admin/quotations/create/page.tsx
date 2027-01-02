@@ -390,7 +390,7 @@ function CreateQuotationContent() {
                   origin: s.origin || '',
                   destination: s.destination || '',
                   departureDate: s.departureDate || '',
-                  arrivalDate: s.departureDate || '',
+                  arrivalDate: (s as any).arrivalDate || s.departureDate || '',
                   cabinClass: fd.cabinClass || 'ECONOMY',
                 }))
               : opt.segments;
