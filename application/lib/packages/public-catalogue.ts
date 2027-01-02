@@ -348,6 +348,86 @@ async function fetchPublishedCardRows(): Promise<PackageCardItem[]> {
     });
   }
 
+  const hasAyodhya = cards.some((c) => c.slug === 'ayodhya-varanasi-3n4d');
+  if (!hasAyodhya) {
+    cards.unshift({
+      id: 'ayodhya-varanasi-3n4d',
+      slug: 'ayodhya-varanasi-3n4d',
+      title: 'Sacred Ayodhya & Varanasi Journey',
+      destination: 'Ayodhya & Varanasi, Uttar Pradesh',
+      region: 'North India',
+      country: 'India',
+      isInternational: false,
+      category: 'Spiritual & Heritage',
+      tourType: 'PERSONAL',
+      durationDays: 4,
+      durationNights: 3,
+      pickupLocation: 'Ayodhya',
+      departureCities: ['Ayodhya'],
+      shortDescription:
+        '3 Nights / 4 Days sacred Uttar Pradesh journey covering Ayodhya (1N) & Varanasi (2N) via Chhapaiya & Prayagraj with 4-star MAP stays and private AC car.',
+      highlights: ['1N Ayodhya + 2N Varanasi', '4★ MAP (Breakfast & Dinner)', 'Private AC Sedan / Innova / Tempo'],
+      heroImageUrl: '/images/packages/ayodhya/ram-mandir-ayodhya.jpg',
+      brochureUrl: '',
+      brochureName: '',
+      inclusions: ['4★ Hotels', 'MAP Meals', 'Private AC Car', 'Sightseeing'],
+      isEnquiryOnly: false,
+      currency: 'INR',
+      startingPrice: 23600,
+      originalPrice: null,
+      offerLabel: '4★ MAP • 2 Pax Rate',
+      featured: true,
+      hasMeals: true,
+      hasTransfers: true,
+      hotelCategory: '4 Star (Krinoscco.Ira / The Fern)',
+      nextDepartureDate: null,
+      nextDepartureStatus: null,
+      upcomingDeparturesCount: 0,
+      departureMonths: [],
+      variantCount: 4,
+    });
+  }
+
+  const hasAndaman = cards.some((c) => c.slug === 'andaman-winter-island-escape');
+  if (!hasAndaman) {
+    cards.unshift({
+      id: 'andaman-winter-island-escape',
+      slug: 'andaman-winter-island-escape',
+      title: 'Discover Andaman — Island Escape',
+      destination: 'Port Blair, Havelock & Neil Island',
+      region: 'Andaman & Nicobar Islands',
+      country: 'India',
+      isInternational: false,
+      category: 'Beach & Island Holidays',
+      tourType: 'PERSONAL',
+      durationDays: 5,
+      durationNights: 4,
+      pickupLocation: 'Port Blair',
+      departureCities: ['Port Blair'],
+      shortDescription:
+        '5 Winter Ready Andaman itineraries (4N/5D to 6N/7D) across 6 hotel categories with Port Blair, Havelock, Neil Island, ferry transfers & Ross/North Bay.',
+      highlights: ['5 Island Itineraries (4N–6N)', '6 Hotel Tiers (Budget–Luxury)', 'Island Ferries & Ross/North Bay'],
+      heroImageUrl: '/images/packages/andaman/radhanagar-beach.jpg',
+      brochureUrl: '',
+      brochureName: '',
+      inclusions: ['MAPAI Meals', 'Private/Sharing Ferries', 'Ross & North Bay Boat', 'AC Transfers'],
+      isEnquiryOnly: false,
+      currency: 'INR',
+      startingPrice: 20500,
+      originalPrice: null,
+      offerLabel: 'Winter 2026–27',
+      featured: true,
+      hasMeals: true,
+      hasTransfers: true,
+      hotelCategory: 'Budget to Luxury (6 Tiers)',
+      nextDepartureDate: null,
+      nextDepartureStatus: null,
+      upcomingDeparturesCount: 0,
+      departureMonths: ['October 2026 – March 2027'],
+      variantCount: 5,
+    });
+  }
+
   return cards;
 }
 

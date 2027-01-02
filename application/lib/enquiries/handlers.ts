@@ -15,6 +15,12 @@ import {
 import { calculateKeralaPrice } from "@/lib/pricing/kerala";
 import { BALI_PACKAGE_SLUG, calculateBaliQuotation } from "@/lib/pricing/bali";
 import { isKailashSlug, calculateKailashQuotation } from "@/lib/pricing/kailash";
+import { AYODHYA_PACKAGE_SLUG, calculateAyodhyaQuotation } from "@/lib/pricing/ayodhya";
+import {
+  ANDAMAN_PACKAGE_SLUG,
+  calculateAndamanQuotation,
+} from "@/lib/pricing/andaman";
+import { getAndamanAdminConfig } from "@/app/api/packages/andaman-price/route";
 import { getApprovedTemporaryUsdToInrRate } from "@/lib/pricing/exchange-rate";
 import {
   deriveBookingType,
@@ -711,12 +717,16 @@ export async function handlePackageEnquiry(
       Boolean(data.baliPackageId || data.baliOptionId);
     const isKailashPkg =
       isKailashSlug(data.packageSlug) || Boolean(data.kailashVariantSlug);
+    const isAyodhyaPkg = data.packageSlug === AYODHYA_PACKAGE_SLUG;
+    const isAndamanPkg = data.packageSlug === ANDAMAN_PACKAGE_SLUG;
 
     const authoritativeCustomerCategory =
       normalizeCustomerCategory(data.customerCategory) ||
       (isKailashPkg ? "NRI" : "INDIAN_RESIDENT");
     const authoritativeCurrency = isBaliPkg || isKailashPkg
       ? deriveCurrencyForCategory(authoritativeCustomerCategory)
+      : isAyodhyaPkg || isAndamanPkg
+      ? "INR"
       : data.currency === "USD"
       ? "USD"
       : "INR";
@@ -724,6 +734,43 @@ export async function handlePackageEnquiry(
 
     const kailashRateCfg = isKailashPkg
       ? await getApprovedTemporaryUsdToInrRate()
+      : null;
+
+    const ayodhyaQuote = isAyodhyaPkg
+      ? calculateAyodhyaQuotation({
+          adultsCount: data.adultsCount,
+          childrenCount: data.childrenWithBedCount + data.childrenNoBedCount + data.infantsCount,
+          childAges: data.childAges,
+          travelDate: data.preferredTravelDate,
+        })
+      : null;
+
+    const andamanAdminCfg = isAndamanPkg ? await getAndamanAdminConfig() : null;
+    const andamanConfigParts = (data.configCode || "").split("-");
+    const parsedAndamanItineraryId =
+      andamanConfigParts.length >= 2 && andamanConfigParts[0] === "PKG"
+        ? `pkg-${andamanConfigParts[1]}`.toLowerCase()
+        : undefined;
+    const parsedAndamanHotelCategoryId =
+      andamanConfigParts.length >= 3
+        ? andamanConfigParts.slice(2).join("_").toUpperCase()
+        : data.preferredHotelCategory?.toUpperCase().replace(/\s+/g, "_");
+
+    const andamanQuote = isAndamanPkg
+      ? calculateAndamanQuotation(
+          {
+            itineraryId: parsedAndamanItineraryId,
+            hotelCategoryId: parsedAndamanHotelCategoryId,
+            adultsCount: data.adultsCount,
+            childrenWithBedCount: data.childrenWithBedCount,
+            childrenNoBedCount: data.childrenNoBedCount,
+            infantsCount: data.infantsCount,
+            childAges: data.childAges,
+            travelDate: data.preferredTravelDate,
+            maxPaxLimit: andamanAdminCfg?.maxPaxLimit,
+          },
+          andamanAdminCfg?.matrixOverride
+        )
       : null;
 
     const kailashQuote = isKailashPkg
@@ -765,6 +812,14 @@ export async function handlePackageEnquiry(
       durationLabel = `${kailashQuote.variant.durationNights}N/${kailashQuote.variant.durationDays}D`;
       packageName = kailashQuote.variant.title;
       destinationLabel = "Mount Kailash & Lake Mansarovar, Tibet";
+    } else if (ayodhyaQuote) {
+      durationLabel = "3N/4D";
+      packageName = "Sacred Ayodhya & Varanasi Journey";
+      destinationLabel = "Ayodhya & Varanasi, Uttar Pradesh";
+    } else if (andamanQuote) {
+      durationLabel = `${andamanQuote.itinerary.durationNights}N/${andamanQuote.itinerary.durationDays}D`;
+      packageName = `Discover Andaman — ${andamanQuote.itinerary.code} (${andamanQuote.itinerary.durationLabel})`;
+      destinationLabel = "Port Blair, Havelock & Neil Island, Andaman";
     }
 
     const effectiveUnitPrice = kailashQuote
@@ -773,6 +828,10 @@ export async function handlePackageEnquiry(
         : kailashQuote.unitPriceUsd
       : baliQuote
       ? baliQuote.pricePerPersonInr
+      : ayodhyaQuote
+      ? ayodhyaQuote.pricePerPersonInr
+      : andamanQuote
+      ? andamanQuote.effectivePerPersonInr
       : variantUnitPrice ?? data.selectedUnitPrice ?? (isKeralaPkg ? pricingResult.unitPricePerAdult : null);
     const publicEst =
       !baliQuote && !kailashQuote && effectiveUnitPrice && effectiveUnitPrice > 0
@@ -797,6 +856,10 @@ export async function handlePackageEnquiry(
         : kailashQuote.estimatedTotalUsd
       : baliQuote
       ? baliQuote.estimatedTotalInr
+      : ayodhyaQuote
+      ? (ayodhyaQuote.estimatedTotalInr ?? 0)
+      : andamanQuote
+      ? (andamanQuote.estimatedTotalInr ?? 0)
       : publicEst && publicEst.estimatedTotal !== null
       ? publicEst.estimatedTotal
       : isKeralaPkg
@@ -806,6 +869,8 @@ export async function handlePackageEnquiry(
       ? kailashQuote.roomsCount
       : baliQuote
       ? baliQuote.roomsCount
+      : andamanQuote
+      ? andamanQuote.roomsCount
       : publicEst?.roomsNeeded ?? data.roomsCount ?? pricingResult.roomCount;
 
     const pkgPax = data.adultsCount + data.childrenWithBedCount + data.childrenNoBedCount + data.infantsCount;
@@ -813,6 +878,10 @@ export async function handlePackageEnquiry(
       ? `${kailashQuote.variant.shortTitle} | ${kailashQuote.tierLabel}`
       : baliQuote
       ? `${baliQuote.departure.title} | ${baliQuote.hotelOption.name}`
+      : ayodhyaQuote
+      ? `${ayodhyaQuote.adultsCount} Adults | ${ayodhyaQuote.vehicleType} | 4★ MAP`
+      : andamanQuote
+      ? `${andamanQuote.itinerary.code} (${andamanQuote.itinerary.nightsSplit}) | ${andamanQuote.hotelCategory.categoryLabel} | ${andamanQuote.vehicleLabel}`
       : matchedVariant?.name || data.variantName || data.hotelTier;
     const occupancyLabel = data.occupancyType ? ` | Occupancy: ${data.occupancyType.replace('_', ' ')}` : '';
     const depCityLabel = baliQuote
@@ -1052,6 +1121,21 @@ export async function handlePackageEnquiry(
                               currency: authoritativeCurrency,
                               enquiryTimestamp: new Date().toISOString(),
                               enquirySource: authoritativeBookingType === "GROUP" ? "GROUP_TOUR" : "PERSONAL_TOUR",
+                            }
+                          : ayodhyaQuote
+                          ? {
+                              type: "AYODHYA",
+                              ...ayodhyaQuote,
+                              enquiryTimestamp: new Date().toISOString(),
+                              enquirySource: data.enquirySource || "AYODHYA_CONFIGURATOR",
+                            }
+                          : andamanQuote
+                          ? {
+                              type: "ANDAMAN",
+                              ...andamanQuote,
+                              childAges: data.childAges || [],
+                              enquiryTimestamp: new Date().toISOString(),
+                              enquirySource: data.enquirySource || "ANDAMAN_CONFIGURATOR",
                             }
                           : pricingResult
                       )

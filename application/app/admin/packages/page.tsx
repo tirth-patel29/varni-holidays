@@ -126,6 +126,12 @@ export default function AdminPackagesDashboardPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Link
+              href="/admin/packages/andaman-matrix"
+              className="px-3 py-2 bg-white border border-[#CBD5E1] text-xs font-bold text-[#153650] inline-flex items-center gap-1.5 hover:bg-[#F8FAFC]"
+            >
+              <FileSpreadsheet size={14} /> Andaman 5×6 Matrix
+            </Link>
+            <Link
               href="/admin/packages/governance"
               className="px-3 py-2 bg-white border border-[#CBD5E1] text-xs font-bold text-[#153650] inline-flex items-center gap-1.5 hover:bg-[#F8FAFC]"
             >

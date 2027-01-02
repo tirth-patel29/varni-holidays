@@ -43,6 +43,10 @@ export default function PackageCard({
       ? '/packages/bali-air-inclusive-group-tour'
       : pkg.slug === 'kailash-mansarovar-yatra-2027' || pkg.slug.startsWith('kailash-')
       ? '/packages/kailash'
+      : pkg.slug === 'ayodhya-varanasi-3n4d'
+      ? '/packages/ayodhya-varanasi-3n4d'
+      : pkg.slug === 'andaman-winter-island-escape'
+      ? '/packages/andaman-winter-island-escape'
       : effectiveMode === 'GROUP'
       ? `/packages/group/${pkg.slug}`
       : `/packages/personal/${pkg.slug}`;

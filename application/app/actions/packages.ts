@@ -1,7 +1,10 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import {
+  revalidatePath
+} from "next/cache";
 import { requirePermission } from '@/lib/auth/rbac';
+import { ensureNewPackagesInDb } from '@/lib/packages/new-packages-db-sync';
 import {
   duplicatePackage,
   getAdminPackageById,
@@ -18,6 +21,7 @@ export async function listAdminPackagesAction(filters?: {
 }) {
   try {
     await requirePermission('packages.view');
+    await ensureNewPackagesInDb();
     const data = await listAdminPackages(filters);
     return { success: true, ...data };
   } catch (err: any) {
