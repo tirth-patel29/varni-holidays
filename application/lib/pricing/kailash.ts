@@ -12,6 +12,7 @@ import {
   type CustomerCategory,
   type PackageCurrency,
 } from "@/lib/packages/classification";
+import { convertUsdToInrTemporary } from "@/lib/pricing/exchange-rate-utils";
 
 export type KailashTierType = "SIC" | "EXCLUSIVE";
 
@@ -20,6 +21,7 @@ export interface KailashPriceInput {
   departureCode?: string | null;
   tierType?: KailashTierType | string | null;
   customerCategory?: CustomerCategory | string | null;
+  approvedUsdToInrRate?: number | null;
   adultsCount?: number | null;
   childrenCount?: number | null;
   infantsCount?: number | null;
@@ -34,6 +36,8 @@ export interface KailashBreakdownItem {
   quantityLabel: string;
   unitUsd: number | null;
   totalUsd: number | null;
+  unitInr?: number | null;
+  totalInr?: number | null;
   note?: string;
 }
 
@@ -53,6 +57,9 @@ export interface KailashQuoteResult {
   hotSpringSupplement: boolean;
   nriForeignSupplement: boolean;
   priceAvailable: boolean;
+  isTemporaryConversion: boolean;
+  appliedExchangeRate: number | null;
+  pricingVersion: string;
   unitPriceUsd: number;
   baseTotalUsd: number;
   singleRoomTotalUsd: number;
@@ -60,6 +67,8 @@ export interface KailashQuoteResult {
   nriForeignTotalUsd: number;
   supplementsTotalUsd: number;
   estimatedTotalUsd: number;
+  unitPriceInr: number | null;
+  estimatedTotalInr: number | null;
   bookingDepositUsd: number;
   bookingDepositInr: number;
   currency: PackageCurrency;
@@ -122,59 +131,6 @@ export function calculateKailashQuotation(input: KailashPriceInput): KailashQuot
 
   const confirmationReasons: string[] = [];
 
-  // Source documents only publish USD tariffs for NRI Special.
-  // For INDIAN_RESIDENT (INR), do not invent or convert prices — mark Price on Request.
-  if (customerCategory === "INDIAN_RESIDENT") {
-    confirmationReasons.push(
-      "Indian Resident (INR) tariff is not published in the 2027 Kailash NRI Special rate sheets. Submit your enquiry for a confirmed INR quotation."
-    );
-    if (childrenCount > 0 || infantsCount > 0) {
-      confirmationReasons.push(
-        "Child and infant pricing requires manual specialist confirmation."
-      );
-    }
-
-    return {
-      variant,
-      departure,
-      customerCategory,
-      bookingType,
-      tierType,
-      tierLabel: tierType === "EXCLUSIVE" ? "Exclusive Private Group" : variant.sicLabel,
-      adultsCount,
-      childrenCount,
-      infantsCount,
-      totalPassengers,
-      roomsCount,
-      singleRoomSupplement,
-      hotSpringSupplement,
-      nriForeignSupplement,
-      priceAvailable: false,
-      unitPriceUsd: 0,
-      baseTotalUsd: 0,
-      singleRoomTotalUsd: 0,
-      hotSpringTotalUsd: 0,
-      nriForeignTotalUsd: 0,
-      supplementsTotalUsd: 0,
-      estimatedTotalUsd: 0,
-      bookingDepositUsd: variant.bookingDepositUsd * adultsCount,
-      bookingDepositInr: variant.bookingDepositInr * adultsCount,
-      currency,
-      pricingStatus: "CUSTOM_QUOTATION_REQUIRED",
-      requiresManualConfirmation: true,
-      confirmationReasons,
-      breakdown: [
-        {
-          label: `${variant.shortTitle} — Indian Resident (INR)`,
-          quantityLabel: `${adultsCount} Adult${adultsCount > 1 ? "s" : ""} • ${bookingType}`,
-          unitUsd: null,
-          totalUsd: null,
-          note: "Price on Request (INR)",
-        },
-      ],
-    };
-  }
-
   let unitPriceUsd = variant.sicPriceUsd;
   let tierLabel = variant.sicLabel;
 
@@ -221,12 +177,94 @@ export function calculateKailashQuotation(input: KailashPriceInput): KailashQuot
     singleRoomTotalUsd + hotSpringTotalUsd + nriForeignTotalUsd;
   const estimatedTotalUsd = baseTotalUsd + supplementsTotalUsd;
 
+  const approvedRate =
+    typeof input.approvedUsdToInrRate === "number" &&
+    Number.isFinite(input.approvedUsdToInrRate) &&
+    input.approvedUsdToInrRate > 0
+      ? input.approvedUsdToInrRate
+      : null;
+
+  // For INDIAN_RESIDENT: convert using explicitly approved temporary exchange rate if configured;
+  // otherwise keep priceAvailable = false (never invent a rate).
+  if (customerCategory === "INDIAN_RESIDENT" && !approvedRate) {
+    confirmationReasons.push(
+      "Approved temporary USD-to-INR exchange rate is not configured. Submit your enquiry for a confirmed INR quotation."
+    );
+    return {
+      variant,
+      departure,
+      customerCategory,
+      bookingType,
+      tierType,
+      tierLabel,
+      adultsCount,
+      childrenCount,
+      infantsCount,
+      totalPassengers,
+      roomsCount,
+      singleRoomSupplement,
+      hotSpringSupplement,
+      nriForeignSupplement,
+      priceAvailable: false,
+      isTemporaryConversion: false,
+      appliedExchangeRate: null,
+      pricingVersion: "TEMP_USD_TO_INR_V1",
+      unitPriceUsd: 0,
+      baseTotalUsd: 0,
+      singleRoomTotalUsd: 0,
+      hotSpringTotalUsd: 0,
+      nriForeignTotalUsd: 0,
+      supplementsTotalUsd: 0,
+      estimatedTotalUsd: 0,
+      unitPriceInr: null,
+      estimatedTotalInr: null,
+      bookingDepositUsd: variant.bookingDepositUsd * adultsCount,
+      bookingDepositInr: variant.bookingDepositInr * adultsCount,
+      currency,
+      pricingStatus: "CUSTOM_QUOTATION_REQUIRED",
+      requiresManualConfirmation: true,
+      confirmationReasons,
+      breakdown: [
+        {
+          label: `${variant.shortTitle} — Indian Resident (INR)`,
+          quantityLabel: `${adultsCount} Adult${adultsCount > 1 ? "s" : ""} • ${bookingType}`,
+          unitUsd: null,
+          totalUsd: null,
+          unitInr: null,
+          totalInr: null,
+          note: "Price on Request (INR)",
+        },
+      ],
+    };
+  }
+
+  const isTemporaryConversion = customerCategory === "INDIAN_RESIDENT" && approvedRate !== null;
+  const toInr = (usd: number) =>
+    isTemporaryConversion ? convertUsdToInrTemporary(usd, approvedRate).inrAmount : null;
+
+  if (isTemporaryConversion) {
+    confirmationReasons.push(
+      `Temporary INR estimate converted from USD tariff using approved rate ₹${approvedRate}/USD (subject to final Indian-resident rate sheet).`
+    );
+  }
+
+  const unitPriceInr = toInr(unitPriceUsd);
+  const baseTotalInr = toInr(baseTotalUsd);
+  const singleRoomTotalInr = toInr(singleRoomTotalUsd);
+  const hotSpringTotalInr = toInr(hotSpringTotalUsd);
+  const nriForeignTotalInr = toInr(nriForeignTotalUsd);
+  const estimatedTotalInr = toInr(estimatedTotalUsd);
+
   const breakdown: KailashBreakdownItem[] = [
     {
       label: `${variant.shortTitle} — ${tierLabel}`,
-      quantityLabel: `${adultsCount} Adult${adultsCount > 1 ? "s" : ""} × $${unitPriceUsd.toLocaleString("en-US")}`,
+      quantityLabel: isTemporaryConversion
+        ? `${adultsCount} Adult${adultsCount > 1 ? "s" : ""} × ₹${(unitPriceInr ?? 0).toLocaleString("en-IN")}`
+        : `${adultsCount} Adult${adultsCount > 1 ? "s" : ""} × $${unitPriceUsd.toLocaleString("en-US")}`,
       unitUsd: unitPriceUsd,
       totalUsd: baseTotalUsd,
+      unitInr: unitPriceInr,
+      totalInr: baseTotalInr,
     },
   ];
 
@@ -236,6 +274,8 @@ export function calculateKailashQuotation(input: KailashPriceInput): KailashQuot
       quantityLabel: `${childrenCount} Child${childrenCount > 1 ? "ren" : ""}`,
       unitUsd: null,
       totalUsd: null,
+      unitInr: null,
+      totalInr: null,
       note: "Confirmed quotation required",
     });
   }
@@ -246,35 +286,52 @@ export function calculateKailashQuotation(input: KailashPriceInput): KailashQuot
       quantityLabel: `${infantsCount} Infant${infantsCount > 1 ? "s" : ""}`,
       unitUsd: null,
       totalUsd: null,
+      unitInr: null,
+      totalInr: null,
       note: "Confirmed quotation required",
     });
   }
 
   if (singleRoomSupplement) {
+    const unitSingleInr = toInr(variant.singleRoomSupplementUsd);
     breakdown.push({
       label: "Single Room Supplement",
-      quantityLabel: `${singleRoomUnits} Room${singleRoomUnits > 1 ? "s" : ""} × $${variant.singleRoomSupplementUsd.toLocaleString("en-US")}`,
+      quantityLabel: isTemporaryConversion
+        ? `${singleRoomUnits} Room${singleRoomUnits > 1 ? "s" : ""} × ₹${(unitSingleInr ?? 0).toLocaleString("en-IN")}`
+        : `${singleRoomUnits} Room${singleRoomUnits > 1 ? "s" : ""} × $${variant.singleRoomSupplementUsd.toLocaleString("en-US")}`,
       unitUsd: variant.singleRoomSupplementUsd,
       totalUsd: singleRoomTotalUsd,
+      unitInr: unitSingleInr,
+      totalInr: singleRoomTotalInr,
       note: "City & Darchen hotels only",
     });
   }
 
   if (hotSpringSupplement && variant.hotSpringSupplementUsd) {
+    const unitHotInr = toInr(variant.hotSpringSupplementUsd);
     breakdown.push({
       label: "Mansarovar Hot Spring Resort Upgrade",
-      quantityLabel: `${adultsCount} Adult${adultsCount > 1 ? "s" : ""} × $${variant.hotSpringSupplementUsd.toLocaleString("en-US")}`,
+      quantityLabel: isTemporaryConversion
+        ? `${adultsCount} Adult${adultsCount > 1 ? "s" : ""} × ₹${(unitHotInr ?? 0).toLocaleString("en-IN")}`
+        : `${adultsCount} Adult${adultsCount > 1 ? "s" : ""} × $${variant.hotSpringSupplementUsd.toLocaleString("en-US")}`,
       unitUsd: variant.hotSpringSupplementUsd,
       totalUsd: hotSpringTotalUsd,
+      unitInr: unitHotInr,
+      totalInr: hotSpringTotalInr,
     });
   }
 
   if (nriForeignSupplement && variant.nriForeignSupplementUsd) {
+    const unitNriInr = toInr(variant.nriForeignSupplementUsd);
     breakdown.push({
       label: "NRI / Foreign National Permit Supplement",
-      quantityLabel: `${adultsCount} Adult${adultsCount > 1 ? "s" : ""} × $${variant.nriForeignSupplementUsd.toLocaleString("en-US")}`,
+      quantityLabel: isTemporaryConversion
+        ? `${adultsCount} Adult${adultsCount > 1 ? "s" : ""} × ₹${(unitNriInr ?? 0).toLocaleString("en-IN")}`
+        : `${adultsCount} Adult${adultsCount > 1 ? "s" : ""} × $${variant.nriForeignSupplementUsd.toLocaleString("en-US")}`,
       unitUsd: variant.nriForeignSupplementUsd,
       totalUsd: nriForeignTotalUsd,
+      unitInr: unitNriInr,
+      totalInr: nriForeignTotalInr,
     });
   }
 
@@ -296,6 +353,9 @@ export function calculateKailashQuotation(input: KailashPriceInput): KailashQuot
     hotSpringSupplement,
     nriForeignSupplement,
     priceAvailable: true,
+    isTemporaryConversion,
+    appliedExchangeRate: isTemporaryConversion ? approvedRate : null,
+    pricingVersion: isTemporaryConversion ? "TEMP_USD_TO_INR_V1" : "NRI_USD_2027_V1",
     unitPriceUsd,
     baseTotalUsd,
     singleRoomTotalUsd,
@@ -303,12 +363,17 @@ export function calculateKailashQuotation(input: KailashPriceInput): KailashQuot
     nriForeignTotalUsd,
     supplementsTotalUsd,
     estimatedTotalUsd,
+    unitPriceInr,
+    estimatedTotalInr,
     bookingDepositUsd: variant.bookingDepositUsd * adultsCount,
     bookingDepositInr: variant.bookingDepositInr * adultsCount,
     currency,
-    pricingStatus: requiresManualConfirmation
-      ? "CUSTOM_QUOTATION_REQUIRED"
-      : "EXACT_MATCH",
+    pricingStatus:
+      childrenCount > 0 ||
+      infantsCount > 0 ||
+      (tierType === "EXCLUSIVE" && adultsCount < variant.exclusiveTiers[0].minPax)
+        ? "CUSTOM_QUOTATION_REQUIRED"
+        : "EXACT_MATCH",
     requiresManualConfirmation,
     confirmationReasons,
     breakdown,

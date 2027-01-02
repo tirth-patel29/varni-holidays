@@ -123,10 +123,14 @@ export interface BaliMonthCard {
   }>;
 }
 
+export type BaliTripStyle = 'SOLO_PERSONAL' | 'PRIVATE_PERSONAL' | 'GROUP';
+export type BaliDepartureMode = 'FIXED_GROUP' | 'PRIVATE_FLEXIBLE';
+
 export interface BaliQuotationInput {
   packageId?: string;
   hotelOptionId?: string;
   departureDate?: string;
+  departureMode?: BaliDepartureMode;
   customerCategory?: CustomerCategory | string;
   adultsCount?: number;
   childrenCount?: number;
@@ -149,6 +153,10 @@ export interface BaliQuotation {
   customerCategory: CustomerCategory;
   currency: PackageCurrency;
   bookingType: BookingType;
+  baliTripStyle: BaliTripStyle;
+  departureMode: BaliDepartureMode;
+  isSolo: boolean;
+  hasUnconfirmedSoloSupplement: boolean;
   priceAvailable: boolean;
   hasUnpublishedCategoryPricing: boolean;
   adultsCount: number;
@@ -1239,6 +1247,15 @@ export function calculateBaliQuotation(input: BaliQuotationInput): BaliQuotation
 
   const adultsCount = Math.max(1, Math.min(40, Math.floor(input.adultsCount ?? 2)));
   const bookingType: BookingType = deriveBookingType(adultsCount);
+  const isSolo = adultsCount === 1;
+  const baliTripStyle: BaliTripStyle =
+    bookingType === 'GROUP' ? 'GROUP' : isSolo ? 'SOLO_PERSONAL' : 'PRIVATE_PERSONAL';
+  const departureMode: BaliDepartureMode =
+    bookingType === 'GROUP'
+      ? 'FIXED_GROUP'
+      : input.departureMode === 'PRIVATE_FLEXIBLE'
+      ? 'PRIVATE_FLEXIBLE'
+      : 'FIXED_GROUP';
   const childrenCount = Math.max(0, Math.min(10, Math.floor(input.childrenCount ?? 0)));
   const infantsCount = Math.max(0, Math.min(5, Math.floor(input.infantsCount ?? 0)));
   const childAges = (input.childAges || [])
@@ -1247,12 +1264,20 @@ export function calculateBaliQuotation(input: BaliQuotationInput): BaliQuotation
   const infantAges = (input.infantAges || [])
     .slice(0, infantsCount)
     .map((a) => Math.max(0, Math.min(1, Math.floor(a))));
-  const roomsCount = Math.max(1, Math.min(20, Math.floor(input.roomsCount ?? Math.ceil(adultsCount / 2))));
-  const occupancyType: BaliOccupancyType = input.occupancyType || 'DOUBLE_SHARING';
+  const roomsCount = Math.max(
+    1,
+    Math.min(20, Math.floor(input.roomsCount ?? (isSolo ? 1 : Math.ceil(adultsCount / 2))))
+  );
+  const occupancyType: BaliOccupancyType = isSolo
+    ? 'SINGLE_OCCUPANCY'
+    : input.occupancyType || 'DOUBLE_SHARING';
 
   const matchedDate =
     departure.departureDates.find((d) => d.isoDate === input.departureDate) ||
     departure.departureDates[0];
+  const isCustomFlexibleDate =
+    departureMode === 'PRIVATE_FLEXIBLE' &&
+    Boolean(input.departureDate && /^\d{4}-\d{2}-\d{2}$/.test(input.departureDate));
 
   // Bali matrix publishes INR rates for Indian Residents only; do not invent USD prices for NRI.
   const hasUnpublishedCategoryPricing = customerCategory === 'NRI';
@@ -1263,11 +1288,22 @@ export function calculateBaliQuotation(input: BaliQuotationInput): BaliQuotation
   const estimatedTotalInr = adultEstimatedTotalInr;
   const hasChildrenRequiringQuote = childrenCount > 0;
   const hasInfantsRequiringQuote = infantsCount > 0;
+  const hasUnconfirmedSoloSupplement = isSolo;
 
   const summaryNotes: string[] = [];
   if (hasUnpublishedCategoryPricing) {
     summaryNotes.push(
       'NRI (USD) pricing is not published in the Bali Group Series tariff. Submit your enquiry for a confirmed USD quotation.'
+    );
+  }
+  if (hasUnconfirmedSoloSupplement) {
+    summaryNotes.push(
+      'Solo traveller (1 adult, 1 room): listed twin-sharing rate is shown as base reference; single-room supplement requires confirmation from operations.'
+    );
+  }
+  if (departureMode === 'PRIVATE_FLEXIBLE') {
+    summaryNotes.push(
+      'Private / Personal Bali Trip: flexible travel dates & private transfers will be confirmed by our Bali specialist.'
     );
   }
   if (departure.isB2BOnly) {
@@ -1295,11 +1331,17 @@ export function calculateBaliQuotation(input: BaliQuotationInput): BaliQuotation
     hotelOptionId: hotelOption.id,
     departure,
     hotelOption,
-    selectedDepartureDate: matchedDate.isoDate,
-    selectedDepartureDateDisplay: matchedDate.displayLabel,
+    selectedDepartureDate: isCustomFlexibleDate ? input.departureDate! : matchedDate.isoDate,
+    selectedDepartureDateDisplay: isCustomFlexibleDate
+      ? `${input.departureDate} (Flexible Private Date)`
+      : matchedDate.displayLabel,
     customerCategory,
     currency,
     bookingType,
+    baliTripStyle,
+    departureMode,
+    isSolo,
+    hasUnconfirmedSoloSupplement,
     priceAvailable,
     hasUnpublishedCategoryPricing,
     adultsCount,
@@ -1314,9 +1356,11 @@ export function calculateBaliQuotation(input: BaliQuotationInput): BaliQuotation
     estimatedTotalInr,
     hasChildrenRequiringQuote,
     hasInfantsRequiringQuote,
-    pricingDisclaimer: priceAvailable
-      ? 'Final quotation subject to confirmation'
-      : 'Price on Request (USD) — Confirmed quotation required',
+    pricingDisclaimer: !priceAvailable
+      ? 'Price on Request (USD) — Confirmed quotation required'
+      : hasUnconfirmedSoloSupplement
+      ? 'Base reference only — Solo single-room supplement requires confirmation'
+      : 'Final quotation subject to confirmation',
     summaryNotes,
   };
 }

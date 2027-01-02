@@ -30,6 +30,7 @@ export interface ExtractedFlightItinerary {
   tripType: 'ONE_WAY' | 'ROUND_TRIP' | 'MULTI_CITY';
   segments: FlightQuotationSegment[];
   currency: string;
+  baseFare?: number;
   totalFare?: number;
   fareBasis?: string;
   fareType?: string;
@@ -155,13 +156,23 @@ const AIRLINE_NAME_TO_CODE: Array<[RegExp, string, string]> = [
   [/virgin\s*atlantic/i, 'VS', 'Virgin Atlantic'],
   [/cathay\s*pacific/i, 'CX', 'Cathay Pacific'],
   [/kuwait\s*airways?/i, 'KU', 'Kuwait Airways'],
+  [/american\s*airlines?/i, 'AA', 'American Airlines'],
+  [/united\s*airlines?/i, 'UA', 'United Airlines'],
+  [/delta\s*air\s*lines?/i, 'DL', 'Delta Air Lines'],
+  [/swiss\s*international/i, 'LX', 'Swiss International Air Lines'],
+  [/austrian\s*airlines?/i, 'OS', 'Austrian Airlines'],
+  [/malaysia\s*airlines?/i, 'MH', 'Malaysia Airlines'],
+  [/srilankan\s*airlines?/i, 'UL', 'SriLankan Airlines'],
+  [/jazeera\s*airways?/i, 'J9', 'Jazeera Airways'],
+  [/batik\s*air/i, 'OD', 'Batik Air Malaysia'],
+  [/air\s*asia/i, 'AK', 'AirAsia'],
 ];
 
 // High-confidence aliases for airport names that appear in GDS/OTA tables (including historical names)
 const AIRPORT_ALIASES: Array<[RegExp, string, string]> = [
   [/ahmedabad/i, 'AMD', 'Ahmedabad'],
   [/chhatrapati\s*shivaji|mumbai/i, 'BOM', 'Mumbai'],
-  [/indira\s*gandhi|new\s*delhi|\bdelhi\b/i, 'DEL', 'Delhi'],
+  [/indira\s*gandhi|ndira\s*gandhi|new\s*delhi|\bdelhi\b/i, 'DEL', 'Delhi'],
   [/kempegowda|bengaluru|bangalore/i, 'BLR', 'Bengaluru'],
   [/rajiv\s*gandhi|hyderabad/i, 'HYD', 'Hyderabad'],
   [/chennai|madras/i, 'MAA', 'Chennai'],
@@ -183,7 +194,7 @@ const AIRPORT_ALIASES: Array<[RegExp, string, string]> = [
   [/charles\s*de\s*gaulle|\bparis\b/i, 'CDG', 'Paris'],
   [/schiphol|amsterdam/i, 'AMS', 'Amsterdam'],
   [/zurich/i, 'ZRH', 'Zurich'],
-  [/john\s*f\.?\s*kennedy|\bjfk\b/i, 'JFK', 'New York'],
+  [/[jl]ohn\s*f\.?\s*kennedy|new\s*york.*kennedy|\bjfk\b/i, 'JFK', 'New York'],
   [/newark/i, 'EWR', 'Newark'],
   [/pearson|toronto/i, 'YYZ', 'Toronto'],
   [/muscat/i, 'MCT', 'Muscat'],
@@ -346,15 +357,23 @@ function normalizeFareType(raw: string): string {
 }
 
 function detectAirlineFromText(text: string): { code: string; name: string } {
+  const withoutOperatedBy = text.replace(/Operated\s*By\s*[:\-]?\s*[A-Z0-9]{2}\b/gi, ' ');
   for (const [rx, code, name] of AIRLINE_NAME_TO_CODE) {
-    if (rx.test(text)) return { code, name };
+    if (rx.test(withoutOperatedBy)) return { code, name };
   }
-  const opBy = text.match(/Operated\s*By\s*[:\-]?\s*([A-Z0-9]{2})\b/i);
-  if (opBy) {
-    const code = opBy[1].toUpperCase();
-    return { code, name: KNOWN_AIRLINE_PREFIXES[code] || code };
+  const fltPrefix = withoutOperatedBy.match(/(?:^|\s)([A-Z0-9]{2})[\s\-]?\d{2,4}\b/i);
+  if (fltPrefix) {
+    const code = fltPrefix[1].toUpperCase();
+    if (KNOWN_AIRLINE_PREFIXES[code]) {
+      return { code, name: KNOWN_AIRLINE_PREFIXES[code] };
+    }
   }
   return { code: '', name: '' };
+}
+
+function parseTerminalFromCell(cellText: string): string {
+  const m = cellText.match(/(?:Terminal|\bT)\s*[:\-]?\s*([A-Z0-9]{1,3})\b/i);
+  return m ? m[1].toUpperCase() : '';
 }
 
 function parseDateFromCell(cellText: string): string {
@@ -493,10 +512,16 @@ function detectColumnsFromHeaderBand(band: RowBand): ColumnSpan[] | null {
       anchors.push({ key: 'class', cx: words[i].cx });
     } else if (w === 'base' && nextW === 'fare') {
       anchors.push({ key: 'baseFare', cx: (words[i].x0 + words[i + 1].x1) / 2 });
+    } else if (w === 'basefare') {
+      anchors.push({ key: 'baseFare', cx: words[i].cx });
     } else if (w === 'total' && nextW === 'fare') {
       anchors.push({ key: 'totalFare', cx: (words[i].x0 + words[i + 1].x1) / 2 });
+    } else if (w === 'totalfare') {
+      anchors.push({ key: 'totalFare', cx: words[i].cx });
     } else if (w === 'fare' && nextW === 'type') {
       anchors.push({ key: 'fareType', cx: (words[i].x0 + words[i + 1].x1) / 2 });
+    } else if (w === 'faretype') {
+      anchors.push({ key: 'fareType', cx: words[i].cx });
     }
   }
 
@@ -504,6 +529,15 @@ function detectColumnsFromHeaderBand(band: RowBand): ColumnSpan[] | null {
   const unique = new Map<TableColKey, number>();
   for (const a of anchors) {
     if (!unique.has(a.key)) unique.set(a.key, a.cx);
+  }
+
+  // If "Departure" header was garbled by white-on-gray contrast, infer its center between Airline and Arrival
+  if (!unique.has('departure') && unique.has('airline') && unique.has('arrival')) {
+    const aCx = unique.get('airline')!;
+    const rCx = unique.get('arrival')!;
+    if (rCx > aCx + 40) {
+      unique.set('departure', aCx + (rCx - aCx) * 0.45);
+    }
   }
 
   // Must match at least Airline + Departure + Arrival + one more column
@@ -518,9 +552,20 @@ function detectColumnsFromHeaderBand(band: RowBand): ColumnSpan[] | null {
   return ordered.map((col, idx) => {
     const prev = ordered[idx - 1];
     const next = ordered[idx + 1];
-    // Departure & Arrival columns are wider than Airline, so weight boundary slightly
-    const xMin = prev ? (prev.cx + col.cx) / 2 : 0;
-    const xMax = next ? (col.cx + next.cx) / 2 : Number.MAX_SAFE_INTEGER;
+    const leftWeight =
+      prev && prev.key === 'airline' && col.key === 'departure'
+        ? 0.38
+        : prev && prev.key === 'arrival' && col.key === 'baggage'
+        ? 0.68
+        : 0.5;
+    const rightWeight =
+      next && col.key === 'airline' && next.key === 'departure'
+        ? 0.38
+        : next && col.key === 'arrival' && next.key === 'baggage'
+        ? 0.68
+        : 0.5;
+    const xMin = prev ? prev.cx + (col.cx - prev.cx) * leftWeight : 0;
+    const xMax = next ? col.cx + (next.cx - col.cx) * rightWeight : Number.MAX_SAFE_INTEGER;
     return { key: col.key, xMin, xMax, cx: col.cx };
   });
 }
@@ -542,20 +587,21 @@ function parseSingleFixedTable(
   const bodyWords = tableWords.filter((w) => w.y0 > headerY + 4);
 
   // Partition words by column (IGNORING baseFare completely!)
-  const colWords: Record<Exclude<TableColKey, 'baseFare'>, OcrWordBox[]> = {
+  const colWords: Record<TableColKey, OcrWordBox[]> = {
     airline: [],
     departure: [],
     arrival: [],
     baggage: [],
     duration: [],
     class: [],
+    baseFare: [],
     totalFare: [],
     fareType: [],
   };
 
   for (const w of bodyWords) {
     const key = assignWordToColumn(w, cols);
-    if (!key || key === 'baseFare') continue;
+    if (!key) continue;
     colWords[key].push(w);
   }
 
@@ -580,6 +626,14 @@ function parseSingleFixedTable(
     .replace(/\s+/g, '')
     .trim();
   const fareBasis = classText || undefined;
+
+  const baseFareRaw = colWords.baseFare
+    .sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0)
+    .map((w) => w.text)
+    .join(' ');
+  const baseFareNumMatch = baseFareRaw.match(/([\d,]{3,12}(?:\.\d{1,2})?)/);
+  const baseFareVal = baseFareNumMatch ? Number(baseFareNumMatch[1].replace(/,/g, '')) : undefined;
+  const baseFare = baseFareVal && Number.isFinite(baseFareVal) && baseFareVal > 0 ? baseFareVal : undefined;
 
   const totalFareRaw = colWords.totalFare
     .sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0)
@@ -725,21 +779,26 @@ function parseSingleFixedTable(
     let airlineName = detectedAirline.name;
     let flightNumber = '';
 
-    // Try standard flight number match: e.g. TK 7769, AI 131, 6E 204 (tolerate trailing colon/bracket)
-    const fltMatch = aText.match(/(?:^|\s)([A-Z0-9]{2})[\s\-]?(\d{2,4})(?=[:\]\s,]|$)/i);
-    if (fltMatch && (KNOWN_AIRLINE_PREFIXES[fltMatch[1].toUpperCase()] || fltMatch[1].toUpperCase() === '1K' || airlineCode)) {
-      const prefix = fltMatch[1].toUpperCase();
-      // Fix common OCR 1K -> TK when airline is Turkish Airlines
+    // Try standard flight number match on marketing airline portion (excluding "Operated By : XX")
+    const marketingText = aText.replace(/Operated\s*By\s*[:\-]?\s*[A-Z0-9]{2}\b/gi, ' ');
+    const fltMatch = marketingText.match(/(?:^|\s)([A-Z0-9]{2})[\s\-]?(\d{2,4})(?=[:\]\s,]|$)/i);
+    const matchedPrefix = fltMatch ? fltMatch[1].toUpperCase() : '';
+    const isKnownOrMatchingPrefix =
+      Boolean(matchedPrefix) &&
+      (Boolean(KNOWN_AIRLINE_PREFIXES[matchedPrefix]) ||
+        matchedPrefix === '1K' ||
+        matchedPrefix === airlineCode);
+
+    if (fltMatch && isKnownOrMatchingPrefix) {
       const resolvedPrefix =
-        prefix === '1K' && (airlineCode === 'TK' || /turkish/i.test(aText))
+        matchedPrefix === '1K' && (airlineCode === 'TK' || /turkish/i.test(aText))
           ? 'TK'
-          : prefix;
+          : matchedPrefix;
       airlineCode = airlineCode || resolvedPrefix;
       airlineName = airlineName || KNOWN_AIRLINE_PREFIXES[airlineCode] || airlineCode;
       flightNumber = `${airlineCode} ${fltMatch[2]}`;
     } else if (airlineCode) {
-      // Fallback if logo corrupted the 2-letter prefix (e.g. "™® 763]" -> digits 3-4 chars)
-      const numOnly = aText.match(/\b(\d{3,4})(?=[:\]\s,]|$)/);
+      const numOnly = marketingText.match(/\b[A-Za-z]?(\d{3,4})(?=[:\]\s,]|$)/);
       if (numOnly) {
         flightNumber = `${airlineCode} ${numOnly[1]}`;
       }
@@ -748,9 +807,11 @@ function parseSingleFixedTable(
     const opMatch = aText.match(/Operated\s*By\s*[:\-]?\s*([A-Z0-9]{2})\b/i);
     const operatingAirline = opMatch ? opMatch[1].toUpperCase() : undefined;
 
-    // Departure & Arrival airports, dates, times
+    // Departure & Arrival airports, terminals, dates, times
     const depAirport = resolveAirportFromText(dText);
     const arrAirport = resolveAirportFromText(rText);
+    const originTerminal = parseTerminalFromCell(dText);
+    const destinationTerminal = parseTerminalFromCell(rText);
     const depTime = parseTimeFromCell(dText);
     const arrTime = parseTimeFromCell(rText);
     let depDate = parseDateFromCell(dText);
@@ -776,9 +837,11 @@ function parseSingleFixedTable(
       origin: depAirport.display || dText,
       originIata: depAirport.iata || undefined,
       originCity: depAirport.city || undefined,
+      originTerminal: originTerminal || undefined,
       destination: arrAirport.display || rText,
       destinationIata: arrAirport.iata || undefined,
       destinationCity: arrAirport.city || undefined,
+      destinationTerminal: destinationTerminal || undefined,
       departureDate: depDate,
       departureTime: depTime,
       arrivalDate: arrDate,
@@ -830,6 +893,7 @@ function parseSingleFixedTable(
     tripType,
     segments,
     currency,
+    baseFare,
     totalFare,
     fareBasis,
     fareType,

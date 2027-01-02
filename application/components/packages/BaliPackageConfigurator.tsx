@@ -27,6 +27,7 @@ import {
   BALI_PACKAGE_SLUG,
   BALI_PUBLIC_DEPARTURES,
   BaliDeparture,
+  BaliDepartureMode,
   BaliHotelOption,
   BaliMonthCard,
   BaliOccupancyType,
@@ -78,6 +79,8 @@ export default function BaliPackageConfigurator({
   const [selectedDateIso, setSelectedDateIso] = useState<string>(
     defaultDeparture.departureDates[0].isoDate
   );
+  const [departureMode, setDepartureMode] = useState<BaliDepartureMode>('FIXED_GROUP');
+  const [preferredPrivateDate, setPreferredPrivateDate] = useState<string>('');
   const [customerCategory, setCustomerCategory] = useState<CustomerCategory | null>(null);
   const [categoryHydrated, setCategoryHydrated] = useState<boolean>(false);
 
@@ -140,7 +143,11 @@ export default function BaliPackageConfigurator({
       calculateBaliQuotation({
         packageId: selectedPackageId,
         hotelOptionId: selectedOptionId,
-        departureDate: selectedDateIso,
+        departureDate:
+          departureMode === 'PRIVATE_FLEXIBLE' && preferredPrivateDate
+            ? preferredPrivateDate
+            : selectedDateIso,
+        departureMode,
         customerCategory: customerCategory || 'INDIAN_RESIDENT',
         adultsCount,
         childrenCount,
@@ -155,6 +162,8 @@ export default function BaliPackageConfigurator({
       selectedPackageId,
       selectedOptionId,
       selectedDateIso,
+      departureMode,
+      preferredPrivateDate,
       customerCategory,
       adultsCount,
       childrenCount,
@@ -257,12 +266,20 @@ export default function BaliPackageConfigurator({
         phoneCountryCode,
         phoneNumber: phoneNumber.trim(),
         packageSlug: BALI_PACKAGE_SLUG,
-        packageTitle: 'Bali Air-Inclusive Group Series (Ex-Ahmedabad)',
+        packageTitle:
+          quotation.baliTripStyle === 'SOLO_PERSONAL'
+            ? 'Bali Solo Personal Holiday'
+            : quotation.baliTripStyle === 'PRIVATE_PERSONAL'
+            ? 'Bali Private Personal Holiday'
+            : 'Bali Air-Inclusive Group Series (Ex-Ahmedabad)',
         destination: 'Bali (Kuta, Jimbaran, Ubud & Nusa Penida)',
         baliPackageId: selectedDeparture.id,
         baliOptionId: selectedHotelOption.id,
-        variantName: selectedHotelOption.name,
-        departureLabel: `${quotation.selectedDepartureDateDisplay} (${selectedDeparture.airline})`,
+        variantName: `${selectedHotelOption.name} (${quotation.baliTripStyle})`,
+        departureLabel:
+          departureMode === 'PRIVATE_FLEXIBLE'
+            ? `Flexible Private Dates (${quotation.selectedDepartureDateDisplay})`
+            : `${quotation.selectedDepartureDateDisplay} (${selectedDeparture.airline})`,
         duration: selectedDeparture.durationCode,
         hotelTier: selectedHotelOption.hasPrivatePoolVilla ? 'PRIVATE_POOL_VILLA' : 'DELUXE',
         preferredHotelCategory: hotelsSummary,
@@ -282,8 +299,14 @@ export default function BaliPackageConfigurator({
         bookingType: deriveBookingType(adultsCount),
         currency: customerCategory === 'NRI' ? 'USD' : 'INR',
         enquirySource: deriveBookingType(adultsCount) === 'GROUP' ? 'GROUP_TOUR' : 'PERSONAL_TOUR',
-        packageNameSnapshot: `${activeMonthCard.monthYear} • ${quotation.selectedDepartureDateDisplay} • ${selectedHotelOption.optionCode}`,
-        specialRequests: combinedRemarks || undefined,
+        packageNameSnapshot: `${quotation.baliTripStyle} • ${activeMonthCard.monthYear} • ${quotation.selectedDepartureDateDisplay} • ${selectedHotelOption.optionCode}`,
+        specialRequests: [
+          quotation.isSolo ? 'SOLO TRAVELLER (1 Adult, 1 Room)' : '',
+          departureMode === 'PRIVATE_FLEXIBLE' ? 'Private/Flexible Departure Request' : '',
+          combinedRemarks,
+        ]
+          .filter(Boolean)
+          .join(' | ') || undefined,
         whatsappConsent,
       });
 
@@ -378,6 +401,68 @@ export default function BaliPackageConfigurator({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* LEFT COLUMN */}
           <div className="lg:col-span-7 space-y-8">
+            {/* BOOKING ARRANGEMENT: PERSONAL / PRIVATE vs GROUP */}
+            <section className="bg-white rounded-2xl border border-[#E6E1D6] shadow-xs p-5 sm:p-6 space-y-4">
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-widest text-[#0F766E] block mb-1">
+                  Trip Style • {bookingType === 'GROUP' ? 'Group Booking (11+ Adults)' : quotation.isSolo ? 'Bali Solo Personal (1 Adult)' : 'Bali Private Personal (2–10 Adults)'}
+                </span>
+                <h2 className="font-headline text-lg sm:text-xl font-bold text-[#0F2942]">
+                  Choose Your Bali Travel Style
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (adultsCount >= 11) setAdultsCount(2);
+                    setDepartureMode('PRIVATE_FLEXIBLE');
+                  }}
+                  className={`text-left rounded-xl border-2 p-4 transition-all ${
+                    bookingType === 'PERSONAL' && departureMode === 'PRIVATE_FLEXIBLE'
+                      ? 'border-[#0F766E] bg-[#F0FDFA]'
+                      : 'border-[#E6E1D6] hover:border-[#0F766E]/50'
+                  }`}
+                >
+                  <div className="font-bold text-sm text-[#0F2942]">Personal / Private Bali Tour</div>
+                  <p className="mt-1 text-xs text-[#5A6B7C]">
+                    Plan Bali your way, whether travelling solo, as a couple or with family.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setDepartureMode('FIXED_GROUP')}
+                  className={`text-left rounded-xl border-2 p-4 transition-all ${
+                    bookingType === 'GROUP' || departureMode === 'FIXED_GROUP'
+                      ? 'border-[#0F766E] bg-[#F0FDFA]'
+                      : 'border-[#E6E1D6] hover:border-[#0F766E]/50'
+                  }`}
+                >
+                  <div className="font-bold text-sm text-[#0F2942]">Group Bali Tour</div>
+                  <p className="mt-1 text-xs text-[#5A6B7C]">
+                    Join a scheduled Bali group departure.
+                  </p>
+                </button>
+              </div>
+
+              {departureMode === 'PRIVATE_FLEXIBLE' && bookingType === 'PERSONAL' && (
+                <div className="pt-2 border-t border-[#E6E1D6] flex flex-col sm:flex-row sm:items-center gap-3">
+                  <label htmlFor="bali-private-date" className="text-xs font-semibold text-[#0F2942]">
+                    Preferred Travel Start Date (Flexible):
+                  </label>
+                  <input
+                    id="bali-private-date"
+                    type="date"
+                    value={preferredPrivateDate}
+                    onChange={(e) => setPreferredPrivateDate(e.target.value)}
+                    className="rounded-xl border border-[#DCE2E8] bg-[#FBF9F5] px-3 py-2 text-xs text-[#0F2942] focus:border-[#0F766E] focus:outline-none"
+                  />
+                </div>
+              )}
+            </section>
+
             {/* STEP 1: MONTH-FIRST DEPARTURE SELECTOR */}
             <section
               aria-labelledby="bali-month-heading"

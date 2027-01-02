@@ -15,6 +15,7 @@ import {
 import { calculateKeralaPrice } from "@/lib/pricing/kerala";
 import { BALI_PACKAGE_SLUG, calculateBaliQuotation } from "@/lib/pricing/bali";
 import { isKailashSlug, calculateKailashQuotation } from "@/lib/pricing/kailash";
+import { getApprovedTemporaryUsdToInrRate } from "@/lib/pricing/exchange-rate";
 import {
   deriveBookingType,
   deriveCurrencyForCategory,
@@ -721,12 +722,17 @@ export async function handlePackageEnquiry(
       : "INR";
     const authoritativeBookingType = deriveBookingType(data.adultsCount);
 
+    const kailashRateCfg = isKailashPkg
+      ? await getApprovedTemporaryUsdToInrRate()
+      : null;
+
     const kailashQuote = isKailashPkg
       ? calculateKailashQuotation({
           variantSlug: data.kailashVariantSlug || data.packageSlug,
           departureCode: data.kailashDepartureCode || data.departureId,
           tierType: data.kailashTierType,
           customerCategory: authoritativeCustomerCategory,
+          approvedUsdToInrRate: kailashRateCfg?.rate ?? null,
           adultsCount: data.adultsCount,
           childrenCount: data.childrenWithBedCount + data.childrenNoBedCount,
           infantsCount: data.infantsCount,
@@ -762,7 +768,9 @@ export async function handlePackageEnquiry(
     }
 
     const effectiveUnitPrice = kailashQuote
-      ? kailashQuote.unitPriceUsd
+      ? kailashQuote.isTemporaryConversion
+        ? kailashQuote.unitPriceInr
+        : kailashQuote.unitPriceUsd
       : baliQuote
       ? baliQuote.pricePerPersonInr
       : variantUnitPrice ?? data.selectedUnitPrice ?? (isKeralaPkg ? pricingResult.unitPricePerAdult : null);
@@ -784,7 +792,9 @@ export async function handlePackageEnquiry(
         : null;
 
     const effectiveTotalEstimate = kailashQuote
-      ? kailashQuote.estimatedTotalUsd
+      ? kailashQuote.isTemporaryConversion
+        ? (kailashQuote.estimatedTotalInr ?? 0)
+        : kailashQuote.estimatedTotalUsd
       : baliQuote
       ? baliQuote.estimatedTotalInr
       : publicEst && publicEst.estimatedTotal !== null
@@ -1002,9 +1012,14 @@ export async function handlePackageEnquiry(
                               baseTotalUsd: kailashQuote.baseTotalUsd,
                               supplementsTotalUsd: kailashQuote.supplementsTotalUsd,
                               estimatedTotalUsd: kailashQuote.estimatedTotalUsd,
+                              unitPriceInr: kailashQuote.unitPriceInr,
+                              estimatedTotalInr: kailashQuote.estimatedTotalInr,
+                              isTemporaryConversion: kailashQuote.isTemporaryConversion,
+                              appliedExchangeRate: kailashQuote.appliedExchangeRate,
+                              pricingVersion: kailashQuote.pricingVersion,
                               bookingDepositUsd: kailashQuote.bookingDepositUsd,
                               bookingDepositInr: kailashQuote.bookingDepositInr,
-                              currency: "USD",
+                              currency: kailashQuote.currency,
                               pricingStatus: kailashQuote.pricingStatus,
                               requiresManualConfirmation: kailashQuote.requiresManualConfirmation,
                               confirmationReasons: kailashQuote.confirmationReasons,

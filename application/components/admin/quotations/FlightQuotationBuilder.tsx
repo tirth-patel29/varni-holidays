@@ -1003,6 +1003,36 @@ export default function FlightQuotationBuilder({
                       </button>
                     </div>
                   </div>
+                  {ocrState.preview.segments.length > 0 && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1">
+                      {ocrState.preview.segments.map((seg, sIdx) => (
+                        <div key={seg.id || sIdx} className="bg-[#F8FAFC] border border-[#E5E8ED] p-2.5 text-[11px] space-y-1">
+                          <div className="flex items-center justify-between font-bold text-[#153650]">
+                            <span>Flight Segment {sIdx + 1}</span>
+                            <span>
+                              {seg.airlineName || 'Airline ?'} {seg.flightNumber ? `(${seg.flightNumber})` : ''}
+                              {seg.operatingAirline ? ` • Op: ${seg.operatingAirline}` : ''}
+                            </span>
+                          </div>
+                          <div className="text-slate-700">
+                            <strong>Dep:</strong> {seg.origin}
+                            {seg.originTerminal ? ` (T${seg.originTerminal})` : ''} • {seg.departureDate || '—'} {seg.departureTime || ''}
+                          </div>
+                          <div className="text-slate-700">
+                            <strong>Arr:</strong> {seg.destination}
+                            {seg.destinationTerminal ? ` (T${seg.destinationTerminal})` : ''} • {seg.arrivalDate || '—'} {seg.arrivalTime || ''}
+                          </div>
+                          {(seg.checkInBaggage || seg.layoverDuration) && (
+                            <div className="text-slate-500">
+                              {seg.checkInBaggage ? `Baggage: ${seg.checkInBaggage}` : ''}
+                              {seg.checkInBaggage && seg.layoverDuration ? ' • ' : ''}
+                              {seg.layoverDuration ? `Layover: ${seg.layoverDuration}` : ''}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {ocrState.preview.uncertainFields.length > 0 && (
                     <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 p-2">
                       <strong>Review uncertain / missing fields after applying:</strong>{' '}

@@ -113,8 +113,10 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
   const [submitSuccess, setSubmitSuccess] = useState<{ referenceId: string; message: string } | null>(null);
 
   // Server quote sync state
+  const [approvedUsdToInrRate, setApprovedUsdToInrRate] = useState<number | null>(null);
   const [serverQuoteLoading, setServerQuoteLoading] = useState(false);
   const [serverTotalUsd, setServerTotalUsd] = useState<number | null>(null);
+  const [serverTotalInr, setServerTotalInr] = useState<number | null>(null);
   const hydratedRef = useRef(false);
 
   const activeCategory = useMemo(
@@ -134,6 +136,7 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
         departureCode: selectedDepartureCode,
         tierType,
         customerCategory: customerCategory || "NRI",
+        approvedUsdToInrRate,
         adultsCount,
         childrenCount,
         infantsCount,
@@ -147,6 +150,7 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
       selectedDepartureCode,
       tierType,
       customerCategory,
+      approvedUsdToInrRate,
       adultsCount,
       childrenCount,
       infantsCount,
@@ -237,6 +241,14 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
       // Ignore storage errors
     }
     setCategoryHydrated(true);
+    fetch("/api/pricing/exchange-rate")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.configured && typeof d?.rate === "number" && d.rate > 0) {
+          setApprovedUsdToInrRate(d.rate);
+        }
+      })
+      .catch(() => {});
 
     if (!initialVariantSlug) {
       try {
@@ -326,8 +338,13 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
     })
       .then((res) => res.json())
       .then((data) => {
-        if (data?.success && typeof data?.quote?.estimatedTotalUsd === "number") {
-          setServerTotalUsd(data.quote.estimatedTotalUsd);
+        if (data?.success && data?.quote) {
+          if (typeof data.quote.estimatedTotalUsd === "number") {
+            setServerTotalUsd(data.quote.estimatedTotalUsd);
+          }
+          setServerTotalInr(
+            typeof data.quote.estimatedTotalInr === "number" ? data.quote.estimatedTotalInr : null
+          );
         }
       })
       .catch(() => {})
@@ -346,6 +363,7 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
     singleRoomSupplement,
     hotSpringSupplement,
     nriForeignSupplement,
+    customerCategory,
   ]);
 
   const handleSelectCategory = (catId: KailashCategoryId) => {
@@ -523,8 +541,29 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
   };
 
   const displayedTotalUsd = serverTotalUsd ?? localQuote.estimatedTotalUsd;
+  const displayedTotalInr = serverTotalInr ?? localQuote.estimatedTotalInr;
   const bookingType = deriveBookingType(adultsCount);
   const priceHiddenUntilClassified = categoryHydrated && customerCategory === null;
+
+  const formatCardStarting = (usd: number, prefix = "From ") => {
+    if (customerCategory === "NRI") {
+      return `${prefix}$${usd.toLocaleString("en-US")} USD`;
+    }
+    if (customerCategory === "INDIAN_RESIDENT" && approvedUsdToInrRate) {
+      return `${prefix}₹${Math.round(usd * approvedUsdToInrRate).toLocaleString("en-IN")}`;
+    }
+    return "Price on Request (INR)";
+  };
+
+  const formatCardUnit = (usd: number, suffix = "/pp") => {
+    if (customerCategory === "NRI") {
+      return `$${usd.toLocaleString("en-US")}${suffix}`;
+    }
+    if (customerCategory === "INDIAN_RESIDENT" && approvedUsdToInrRate) {
+      return `₹${Math.round(usd * approvedUsdToInrRate).toLocaleString("en-IN")}${suffix}`;
+    }
+    return "Price on Request (INR)";
+  };
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#0B2545]">
@@ -625,9 +664,7 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
                   <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5">
                     <span className="text-[11px] font-medium text-slate-500">{cat.durationRange}</span>
                     <span className="text-sm font-bold text-[#0B2545]">
-                      {customerCategory === "NRI"
-                        ? `From $${cat.startingPriceUsd.toLocaleString("en-US")} USD`
-                        : "Price on Request (INR)"}
+                      {formatCardStarting(cat.startingPriceUsd)}
                     </span>
                   </div>
                 </div>
@@ -675,13 +712,13 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
                       </p>
                     </div>
                     <div className="text-right shrink-0">
-                      {customerCategory === "NRI" ? (
+                      {customerCategory === "NRI" || (customerCategory === "INDIAN_RESIDENT" && approvedUsdToInrRate) ? (
                         <>
                           <div className={`text-[11px] ${isVarSelected ? "text-[#E0F2FE]/80" : "text-slate-500"}`}>
                             From
                           </div>
                           <div className="text-base font-bold">
-                            ${v.startingPriceUsd.toLocaleString("en-US")} USD
+                            {formatCardStarting(v.startingPriceUsd, "")}
                           </div>
                         </>
                       ) : (
@@ -822,9 +859,7 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
                     <div className="flex items-center justify-between">
                       <span className="text-sm font-bold text-[#0B2545]">Fixed Group (SIC)</span>
                       <span className="text-sm font-bold text-[#0B2545]">
-                        {customerCategory === "NRI"
-                          ? `$${activeVariant.sicPriceUsd.toLocaleString("en-US")}/pp`
-                          : "Price on Request (INR)"}
+                        {formatCardUnit(activeVariant.sicPriceUsd)}
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-slate-600">{activeVariant.sicLabel}</p>
@@ -844,8 +879,8 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
                       <span className="text-xs font-semibold text-[#C8A253]">Group Tiered</span>
                     </div>
                     <p className="mt-1 text-xs text-slate-600">
-                      {customerCategory === "NRI"
-                        ? `Dedicated coach & guide • From $${activeVariant.exclusiveTiers[activeVariant.exclusiveTiers.length - 1].pricePerPersonUsd.toLocaleString("en-US")}/pp`
+                      {customerCategory === "NRI" || (customerCategory === "INDIAN_RESIDENT" && approvedUsdToInrRate)
+                        ? `Dedicated coach & guide • ${formatCardStarting(activeVariant.exclusiveTiers[activeVariant.exclusiveTiers.length - 1].pricePerPersonUsd, "From ")}/pp`
                         : "Dedicated coach & guide • Price on Request (INR)"}
                     </p>
                   </button>
@@ -867,9 +902,7 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
                         >
                           <div className="font-semibold">{t.label}</div>
                           <div className="mt-0.5 font-bold">
-                            {customerCategory === "NRI"
-                              ? `$${t.pricePerPersonUsd.toLocaleString("en-US")} / adult`
-                              : "Price on Request (INR)"}
+                            {formatCardUnit(t.pricePerPersonUsd, " / adult")}
                           </div>
                         </div>
                       );
@@ -967,7 +1000,9 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
                     </div>
                   </div>
                   <span className="text-sm font-bold text-[#0B2545] shrink-0">
-                    {customerCategory === "NRI" ? `+$${activeVariant.singleRoomSupplementUsd}/room` : "Quote in INR"}
+                    {customerCategory === "NRI" || (customerCategory === "INDIAN_RESIDENT" && approvedUsdToInrRate)
+                      ? `+${formatCardUnit(activeVariant.singleRoomSupplementUsd, "/room")}`
+                      : "Quote in INR"}
                   </span>
                 </label>
 
@@ -996,7 +1031,9 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
                       </div>
                     </div>
                     <span className="text-sm font-bold text-[#0B2545] shrink-0">
-                      {customerCategory === "NRI" ? `+$${activeVariant.hotSpringSupplementUsd}/pp` : "Quote in INR"}
+                      {customerCategory === "NRI" || (customerCategory === "INDIAN_RESIDENT" && approvedUsdToInrRate)
+                        ? `+${formatCardUnit(activeVariant.hotSpringSupplementUsd, "/pp")}`
+                        : "Quote in INR"}
                     </span>
                   </label>
                 )}
@@ -1026,7 +1063,9 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
                       </div>
                     </div>
                     <span className="text-sm font-bold text-[#0B2545] shrink-0">
-                      {customerCategory === "NRI" ? `+$${activeVariant.nriForeignSupplementUsd}/pp` : "Quote in INR"}
+                      {customerCategory === "NRI" || (customerCategory === "INDIAN_RESIDENT" && approvedUsdToInrRate)
+                        ? `+${formatCardUnit(activeVariant.nriForeignSupplementUsd, "/pp")}`
+                        : "Quote in INR"}
                     </span>
                   </label>
                 )}
@@ -1243,6 +1282,15 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
                       <span className="font-serif text-2xl font-bold text-[#0B2545]">
                         Price on Request (INR)
                       </span>
+                    ) : localQuote.isTemporaryConversion && displayedTotalInr !== null ? (
+                      <>
+                        <span className="font-serif text-3xl font-bold text-[#0B2545]">
+                          ₹{displayedTotalInr.toLocaleString("en-IN")}
+                        </span>
+                        <span className="text-xs font-semibold text-slate-500">
+                          Temp. INR Est.
+                        </span>
+                      </>
                     ) : (
                       <>
                         <span className="font-serif text-3xl font-bold text-[#0B2545]">
@@ -1260,6 +1308,8 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
                       ? "Choose Indian Resident or NRI to view pricing"
                       : !localQuote.priceAvailable
                       ? `INR quote on request • ${bookingType} (${adultsCount} Adults) • ${localQuote.departure.code}`
+                      : localQuote.isTemporaryConversion && localQuote.unitPriceInr !== null
+                      ? `₹${localQuote.unitPriceInr.toLocaleString("en-IN")} / adult (Rate ₹${localQuote.appliedExchangeRate}/USD) • ${bookingType} • ${localQuote.departure.code}`
                       : `$${localQuote.unitPriceUsd.toLocaleString("en-US")} USD / adult • ${bookingType} • ${localQuote.departure.code} (${localQuote.departure.startDateDisplay})`}
                   </div>
                 </div>
@@ -1277,7 +1327,9 @@ export default function KailashExperienceClient({ initialVariantSlug }: Props) {
                       <div className="text-[11px] text-slate-500">{row.quantityLabel}</div>
                     </div>
                     <div className="font-bold text-[#0B2545] shrink-0">
-                      {row.totalUsd !== null
+                      {localQuote.isTemporaryConversion && row.totalInr !== null && row.totalInr !== undefined
+                        ? `₹${row.totalInr.toLocaleString("en-IN")}`
+                        : row.totalUsd !== null
                         ? `$${row.totalUsd.toLocaleString("en-US")}`
                         : row.note || "Quote req."}
                     </div>
