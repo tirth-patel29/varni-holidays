@@ -4,22 +4,42 @@ import { sendCustomerWhatsApp } from '@/lib/integrations/whatsapp-service';
 import { COMPANY_CONTACT } from '@/lib/config/contact';
 import { formatISTDate, formatIST24 } from '@/lib/flights/timing';
 
+export interface FlightReminderSegment {
+  airline?: string | null;
+  flightNumber: string;
+  origin: string;
+  originTerminal?: string | null;
+  destination: string;
+  destinationTerminal?: string | null;
+  departureDateTimeLabel: string;
+  arrivalDateTimeLabel?: string | null;
+  baggageAllowance?: string | null;
+  layoverDuration?: string | null;
+}
+
 export interface TicketFlightDetails {
   passengerName: string;
   passengerEmail?: string | null;
   passengerPhone?: string | null;
   pnr: string;
+  bookingReference?: string | null;
   airline?: string | null;
   flightNumber?: string | null;
   origin?: string | null;
+  originTerminal?: string | null;
   destination?: string | null;
+  destinationTerminal?: string | null;
   departureDateTime?: Date | null;
   departureTimezone?: string | null;
+  arrivalDateTimeLabel?: string | null;
+  baggageAllowance?: string | null;
   airlineTicketNumber?: string | null;
   travelRoute?: string | null;
   pdfDownloadUrl?: string | null;
   pdfAttachmentBase64?: string | null;
   pdfFileName?: string | null;
+  connectingSegments?: FlightReminderSegment[];
+  isTest?: boolean;
 }
 
 /**
@@ -266,13 +286,13 @@ export function buildTicketConfirmationEmailHtml(details: TicketFlightDetails): 
 
       <!-- Footer -->
       <tr>
-        <td style="background-color: #F8FAFC; border-top: 1px solid #E2E8F0; padding: 20px 36px; text-align: center;">
-          <p style="font-size: 11px; color: #64748B; margin: 0 0 6px 0; font-weight: 600;">
-            Varni Holidays Private Limited • Central Operations & Ticketing Desk
+        <td style="background-color: #3A3C3E; border-top: 3px solid #E9882A; padding: 20px 32px; text-align: center;">
+          <p style="font-size: 11px; color: #FFFFFF; margin: 0 0 6px 0; font-weight: 700;">
+            VARNI INTERNATIONAL PRIVATE LIMITED (Varni Holidays) &bull; Flight Operations Desk
           </p>
-          <p style="font-size: 11px; color: #94A3B8; margin: 0; line-height: 1.4;">
+          <p style="font-size: 11px; color: #D1D5DB; margin: 0; line-height: 1.5;">
             317, 3rd Floor, Narayan Empire, Anand - Vidyanagar Road, Anand, Gujarat 388120<br>
-            Helpline: ${COMPANY_CONTACT.flightPhone.display} • Email: contact@varnitours.com
+            Flight Helpline: ${COMPANY_CONTACT.flightPhone.display} &bull; Email: contact@varnitours.com
           </p>
         </td>
       </tr>
@@ -291,13 +311,19 @@ export function buildDepartureReminderEmailHtml(details: TicketFlightDetails): s
   const {
     passengerName,
     pnr,
+    bookingReference,
     airline = 'Confirmed Airline',
     flightNumber = 'Scheduled Flight',
     origin = 'Departure City',
+    originTerminal,
     destination = 'Arrival City',
+    destinationTerminal,
     departureDateTime,
-    airlineTicketNumber,
+    arrivalDateTimeLabel,
+    baggageAllowance,
     pdfDownloadUrl,
+    connectingSegments = [],
+    isTest = false,
   } = details;
 
   const dep = formatDepartureDateTime(departureDateTime);
@@ -308,6 +334,33 @@ export function buildDepartureReminderEmailHtml(details: TicketFlightDetails): s
   );
   const waUrl = `https://wa.me/${COMPANY_CONTACT.flightWhatsapp.canonical}?text=${waPrefill}`;
 
+  const connectingHtml =
+    connectingSegments.length > 0
+      ? connectingSegments
+          .map(
+            (seg, idx) => `
+            <tr>
+              <td style="padding-top: 12px;">
+                <table role="presentation" width="100%" style="background-color: #F8FAFC; border: 1px solid #E2E8F0; border-left: 4px solid #E9882A; border-radius: 6px;" border="0" cellspacing="0" cellpadding="10">
+                  <tr>
+                    <td>
+                      ${seg.layoverDuration ? `<div style="font-size: 11px; font-weight: 700; color: #E9882A; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;">Layover: ${seg.layoverDuration} &bull; Connecting Flight #${idx + 2}</div>` : `<div style="font-size: 11px; font-weight: 700; color: #E9882A; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;">Connecting Flight #${idx + 2}</div>`}
+                      <div style="font-size: 14px; font-weight: 800; color: #3A3C3E; margin-bottom: 4px;">
+                        ${seg.origin}${seg.originTerminal ? ` (Terminal ${seg.originTerminal})` : ''} &#9992; ${seg.destination}${seg.destinationTerminal ? ` (Terminal ${seg.destinationTerminal})` : ''}
+                      </div>
+                      <div style="font-size: 12px; color: #475569; line-height: 1.5;">
+                        <strong>Flight:</strong> ${seg.flightNumber}${seg.airline ? ` (${seg.airline})` : ''}<br>
+                        <strong>Departure:</strong> ${seg.departureDateTimeLabel}${seg.arrivalDateTimeLabel ? ` &nbsp;|&nbsp; <strong>Arrival:</strong> ${seg.arrivalDateTimeLabel}` : ''}${seg.baggageAllowance ? `<br><strong>Baggage:</strong> ${seg.baggageAllowance}` : ''}
+                      </div>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>`
+          )
+          .join('')
+      : '';
+
   return `
 <!DOCTYPE html>
 <html lang="en">
@@ -315,34 +368,35 @@ export function buildDepartureReminderEmailHtml(details: TicketFlightDetails): s
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light">
-  <title>Your Flight Is Almost Here! — 24h Departure Reminder — Varni Holidays</title>
+  <title>24-Hour Flight Departure Reminder — Varni Holidays</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; margin: 0; padding: 0; background-color: #F8FAFC; color: #1E293B; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; margin: 0; padding: 0; background-color: #F4F5F7; color: #3A3C3E; }
     table { border-collapse: collapse; }
     @media only screen and (max-width: 620px) {
       .email-container { width: 100% !important; margin: 0 !important; border-radius: 0 !important; }
-      .content-padding { padding: 24px 18px !important; }
+      .content-padding { padding: 22px 16px !important; }
     }
   </style>
 </head>
-<body style="margin: 0; padding: 24px 0; background-color: #F8FAFC; color: #1E293B;">
+<body style="margin: 0; padding: 24px 0; background-color: #F4F5F7; color: #3A3C3E;">
   <center style="width: 100%; padding: 0 12px;">
-    <table role="presentation" width="100%" style="max-width: 620px; background-color: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; overflow: hidden; box-shadow: 0 8px 24px rgba(21, 54, 80, 0.08);" border="0" cellspacing="0" cellpadding="0">
+    <table role="presentation" class="email-container" width="100%" style="max-width: 620px; background-color: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 10px; overflow: hidden; box-shadow: 0 8px 24px rgba(58, 60, 62, 0.08);" border="0" cellspacing="0" cellpadding="0">
       
-      <!-- Golden/Amber Departure Header Banner -->
+      <!-- Varni Holidays Brand Header (#3A3C3E + #E9882A) -->
       <tr>
-        <td style="background: linear-gradient(135deg, #B45309 0%, #D97706 60%, #153650 100%); padding: 32px 32px 28px 32px; text-align: center;">
+        <td style="background-color: #3A3C3E; border-bottom: 4px solid #E9882A; padding: 28px 32px 24px 32px; text-align: center;">
           <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0">
             <tr>
               <td align="center">
-                <div style="background-color: #FFFFFF; border-radius: 8px; padding: 8px 20px; display: inline-block; box-shadow: 0 4px 10px rgba(0,0,0,0.15); margin-bottom: 14px;">
+                <div style="background-color: #FFFFFF; border-radius: 8px; padding: 8px 20px; display: inline-block; box-shadow: 0 4px 10px rgba(0,0,0,0.18); margin-bottom: 14px;">
                   <img src="https://www.varnitours.com/logo.png" alt="Varni Holidays" height="40" style="height: 40px; width: auto; max-width: 180px; display: block; border: 0;" />
                 </div>
-                <div style="color: #FEF3C7; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; font-weight: 700; margin-bottom: 6px;">
-                  24-Hour Passenger Travel Care
+                ${isTest ? `<div style="margin-bottom: 8px;"><span style="background-color: #E9882A; color: #FFFFFF; font-size: 10px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase; padding: 3px 10px; border-radius: 4px; display: inline-block;">TEST DATA &bull; VERIFICATION EMAIL</span></div>` : ''}
+                <div style="color: #E9882A; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; font-weight: 700; margin-bottom: 6px;">
+                  24-Hour Pre-Departure Reminder
                 </div>
-                <h1 style="color: #FFFFFF; font-size: 22px; font-weight: 800; margin: 0; letter-spacing: 0.3px;">
-                  Your Flight Is Almost Here!
+                <h1 style="color: #FFFFFF; font-size: 22px; font-weight: 800; margin: 0; letter-spacing: 0.2px;">
+                  Your Flight Departs in ~24 Hours
                 </h1>
               </td>
             </tr>
@@ -352,33 +406,59 @@ export function buildDepartureReminderEmailHtml(details: TicketFlightDetails): s
 
       <!-- Main Body -->
       <tr>
-        <td class="content-padding" style="padding: 32px 36px 28px 36px;">
-          <p style="font-size: 15px; margin: 0 0 16px 0; color: #0F172A;">
+        <td class="content-padding" style="padding: 30px 34px 26px 34px;">
+          <p style="font-size: 15px; margin: 0 0 14px 0; color: #3A3C3E;">
             Dear <strong>${passengerName}</strong>,
           </p>
 
-          <p style="font-size: 14px; line-height: 1.65; color: #475569; margin: 0 0 20px 0;">
-            Your flight is scheduled for tomorrow! We hope you're excited about your upcoming journey. Before heading to the airport, here are a few important things to remember.
+          <p style="font-size: 14px; line-height: 1.65; color: #4B5563; margin: 0 0 20px 0;">
+            This is a friendly reminder from <strong>Varni Holidays</strong> that your flight is scheduled to depart in approximately <strong>24 hours</strong>. Please review your itinerary, terminal details, and pre-departure checklist below.
           </p>
 
-          <!-- Flight Snapshot -->
-          <table role="presentation" width="100%" style="background-color: #FEF3C7; border: 1px solid #FCD34D; border-radius: 8px; margin: 0 0 24px 0; padding: 16px 20px;" border="0" cellspacing="0" cellpadding="4">
+          <!-- Primary Flight Card -->
+          <table role="presentation" width="100%" style="background-color: #FFFBF5; border: 1px solid #F3D4B0; border-top: 4px solid #E9882A; border-radius: 8px; margin: 0 0 20px 0;" border="0" cellspacing="0" cellpadding="16">
             <tr>
-              <td width="35%" style="font-size: 11px; text-transform: uppercase; color: #92400E; font-weight: 700;">Routing:</td>
-              <td style="font-size: 14px; font-weight: 800; color: #78350F;">${origin} ✈ ${destination}</td>
+              <td>
+                <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="4">
+                  ${bookingReference ? `
+                  <tr>
+                    <td width="38%" style="font-size: 11px; text-transform: uppercase; color: #6B7280; font-weight: 700;">Booking Reference:</td>
+                    <td style="font-size: 13px; font-family: monospace; font-weight: 800; color: #3A3C3E;">${bookingReference}</td>
+                  </tr>` : ''}
+                  <tr>
+                    <td width="38%" style="font-size: 11px; text-transform: uppercase; color: #6B7280; font-weight: 700;">PNR:</td>
+                    <td style="font-size: 14px; font-family: monospace; font-weight: 800; color: #E9882A;">${pnr}</td>
+                  </tr>
+                  <tr>
+                    <td style="font-size: 11px; text-transform: uppercase; color: #6B7280; font-weight: 700;">Airline &amp; Flight:</td>
+                    <td style="font-size: 13px; font-weight: 700; color: #3A3C3E;">${flightNumber} (${airline})</td>
+                  </tr>
+                  <tr>
+                    <td style="font-size: 11px; text-transform: uppercase; color: #6B7280; font-weight: 700;">Departure:</td>
+                    <td style="font-size: 13px; font-weight: 700; color: #3A3C3E;">${origin}${originTerminal ? ` &bull; Terminal ${originTerminal}` : ''}</td>
+                  </tr>
+                  <tr>
+                    <td style="font-size: 11px; text-transform: uppercase; color: #6B7280; font-weight: 700;">Departure Date &amp; Time:</td>
+                    <td style="font-size: 13px; font-weight: 800; color: #153650;">${dep.full}</td>
+                  </tr>
+                  <tr>
+                    <td style="font-size: 11px; text-transform: uppercase; color: #6B7280; font-weight: 700;">Arrival:</td>
+                    <td style="font-size: 13px; font-weight: 700; color: #3A3C3E;">${destination}${destinationTerminal ? ` &bull; Terminal ${destinationTerminal}` : ''}</td>
+                  </tr>
+                  ${arrivalDateTimeLabel ? `
+                  <tr>
+                    <td style="font-size: 11px; text-transform: uppercase; color: #6B7280; font-weight: 700;">Arrival Date &amp; Time:</td>
+                    <td style="font-size: 13px; font-weight: 700; color: #3A3C3E;">${arrivalDateTimeLabel}</td>
+                  </tr>` : ''}
+                  ${baggageAllowance ? `
+                  <tr>
+                    <td style="font-size: 11px; text-transform: uppercase; color: #6B7280; font-weight: 700;">Baggage Allowance:</td>
+                    <td style="font-size: 13px; font-weight: 700; color: #3A3C3E;">${baggageAllowance}</td>
+                  </tr>` : ''}
+                </table>
+              </td>
             </tr>
-            <tr>
-              <td style="font-size: 11px; text-transform: uppercase; color: #92400E; font-weight: 700;">Flight / Airline:</td>
-              <td style="font-size: 13px; font-weight: 700; color: #78350F;">${flightNumber} (${airline})</td>
-            </tr>
-            <tr>
-              <td style="font-size: 11px; text-transform: uppercase; color: #92400E; font-weight: 700;">Departure Date & Time:</td>
-              <td style="font-size: 13px; font-weight: 800; color: #153650;">${dep.full}</td>
-            </tr>
-            <tr>
-              <td style="font-size: 11px; text-transform: uppercase; color: #92400E; font-weight: 700;">PNR / Booking Ref:</td>
-              <td style="font-size: 13px; font-family: monospace; font-weight: 800; color: #153650;">${pnr}</td>
-            </tr>
+            ${connectingHtml}
           </table>
 
           <!-- Web Check-in Callout -->
@@ -470,13 +550,13 @@ export function buildDepartureReminderEmailHtml(details: TicketFlightDetails): s
 
       <!-- Footer -->
       <tr>
-        <td style="background-color: #F8FAFC; border-top: 1px solid #E2E8F0; padding: 20px 36px; text-align: center;">
-          <p style="font-size: 11px; color: #64748B; margin: 0 0 6px 0; font-weight: 600;">
-            Varni Holidays Private Limited • Central Operations & Ticketing Desk
+        <td style="background-color: #3A3C3E; border-top: 3px solid #E9882A; padding: 20px 32px; text-align: center;">
+          <p style="font-size: 11px; color: #FFFFFF; margin: 0 0 6px 0; font-weight: 700;">
+            VARNI INTERNATIONAL PRIVATE LIMITED (Varni Holidays) &bull; Flight Operations Desk
           </p>
-          <p style="font-size: 11px; color: #94A3B8; margin: 0; line-height: 1.4;">
+          <p style="font-size: 11px; color: #D1D5DB; margin: 0; line-height: 1.5;">
             317, 3rd Floor, Narayan Empire, Anand - Vidyanagar Road, Anand, Gujarat 388120<br>
-            Helpline: ${COMPANY_CONTACT.flightPhone.display} • Email: contact@varnitours.com
+            Flight Helpline: ${COMPANY_CONTACT.flightPhone.display} &bull; Email: contact@varnitours.com
           </p>
         </td>
       </tr>
