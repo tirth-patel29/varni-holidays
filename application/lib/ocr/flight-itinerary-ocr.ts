@@ -392,7 +392,7 @@ function detectAirlineFromText(text: string): { code: string; name: string } {
 }
 
 function parseTerminalFromCell(cellText: string): string {
-  const m = cellText.match(/(?:Terminal|\bT)\s*[:\-]?\s*([A-Z0-9]{1,3})\b/i);
+  const m = cellText.match(/(?:\bTerminal\b|\bT(?=\s*[:\-]?\s*\d{1,2}\b(?!\s*:)))\s*[:\-]?\s*([A-Z0-9]{1,2})\b(?!\s*:)/i);
   return m ? m[1].toUpperCase() : '';
 }
 
@@ -400,6 +400,20 @@ export function parseDateAndTimeFromCell(cellText: string): { date: string; time
   const time = parseTimeFromCell(cellText);
   const date = parseDateFromCell(cellText);
   return { date, time };
+}
+
+function joinWordsInReadingOrder(words: OcrWordBox[]): string {
+  if (words.length === 0) return '';
+  const lines = groupWordsIntoRowBands(words, 10);
+  return lines
+    .map((line) =>
+      [...line.words]
+        .sort((a, b) => a.x0 - b.x0)
+        .map((w) => w.text)
+        .join(' ')
+    )
+    .join('\n')
+    .trim();
 }
 
 function parseDateFromCell(cellText: string): string {
@@ -796,15 +810,15 @@ function parseSingleFixedTable(
     const inSlice = (w: OcrWordBox) =>
       w.cy >= yMin && w.cy < yMax && !inLayoverBand(w) && !/layover/i.test(w.text);
 
-    const aWords = colWords.airline.filter(inSlice).sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
-    const dWords = colWords.departure.filter(inSlice).sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
-    const rWords = colWords.arrival.filter(inSlice).sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
-    const bWords = colWords.baggage.filter(inSlice).sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
+    const aWords = colWords.airline.filter(inSlice);
+    const dWords = colWords.departure.filter(inSlice);
+    const rWords = colWords.arrival.filter(inSlice);
+    const bWords = colWords.baggage.filter(inSlice);
 
-    const aText = aWords.map((w) => w.text).join(' ').replace(/\s+/g, ' ').trim();
-    const dText = dWords.map((w) => w.text).join(' ').replace(/\s+/g, ' ').trim();
-    const rText = rWords.map((w) => w.text).join(' ').replace(/\s+/g, ' ').trim();
-    const bText = bWords.map((w) => w.text).join(' ').replace(/\s+/g, ' ').trim();
+    const aText = joinWordsInReadingOrder(aWords).replace(/\s+/g, ' ').trim();
+    const dText = joinWordsInReadingOrder(dWords).replace(/\s+/g, ' ').trim();
+    const rText = joinWordsInReadingOrder(rWords).replace(/\s+/g, ' ').trim();
+    const bText = joinWordsInReadingOrder(bWords).replace(/\s+/g, ' ').trim();
 
     // Skip empty or pure-layover slices
     if (!dText && !rText) continue;
@@ -863,7 +877,24 @@ function parseSingleFixedTable(
     const depTime = depDateTime.time;
     const arrTime = arrDateTime.time;
     let depDate = depDateTime.date;
-    const rawArrDate = arrDateTime.date;
+    let rawArrDate = arrDateTime.date;
+
+    // Targeted secondary date extraction pass on raw column words (handles split lines / slight slice boundary jitter)
+    if (!depDate) {
+      const expandedDepWords = colWords.departure.filter(
+        (w) => w.cy >= yMin - 12 && w.cy <= yMax + 12 && !/layover/i.test(w.text)
+      );
+      const secondaryDepText = joinWordsInReadingOrder(expandedDepWords).replace(/\s+/g, ' ').trim();
+      depDate = parseDateFromCell(secondaryDepText);
+    }
+    if (!rawArrDate) {
+      const expandedArrWords = colWords.arrival.filter(
+        (w) => w.cy >= yMin - 12 && w.cy <= yMax + 12 && !/layover/i.test(w.text)
+      );
+      const secondaryArrText = joinWordsInReadingOrder(expandedArrWords).replace(/\s+/g, ' ').trim();
+      rawArrDate = parseDateFromCell(secondaryArrText);
+    }
+
     const arrDate = rawArrDate || depDate;
     if (!depDate && rawArrDate && depTime && arrTime && depTime < arrTime) {
       depDate = rawArrDate;
